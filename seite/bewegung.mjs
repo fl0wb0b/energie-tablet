@@ -98,3 +98,7 @@ export function lichtlauf(T, breite) {
 
 // „Jetzt“-Punkt im Plan
 export const jetzt = (T) => ({ r: 5 + 1.6 * (1 + Math.sin(T * 3)), deckkraft: 0.55 + 0.45 * Math.cos(T * 3) });
+
+// Zählt diese Sekunde für die Messung der Bilder je Sekunde mit? Nur wenn eine Bilderschleife läuft (taktStart nicht null)
+// und ihre ersten schonzeitMs vorbei sind (Aufbau, Laden, Aufwachen).
+export const zaehltMit = (jetztMs, taktStart, schonzeitMs) => typeof taktStart === 'number' && jetztMs - taktStart >= schonzeitMs;

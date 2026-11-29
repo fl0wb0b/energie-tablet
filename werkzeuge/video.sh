@@ -9,14 +9,14 @@ AUS="${AUSGABE:-$HIER/../tablet_arbeit}"
 BILDER="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp"
 VIDEO="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bewegung.mp4"
 N=100; FPS=15
-TMP="$HIER/test/tmp/standbild"
+TMP="$HIER/test/tmp/video"
 LIMIT=(systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 timeout 60)
 PIDS=()
 
 aufraeumen() {
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
   wait 2>/dev/null
-  rm -rf "$TMP"
+  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/video -mindepth 1 -delete 2>/dev/null; rmdir /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/video 2>/dev/null
 }
 trap aufraeumen EXIT
 

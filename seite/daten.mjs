@@ -1,7 +1,7 @@
 // Holt den Stand, baut das Modell, zeichnet und taktet die Bewegung. Kein Abruf in den anderen Modulen.
 import { baue, ausfall, ohneVerbindung } from './modell.mjs';
 import { aufbau, zeichne, zeigeZahlen, bewege } from './stern.mjs';
-import { stufe as stufeAus, gleite, STUFEN, GLEIT_S } from './bewegung.mjs';
+import { stufe as stufeAus, zaehltMit, gleite, STUFEN, GLEIT_S } from './bewegung.mjs';
 
 const TAKT_MS = 5000;
 const ABRUF_MS = 4000;
@@ -33,9 +33,9 @@ let letzteWache = -Infinity;
 let raf = 0;
 let zaehler = 0;
 let messStart = jetztMs();
-let wachStart = jetztMs();
 let proSekunde = [];
 let aktuell = null;
+let taktStart = null; // Beginn der laufenden Bilderschleife; null = keine läuft
 let drossel = 0; // Index der Stufe, auf die die Seite in dieser Sitzung zurückgegangen ist (nie wieder hoch)
 let gewuenscht = 'voll';
 let abrufTimer = 0, ausfallTimer = 0, messTimer = 0;
@@ -45,6 +45,10 @@ const stufeJetzt = () => STUFEN[Math.max(STUFEN.indexOf(gewuenscht), drossel)];
 
 // ---------- Zeichnen mit gleitenden Zahlen
 const gemeldet = new Set();
+function melde(e) {
+  const t = String((e && e.message) || e);
+  if (!gemeldet.has(t)) { gemeldet.add(t); console.error('Zeichnen fehlgeschlagen:', t); }
+}
 let gezeigt = null; // gezeigte Zahlen {ringe:{id:{w,soc}}, autos:[soc]}
 let gleitVon = null;
 let gleitNach = null;
@@ -93,8 +97,7 @@ function zeige(stand) {
     if (festT !== null) bewege(festT, 'voll');
   } catch (e) {
     // Bild bleibt stehen; jeder Fehlertext wird einmal gemeldet
-    const t = String((e && e.message) || e);
-    if (!gemeldet.has(t)) { gemeldet.add(t); console.error('Zeichnen fehlgeschlagen:', t); }
+    melde(e);
   }
 }
 
@@ -104,7 +107,10 @@ function neuerStand(stand) {
   gewuenscht = STUFEN.includes(w) ? w : 'voll';
   if (!ersterStand) { ersterStand = true; T0 = jetztMs(); } // Aufbau beginnt mit dem ersten Bild
   zeige(stand);
-  if (festT === null) { bewege((jetztMs() - T0) / 1000, stufeJetzt()); starteBilder(); }
+  if (festT === null) {
+    starteBilder(); // zuerst, damit ein Fehler in bewege den Takt nicht verhindert
+    try { bewege((jetztMs() - T0) / 1000, stufeJetzt()); } catch (e) { melde(e); }
+  }
 }
 
 // ---------- Abruf
@@ -145,22 +151,31 @@ function pruefeAusfall() {
 function bild() {
   raf = 0;
   if (ruht) return;
-  const jetzt = jetztMs();
-  if (letztesBild && jetzt - letztesBild > LUECKE_MS) { // Lücke: Tablet war aus
-    aufwachen();
-    if (raf) { cancelAnimationFrame(raf); raf = 0; } // aufwachen hat schon eine Schleife angestoßen; hier läuft diese weiter
+  let weiter = true;
+  try {
+    const jetzt = jetztMs();
+    if (letztesBild && jetzt - letztesBild > LUECKE_MS) { // Lücke: Tablet war aus
+      aufwachen();
+      if (raf) { cancelAnimationFrame(raf); raf = 0; } // aufwachen hat schon eine Schleife angestoßen; hier läuft diese weiter
+      taktStart = jetzt;
+    }
+    letztesBild = jetzt;
+    zaehler++;
+    if (gleitVon) gleitSchritt(jetzt);
+    const st = stufeJetzt();
+    weiter = st !== 'aus';
+    bewege((jetzt - T0) / 1000, st);
+  } catch (e) { melde(e); } finally {
+    // Der Takt bleibt auch nach einem Fehler am Leben
+    if (weiter && !ruht && !raf) raf = requestAnimationFrame(bild);
+    else if (!weiter) taktStart = null;
   }
-  letztesBild = jetzt;
-  zaehler++;
-  if (gleitVon) gleitSchritt(jetzt);
-  const st = stufeJetzt();
-  bewege((jetzt - T0) / 1000, st);
-  if (st !== 'aus') raf = requestAnimationFrame(bild);
 }
 
 function starteBilder() {
   if (raf || ruht || festT !== null || stufeJetzt() === 'aus') return;
   letztesBild = 0;
+  taktStart = jetztMs();
   raf = requestAnimationFrame(bild);
 }
 
@@ -192,7 +207,7 @@ function messung() {
   const st = stufeJetzt();
   if (st !== 'aus') {
     aktuell = bps;
-    if (jetzt - wachStart >= SCHONZEIT_MS) {
+    if (zaehltMit(jetzt, taktStart, SCHONZEIT_MS)) {
       proSekunde.push(bps);
       if (proSekunde.length > 5) proSekunde.shift();
       const neu = stufeAus(proSekunde, st);
@@ -215,6 +230,7 @@ function stoppeTimer() {
 function ruhen() {
   ruht = true;
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  taktStart = null;
   stoppeTimer();
   if (abbruch) abbruch.abort();
   laeuft = false; gen++;
@@ -226,7 +242,7 @@ function aufwachen() {
   letzteWache = jetzt;
   ruht = false;
   T0 = jetzt; start = jetzt; letzterEmpfang = null; ausgefallen = false;
-  wachStart = jetzt; messStart = jetzt; zaehler = 0; proSekunde = []; aktuell = null;
+  taktStart = null; messStart = jetzt; zaehler = 0; proSekunde = []; aktuell = null;
   gezeigt = null; gleitVon = null; // nach dem Aufwachen ohne Gleiten vom alten Stand
   stoppeTimer();
   abrufTimer = setInterval(() => runde(false), TAKT_MS);
@@ -275,5 +291,5 @@ if (festT !== null) {
       window.fully.bind('screenOff', 'window.tabletAus()');
     } catch { /* ohne Fully weiter */ }
   }
-  aufwachen();
+  if (document.visibilityState === 'visible') aufwachen(); else ruhen();
 }

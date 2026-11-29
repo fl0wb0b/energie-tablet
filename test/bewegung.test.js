@@ -102,3 +102,11 @@ test('Lüfter, Akku-Lauf, Atmen, Blitz, Lichtlauf', async () => {
   assert.equal(lichtlauf(1.1 / 0.7, 200).deckkraft, 0);
   assert.equal(lichtlauf(0.1, 20).deckkraft >= 0, true);
 });
+
+test('zaehltMit: nur mit laufender Schleife und nach der Schonzeit', async () => {
+  const { zaehltMit } = await laden();
+  assert.equal(zaehltMit(10000, null, 3000), false); // keine Schleife (unsichtbar, vor dem ersten Stand)
+  assert.equal(zaehltMit(10000, 8000, 3000), false); // Schonzeit
+  assert.equal(zaehltMit(11000, 8000, 3000), true);
+  assert.equal(zaehltMit(10000, undefined, 3000), false);
+});
