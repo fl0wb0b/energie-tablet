@@ -190,3 +190,14 @@ test('fenstermass: kleinste brauchbare Angabe je Richtung, unbrauchbare zählen 
   assert.deepEqual(fenstermass([], null), { k: 1, x: 0, y: 0, b: 1280, h: 800 });
   assert.deepEqual(fenstermass([0, NaN], [0]), { k: 1, x: 0, y: 0, b: 1280, h: 800 });
 });
+
+test('Wärmepumpe ohne Warmwasser-Fühler (null): Feld entfällt, die übrigen verteilen sich; andere null zeigen „–“', async () => {
+  const { baueDetail, form } = await M();
+  const m = baueDetail(st, 'wp');
+  assert.deepEqual(m.felder, ['vorlauf', 'ruecklauf', 'aussen', 'verdichter', 'warmwasser', 'abtauen']);
+  const a = kopie(st); a.detail.wp.warmwasser = null; a.detail.wp.aussen = null;
+  const n = baueDetail(a, 'wp');
+  assert.deepEqual(n.felder, ['vorlauf', 'ruecklauf', 'aussen', 'verdichter', 'abtauen']);
+  assert.equal(n.werte.aussen.zahl, '–');
+  assert.notEqual(form(n), form(m), 'der Aufbau ändert sich, die Ansicht wird neu gebaut');
+});

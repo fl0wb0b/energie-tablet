@@ -5,6 +5,9 @@
 
 const MAIN = ['Main_Outlet_Temp', 'Main_Inlet_Temp', 'Outside_Temp', 'Compressor_Freq', 'DHW_Temp', 'Defrosting_State',
   'ThreeWay_Valve_State', 'Heatpump_State', 'Operating_Mode_State'];
+// Temperaturen der Wärmepumpe: HeishaMon meldet einen fehlenden Fühler mit −128; ab −100 abwärts gilt das als „kein Wert“
+const TEMPERATUREN = new Set(['Main_Outlet_Temp', 'Main_Inlet_Temp', 'Outside_Temp', 'DHW_Temp']);
+const KEIN_FUEHLER = -100;
 const ZAHL = /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/;
 
 const alsZahl = (text) => {
@@ -25,7 +28,8 @@ function erstelle({ wurzel = 'panasonic_heat_pump', cop = 'panasonic/cop' } = {}
     if (thema === cop) { werte.cop = alsZahl(text); return; }
     const n = name.get(thema);
     if (!n) return;
-    werte[n] = alsZahl(text);
+    const z = alsZahl(text);
+    werte[n] = z !== null && TEMPERATUREN.has(n) && z <= KEIN_FUEHLER ? null : z;
     if (!retain) zeit = jetztMs; // Gespeichertes sagt nichts über das Alter der Werte
   }
 

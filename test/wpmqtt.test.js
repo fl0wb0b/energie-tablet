@@ -74,3 +74,20 @@ test('Gespeicherte (retained) Nachrichten: Wert wird übernommen, zählt aber ni
   assert.equal(w.werte().Outside_Temp, 3.5);
   assert.equal(w.zeit(), 2000, 'eine spätere gespeicherte Nachricht schiebt die Zeit nicht vor');
 });
+
+test('Fühler ohne Wert: −128 (HeishaMon) und alles ab −100 abwärts ist null bei Temperaturen, −99,9 bleibt', () => {
+  const w = wpmqtt.erstelle();
+  for (const n of ['DHW_Temp', 'Main_Outlet_Temp', 'Main_Inlet_Temp', 'Outside_Temp']) {
+    w.nachricht(`panasonic_heat_pump/main/${n}`, '-128', false, 1000);
+    assert.equal(w.werte()[n], null, `${n} −128`);
+    w.nachricht(`panasonic_heat_pump/main/${n}`, '-100', false, 1000);
+    assert.equal(w.werte()[n], null, `${n} −100`);
+    w.nachricht(`panasonic_heat_pump/main/${n}`, '-99.9', false, 1000);
+    assert.equal(w.werte()[n], -99.9, `${n} −99,9`);
+  }
+  // Verdichter ist keine Temperatur: der Wert bleibt, wie er kommt
+  w.nachricht('panasonic_heat_pump/main/Compressor_Freq', '-128', false, 1000);
+  assert.equal(w.werte().Compressor_Freq, -128);
+  // die Meldung selbst zählt als Nachricht der Wärmepumpe
+  assert.equal(w.zeit(), 1000);
+});

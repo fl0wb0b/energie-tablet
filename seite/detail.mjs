@@ -670,8 +670,10 @@ BAU.wp = (o, m, T) => {
   const strich = lage(h('div', 'd-strich', ebene), 40, 590, 1200);
   o.aus.push(strich);
   blendeEin(o, strich, 420, 400);
-  ['vorlauf', 'ruecklauf', 'aussen', 'verdichter', 'warmwasser', 'abtauen'].forEach((k, i) => {
-    n.push(wert(o, ebene, 140 + i * 200, 634, m.werte[k], { gr: 48, ausr: 'mitte', breite: 190, schluessel: k }));
+  // gleichmäßig verteilt: erste Mitte bei 140, letzte bei 1140 (sechs Felder: Abstand 200)
+  m.felder.forEach((k, i, alle) => {
+    const x = alle.length > 1 ? 140 + i * (1000 / (alle.length - 1)) : 640;
+    n.push(wert(o, ebene, x, 634, m.werte[k], { gr: 48, ausr: 'mitte', breite: 190, schluessel: k }));
   });
   return { ursprung: K };
 };

@@ -124,6 +124,8 @@ function wp(stand, d) {
   return {
     art: 'wp', titel: 'Wärmepumpe', ring: r, alt,
     betriebsart: typeof x.betriebsart === 'string' ? x.betriebsart : STRICH,
+    // untere Reihe: ohne Warmwasser-Fühler (Wert null) entfällt dieses Feld
+    felder: ['vorlauf', 'ruecklauf', 'aussen', 'verdichter', 'warmwasser', 'abtauen'].filter((k) => k !== 'warmwasser' || istZahl(x.warmwasser)),
     stromFliesst: istZahl(x.w) && x.w > SCHWELLE_W,
     waermeFliesst: waerme !== null && waerme > SCHWELLE_W,
     werte: {
@@ -325,7 +327,7 @@ export function form(m) {
     a: m.art, r: m.ring ? [m.ring.zustand, m.ring.richtung] : null, b: m.bogen ? [Math.round(m.bogen.anteil * 100), m.bogen.farbe] : null, v,
     z: m.zustand ? m.zustand.text : null, ba: m.balken || null, s: m.sonne === undefined ? null : m.sonne === null ? null : Math.round(m.sonne * 100),
     p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
-    f: [m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true],
+    f: [m.felder ? m.felder.join() : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true],
   });
 }
 
