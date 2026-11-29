@@ -8,7 +8,7 @@
 // mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s.
 import { FARBE } from './modell.mjs';
 import { ORT, teile } from './stern.mjs';
-import { baueDetail, form, wunsch as wunschLesen, STRICH } from './detailmodell.mjs';
+import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass } from './detailmodell.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -31,14 +31,29 @@ const ebene = document.getElementById('detail');
 const uebersicht = document.getElementById('bild');
 
 // ---------- Bühne: Entwurfsfläche 1280 × 800 auf das Fenster skalieren
-let mass = { k: 1, x: 0, y: 0 };
+let mass = { k: 1, x: 0, y: 0, b: 0, h: 0 };
+const sonde = document.getElementById('sonde');
 function richte() {
-  const k = Math.min(window.innerWidth / 1280, window.innerHeight / 800) || 1;
-  mass = { k, x: (window.innerWidth - 1280 * k) / 2, y: (window.innerHeight - 800 * k) / 2 };
-  buehne.style.transform = `translate(${mass.x}px, ${mass.y}px) scale(${k})`;
+  try {
+    const r = sonde ? sonde.getBoundingClientRect() : null;
+    const v = window.visualViewport || null;
+    const d = document.documentElement;
+    const m = fenstermass(
+      [window.innerWidth, v && v.width, r && r.width, d && d.clientWidth],
+      [window.innerHeight, v && v.height, r && r.height, d && d.clientHeight],
+    );
+    if (m.b === mass.b && m.h === mass.h) return;
+    mass = m;
+    buehne.style.transform = `translate(${m.x}px, ${m.y}px) scale(${m.k})`;
+  } catch { /* Maß nehmen darf die Seite nie anhalten */ }
 }
 richte();
 window.addEventListener('resize', richte);
+window.addEventListener('load', richte);
+if (window.visualViewport) window.visualViewport.addEventListener('resize', richte);
+if (typeof ResizeObserver === 'function' && sonde) new ResizeObserver(richte).observe(sonde);
+// Der WebView von Fully meldet eine geänderte Fläche nicht immer als Ereignis: bei jedem neuen Stand wird nachgemessen
+// (setzeStand, alle paar Sekunden; ohne Änderung geschieht nichts). Kein eigener Zeitgeber, damit im Ruhen nichts läuft.
 
 // ---------- Adresse
 const P = new URLSearchParams(location.search);
@@ -58,6 +73,7 @@ export const istOffen = () => !!offen;
 
 // Neuer Stand: offene Ansicht läuft mit
 export function setzeStand(s) {
+  richte();
   stand = s;
   if (wunsch && festT === null) { const w = wunsch; wunsch = null; setTimeout(() => oeffne(w.art, w.arg, false), 900); return; }
   if (offen && !offen.zu && !offen.gefroren) auffrischen();

@@ -173,3 +173,20 @@ test('Wallbox ohne Verbindung: Ladepunkte bleiben stehen (Namen vom letzten Stan
   // ohne letzten Stand mit Ladepunkten gibt es nichts zu zeigen, aber nichts wirft
   assert.deepEqual(baueDetail(ohneVerbindung(null), 'wallbox').punkte, []);
 });
+
+test('fenstermass: kleinste brauchbare Angabe je Richtung, unbrauchbare zählen nicht', async () => {
+  const { fenstermass } = await M();
+  // Fall am Tablet: eine Quelle meldet 1280 × 800, sichtbar sind 768 × 480
+  const t = fenstermass([1280, 768, 1280, 768], [800, 480, 800, 480]);
+  assert.equal(t.k, 0.6); assert.equal(t.x, 0); assert.equal(t.y, 0);
+  // am PC sind alle gleich
+  assert.deepEqual(fenstermass([1280, 1280], [800, 800]), { k: 1, x: 0, y: 0, b: 1280, h: 800 });
+  // breiteres Fenster: mittig
+  const w = fenstermass([1600], [800]);
+  assert.equal(w.k, 1); assert.equal(w.x, 160); assert.equal(w.y, 0);
+  // 0, NaN, null, undefined, Text und negative Werte zählen nicht; ohne Angabe die Entwurfsgröße
+  const u = fenstermass([0, NaN, null, undefined, '768', -5, 640], [undefined, 400]);
+  assert.equal(u.k, 0.5);
+  assert.deepEqual(fenstermass([], null), { k: 1, x: 0, y: 0, b: 1280, h: 800 });
+  assert.deepEqual(fenstermass([0, NaN], [0]), { k: 1, x: 0, y: 0, b: 1280, h: 800 });
+});

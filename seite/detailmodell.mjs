@@ -330,6 +330,20 @@ export function form(m) {
 }
 
 // ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | netz | wallbox | wall | haus | auto:<Name>
+// Bühne 1280 × 800 in die sichtbare Fläche einpassen. Die Quellen (window.innerWidth, visualViewport, 100vw-Messlatte,
+// clientWidth) können sich im WebView von Fully widersprechen (am Tablet meldete eine davon 1280 statt 768, die Seite war
+// nur zu einem Teil zu sehen): es gilt je Richtung die kleinste brauchbare Angabe, ohne Angabe die Entwurfsgröße.
+export function fenstermass(breiten, hoehen) {
+  const klein = (l, vorgabe) => {
+    const g = (Array.isArray(l) ? l : []).filter((x) => typeof x === 'number' && Number.isFinite(x) && x >= 1);
+    return g.length ? Math.min(...g) : vorgabe;
+  };
+  const b = klein(breiten, 1280);
+  const h = klein(hoehen, 800);
+  const k = Math.min(b / 1280, h / 800);
+  return { k, x: (b - 1280 * k) / 2, y: (h - 800 * k) / 2, b, h };
+}
+
 export function wunsch(text) {
   if (typeof text !== 'string' || text === '') return [];
   return text.split(',').map((z) => {

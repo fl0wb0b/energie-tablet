@@ -60,7 +60,7 @@ BASIS="http://127.0.0.1:$P_DIENST"
 bild() { # <datei> <weg> [profil-nr]
   local prof="$TMP/ffprofil${3:-0}"
   mkdir -p "$prof"
-  "${FF[@]}" --headless --no-remote --profile "$prof" --window-size 1280,800 --screenshot "$1" "$BASIS$2" >/dev/null 2>&1 \
+  "${FF[@]}" --headless --no-remote --profile "$prof" --window-size ${FENSTER:-1280,800} --screenshot "$1" "$BASIS$2" >/dev/null 2>&1 \
     || echo "Bild $1 fehlgeschlagen" >&2
 }
 
