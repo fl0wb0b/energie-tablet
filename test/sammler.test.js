@@ -198,3 +198,76 @@ test('Sammler mit echtem Abruf: bei TeslaBtle nur GET /api/proxy/1/status (nicht
   assert.deepEqual(gesehen.wpapp, ['GET /api/v1/zustand']);
   assert.equal(s.roh().teslable.response.response.vehicles.length, 2);
 });
+
+// ---------- evcc über MQTT
+const themenVorlage = lies('evcc_mqtt.json');
+const EM = { quellen: { wpapp: 'http://192.0.2.2:8090', teslable: 'http://192.0.2.3:8080' }, mqtt: { host: '192.0.2.9', port: 1883, benutzer: 'tablet', evcc: 'evcc' } };
+
+function falscherBroker() {
+  const f = { aufrufe: [], beendet: 0 };
+  f.verbinde = (o) => { f.aufrufe.push(o); f.o = o; return { ende: () => { f.beendet++; } }; };
+  return f;
+}
+
+test('Sammler mit mqtt: kein HTTP-Abruf bei evcc, Werte aus dem Themenbaum, Alter aus dem Empfang', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 2_000_000 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const f = falscherBroker();
+  const s = sammler.starte({ E: EM, hole: w.hole, log: w.log.fn, verbinde: f.verbinde, umgebung: { MQTT_PASSWORT: 'pw-geheim' } });
+  t.after(() => s.stopp());
+  await leeren();
+  assert.equal(f.aufrufe.length, 1);
+  assert.equal(f.o.host, '192.0.2.9');
+  assert.equal(f.o.port, 1883);
+  assert.equal(f.o.benutzer, 'tablet');
+  assert.equal(f.o.passwort, 'pw-geheim');
+  assert.deepEqual(f.o.themen, ['evcc/updated', 'evcc/status', 'evcc/site/#', 'evcc/loadpoints/#', 'evcc/vehicles/#']);
+  assert.equal(w.zaehler.evcc, 0);
+  assert.ok(!w.adressen.some(([u]) => u.includes('/api/state')));
+  assert.equal(s.roh().evcc, null);
+  assert.equal(s.zeiten().evcc, null);
+
+  f.o.beiZustand(true);
+  for (const x of themenVorlage.filter((y) => y.retain)) f.o.beiNachricht(x.topic, x.payload, true);
+  assert.equal(s.zeiten().evcc, null, 'gespeicherte Werte allein: evcc noch nicht da');
+  assert.ok(s.roh().evcc);
+  await weiter(3000);
+  for (const x of themenVorlage.filter((y) => !y.retain)) f.o.beiNachricht(x.topic, x.payload, false);
+  assert.equal(s.zeiten().evcc, 2_003_000);
+  assert.equal(s.roh().evcc.pvPower, 6200);
+  await weiter(10_000);
+  f.o.beiNachricht('evcc/updated', String(Math.floor(Date.now() / 1000)), false);
+  assert.equal(s.zeiten().evcc, 2_013_000);
+
+  await weiter(60_000);
+  assert.equal(w.zaehler.evcc, 0, 'auch später kein Abruf bei evcc');
+  assert.equal(s.tick(), 2_070_000, 'der Takt läuft weiter (Gesundheit)');
+  assert.equal(w.zaehler.wpapp, 3);
+  assert.equal(w.zaehler.teslable, 2);
+
+  f.o.beiZustand(false);
+  f.o.beiZustand(true);
+  assert.deepEqual(w.log.zeilen, ['evcc: Broker nicht verbunden', 'evcc: Broker wieder verbunden']);
+  assert.ok(!/pw-geheim|192\.0\.2\.9|tablet|FEHLER/.test(w.log.zeilen.join('\n')));
+  s.stopp();
+  assert.equal(f.beendet, 1);
+});
+
+test('Sammler mit mqtt: Vorgaben (Wurzel evcc, ohne Benutzer kein Passwort), erster Aufbau misslingt wird gemeldet', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1000 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const f = falscherBroker();
+  const s = sammler.starte({ E: { ...EM, mqtt: { host: '192.0.2.9', port: 1884 } }, hole: w.hole, log: w.log.fn, verbinde: f.verbinde, umgebung: { MQTT_PASSWORT: 'x' } });
+  t.after(() => s.stopp());
+  assert.equal(f.o.themen[0], 'evcc/updated');
+  assert.equal(f.o.benutzer, '');
+  assert.equal(f.o.passwort, '');
+  f.o.beiZustand(false);
+  assert.deepEqual(w.log.zeilen, ['evcc: Broker nicht verbunden']);
+  const s2 = sammler.starte({ E: { ...EM, mqtt: { host: '192.0.2.9', port: 1884, evcc: 'haus/evcc' } }, hole: w.hole, log: () => {}, verbinde: f.verbinde, umgebung: {} });
+  t.after(() => s2.stopp());
+  assert.equal(f.o.themen[0], 'haus/evcc/updated');
+  assert.equal(f.o.passwort, '');
+});

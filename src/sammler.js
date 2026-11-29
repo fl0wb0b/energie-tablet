@@ -2,16 +2,20 @@
 // Sammler: fragt die drei Quellen in festen Abständen ab und hält je Quelle
 // die letzte gute Antwort samt Zeit. Wirft nie, nutzt setInterval/Date.now direkt
 // (die Tests stellen die Uhr mit mock.timers).
+// Steht mqtt in den Einstellungen, kommt evcc lesend über MQTT (Zeit = Empfang der letzten zählenden Nachricht)
+// und der HTTP-Abruf von evcc entfällt; sonst wie bisher GET /api/state alle 5 s.
+const evccmqtt = require('./quellen/evccmqtt.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
 
 const gut = (a) => !!a && a.status === 200 && a.json !== null && a.json !== undefined;
-const verbinde = (basis, pfad) => String(basis).replace(/\/+$/, '') + pfad;
+const adresse = (basis, pfad) => String(basis).replace(/\/+$/, '') + pfad;
 
-function starte({ E, hole, log }) {
+function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   const q = (E && E.quellen) || {};
+  const mq = E && E.mqtt && typeof E.mqtt === 'object' ? E.mqtt : null;
   let evccRoh = null;
   let wpRoh = null;
   let teslableRoh = null;
@@ -37,14 +41,14 @@ function starte({ E, hole, log }) {
   }
 
   async function abrufEvcc() {
-    const a = await holeSicher(verbinde(q.evcc, '/api/state'));
+    const a = await holeSicher(adresse(q.evcc, '/api/state'));
     if (gestoppt) return;
     if (gut(a)) { evccRoh = a.json; zeit.evcc = Date.now(); }
     wechsel('evcc', gut(a), a && a.status);
   }
 
   async function abrufWpapp() {
-    const a = await holeSicher(verbinde(q.wpapp, '/api/v1/zustand'));
+    const a = await holeSicher(adresse(q.wpapp, '/api/v1/zustand'));
     if (gestoppt) return;
     if (gut(a)) { wpRoh = a.json; zeit.wpapp = Date.now(); }
     wechsel('wpapp', gut(a), a && a.status);
@@ -52,13 +56,40 @@ function starte({ E, hole, log }) {
 
   // Bei TeslaBtle genau dieser eine Weg: die letzte bekannte Auskunft, ohne das Auto per Bluetooth anzusprechen.
   async function abrufTeslable() {
-    const a = await holeSicher(verbinde(q.teslable, '/api/proxy/1/status'));
+    const a = await holeSicher(adresse(q.teslable, '/api/proxy/1/status'));
     if (gestoppt) return;
     if (gut(a)) { teslableRoh = a.json; zeit.teslable = Date.now(); }
     wechsel('teslable', gut(a), a && a.status);
   }
 
   const funktionen = { evcc: abrufEvcc, wpapp: abrufWpapp, teslable: abrufTeslable };
+
+  // evcc über MQTT: nur abonnieren, nie veröffentlichen. Passwort nur aus der Umgebung, nie ins Protokoll.
+  let baum = null;
+  let broker = null;
+  if (mq) {
+    baum = evccmqtt.erstelle({ wurzel: typeof mq.evcc === 'string' && mq.evcc !== '' ? mq.evcc : 'evcc' });
+    const benutzer = typeof mq.benutzer === 'string' ? mq.benutzer : '';
+    const passwort = benutzer !== '' && umgebung && typeof umgebung.MQTT_PASSWORT === 'string' ? umgebung.MQTT_PASSWORT : '';
+    let vorher;
+    try {
+      broker = (verbinde || require('./mqtt.js').verbinde)({
+        host: mq.host,
+        port: mq.port,
+        benutzer,
+        passwort,
+        themen: baum.themen,
+        beiNachricht: (thema, text, retain) => { if (!gestoppt) baum.nachricht(thema, text, retain, Date.now()); },
+        beiZustand: (verbunden) => {
+          if (gestoppt || verbunden === vorher) return;
+          if (verbunden && vorher === false) melde('evcc: Broker wieder verbunden');
+          else if (!verbunden) melde('evcc: Broker nicht verbunden');
+          vorher = verbunden;
+        },
+        log: melde,
+      });
+    } catch { broker = null; melde('evcc: Broker nicht verbunden'); }
+  }
 
   // Je Quelle höchstens ein Abruf zugleich; ein Takt bei laufendem Abruf entfällt.
   function lauf(quelle) {
@@ -78,15 +109,21 @@ function starte({ E, hole, log }) {
     lauf(quelle);
   }
   for (const quelle of Object.keys(TAKT)) {
-    takt(quelle);
-    takte.push(setInterval(() => takt(quelle), TAKT[quelle]));
+    // Mit MQTT läuft der evcc-Takt nur noch für die Gesundheitsauskunft, ohne Abruf
+    const f = quelle === 'evcc' && baum ? () => { letzterTakt = Date.now(); } : () => takt(quelle);
+    f();
+    takte.push(setInterval(f, TAKT[quelle]));
   }
 
   return {
-    roh: () => ({ evcc: evccRoh, wpapp: wpRoh, teslable: teslableRoh }),
-    zeiten: () => ({ ...zeit }),
+    roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh }),
+    zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}) }),
     tick: () => letzterTakt,
-    stopp() { gestoppt = true; for (const t of takte) clearInterval(t); },
+    stopp() {
+      gestoppt = true;
+      for (const t of takte) clearInterval(t);
+      if (broker) { try { broker.ende(); } catch { /* ignorieren */ } }
+    },
   };
 }
 
