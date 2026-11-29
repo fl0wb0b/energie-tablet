@@ -15,8 +15,9 @@ test('Tag: Zustände, Richtungen und Zeilen', async () => {
   const { baue } = await import('../seite/modell.mjs');
   const m = baue(tag);
   assert.equal(m.ringe.pv.zustand, 'gibt'); assert.equal(m.ringe.pv.richtung, 1);
-  assert.equal(m.ringe.akku.zustand, 'nimmt'); assert.equal(m.ringe.akku.richtung, -1);
-  assert.deepEqual(m.ringe.akku.zeilen, ['↓ 1,9 kW', '68 %']);
+  // Akku lädt: grün, Pfeil nach oben (Wunsch des Nutzers); Punkte laufen weiter vom Knoten zum Akku
+  assert.equal(m.ringe.akku.zustand, 'gibt'); assert.equal(m.ringe.akku.richtung, -1);
+  assert.deepEqual(m.ringe.akku.zeilen, ['↑ 1,9 kW', '68 %']);
   assert.equal(m.ringe.netz.zustand, 'ruht'); assert.equal(m.ringe.netz.richtung, 0);
   assert.deepEqual(m.ringe.netz.zeilen, ['0,0 kW']);
   assert.deepEqual(m.ringe.pv.zeilen, ['6,2 kW']);
@@ -24,7 +25,7 @@ test('Tag: Zustände, Richtungen und Zeilen', async () => {
   assert.deepEqual(m.ringe.wp.zeilen, ['1,10 kW']);
   assert.deepEqual(m.ringe.wall.zeilen, ['2,3 kW']);
   for (const id of ['wp', 'wall', 'haus']) { assert.equal(m.ringe[id].zustand, 'nimmt'); assert.equal(m.ringe[id].richtung, -1); }
-  assert.equal(m.ringe.akku.pfeilFarbe, '#f5a93b');
+  assert.equal(m.ringe.akku.pfeilFarbe, '#69c350');
   assert.equal(m.ringe.pv.pfeilFarbe, null);
 });
 
@@ -46,8 +47,9 @@ test('Schwelle 60 W, Einspeisung und Entladen', async () => {
   assert.equal(m.ringe.pv.zustand, 'ruht');
   assert.equal(m.ringe.netz.zustand, 'gibt'); assert.equal(m.ringe.netz.richtung, -1);
   assert.deepEqual(m.ringe.netz.zeilen, ['↑ 3,1 kW']); assert.equal(m.ringe.netz.pfeilFarbe, '#69c350');
-  assert.equal(m.ringe.akku.zustand, 'gibt'); assert.equal(m.ringe.akku.richtung, 1);
-  assert.deepEqual(m.ringe.akku.zeilen, ['↑ 2,0 kW', '68 %']); assert.equal(m.ringe.akku.pfeilFarbe, '#69c350');
+  // Akku entlädt: orange, Pfeil nach unten; Punkte laufen zum Knoten
+  assert.equal(m.ringe.akku.zustand, 'nimmt'); assert.equal(m.ringe.akku.richtung, 1);
+  assert.deepEqual(m.ringe.akku.zeilen, ['↓ 2,0 kW', '68 %']); assert.equal(m.ringe.akku.pfeilFarbe, '#f5a93b');
   assert.equal(m.ringe.haus.zustand, 'nimmt');
   s.ringe.akku.w = -60; s.ringe.netz.w = 60;
   const r = baue(s);
@@ -84,7 +86,7 @@ test('Ohne Werte: fehlt, Strich, erste Meldung', async () => {
   const s = kopie(tag); s.temperaturen[0].c = null;
   const t = baue(s).temperaturen[0]; assert.equal(t.text, '–'); assert.equal(t.alt, true);
   const g = kopie(tag); g.ringe.akku.w = -500; g.ringe.akku.soc = null;
-  assert.deepEqual(baue(g).ringe.akku.zeilen, ['↓ 0,5 kW', '–']);
+  assert.deepEqual(baue(g).ringe.akku.zeilen, ['↑ 0,5 kW', '–']);
 });
 
 test('alter: nur aus Empfangszeiten', async () => {

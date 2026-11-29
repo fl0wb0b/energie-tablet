@@ -20,8 +20,10 @@ function zustand(id, w) {
   if (!istZahl(w)) return { zustand: 'fehlt', richtung: 0 };
   if (id === 'pv') return w > SCHWELLE_W ? { zustand: 'gibt', richtung: 1 } : { zustand: 'ruht', richtung: 0 };
   if (id === 'akku') {
-    if (w > SCHWELLE_W) return { zustand: 'gibt', richtung: 1 };
-    if (w < -SCHWELLE_W) return { zustand: 'nimmt', richtung: -1 };
+    // Wunsch des Nutzers: lädt = grün (Pfeil nach oben), entlädt = orange (Pfeil nach unten); die Punkte fließen
+    // weiter in Richtung der Energie (Laden: vom Knoten zum Akku)
+    if (w > SCHWELLE_W) return { zustand: 'nimmt', richtung: 1 };
+    if (w < -SCHWELLE_W) return { zustand: 'gibt', richtung: -1 };
     return { zustand: 'ruht', richtung: 0 };
   }
   if (id === 'netz') {
@@ -43,8 +45,8 @@ function baueRing(id, r) {
   else {
     let text = kw(w, STELLEN[id]);
     if ((id === 'akku' || id === 'netz') && Math.abs(w) > SCHWELLE_W) {
-      // Pfeil: Akku ↑ beim Entladen (grün), ↓ beim Laden (orange); Netz ↓ bei Bezug (orange), ↑ bei Einspeisung (grün)
-      const auf = id === 'akku' ? w > 0 : w < 0;
+      // Pfeil: Akku ↑ beim Laden (grün), ↓ beim Entladen (orange); Netz ↓ bei Bezug (orange), ↑ bei Einspeisung (grün)
+      const auf = w < 0;
       text = `${auf ? '↑' : '↓'} ${text}`;
       ring.pfeilFarbe = auf ? FARBE.gibt : FARBE.nimmt;
     }
