@@ -142,3 +142,21 @@ test('Zwei Autos laden: Summe der Wallboxen', () => {
   const zwei = baue(frisch(beideLaden(mittag)));
   assert.equal(zwei.ringe.wall.w, 4300); assert.ok(zwei.autos.every((a) => a.laedt));
 });
+
+test('evcc frisch, aber unlesbar ({}): Werte null, Meldung an der Stelle von „antwortet nicht“', () => {
+  const e = frisch({});
+  e.zeiten.wpapp = null;
+  const s = baue(e);
+  assert.ok(Object.values(s.ringe).every((r) => r.w === null));
+  assert.equal(s.ringe.akku.soc, null); assert.equal(s.plan, null); assert.equal(s.preis_ct, null);
+  assert.deepEqual(s.meldungen.slice(0, 2), ['evcc liefert keine lesbaren Werte', 'WP-App antwortet nicht']);
+});
+
+test('WP-App frisch, aber unlesbar ({}): volle Liste mit null/alt und Meldung', () => {
+  const e = frisch(abend);
+  e.roh.wpapp = {};
+  const s = baue(e);
+  assert.equal(s.temperaturen.length, 5);
+  assert.ok(s.temperaturen.every((t) => t.c === null && t.alt === true));
+  assert.deepEqual(s.meldungen, ['WP-App liefert keine lesbaren Werte']);
+});

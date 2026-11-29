@@ -31,17 +31,19 @@ function baue({ roh, zeiten, jetzt, E }) {
   const frischEvcc = istFrisch(z.evcc, jetzt, GRENZE_MS.evcc);
   const frischWp = istFrisch(z.wpapp, jetzt, GRENZE_MS.wpapp);
   const frischProxy = istFrisch(z.proxy, jetzt, GRENZE_MS.proxy);
-  if (!frischEvcc) meldungen.push(meldungQuelle('evcc', z.evcc));
-  if (!frischWp) meldungen.push(meldungQuelle('wpapp', z.wpapp));
-  if (!frischProxy) meldungen.push(meldungQuelle('proxy', z.proxy));
-
   const ev = frischEvcc ? evcc.lese(r.evcc, E) : null;
+  const tempLesen = frischWp ? wpapp.lese(r.wpapp, E) : null;
+  const quellen = [['evcc', frischEvcc, ev], ['wpapp', frischWp, tempLesen], ['proxy', frischProxy, true]];
+  for (const [q, frisch, gelesen] of quellen) {
+    if (!frisch) meldungen.push(meldungQuelle(q, z[q]));
+    else if (!gelesen) meldungen.push(`${NAMEN[q]} liefert keine lesbaren Werte`);
+  }
   if (ev) meldungen.push(...ev.meldungen);
 
   const autosE = Array.isArray(E && E.autos) ? E.autos : [];
 
   // Temperaturen: immer die volle Liste, ohne Werte mit c null und alt true
-  let temperaturen = frischWp ? wpapp.lese(r.wpapp, E) : null;
+  let temperaturen = tempLesen;
   if (!temperaturen) {
     temperaturen = [{ name: 'Außen', c: null, alt: true }];
     for (const id of Object.keys((E && E.raeume) || {})) temperaturen.push({ name: E.raeume[id], c: null, alt: true });
