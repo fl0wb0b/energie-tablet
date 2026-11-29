@@ -5,7 +5,11 @@
 // er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
 // Victron-Anlage, erdachte Kennung) ab, sobald abonniert wird, schickt danach im Takt die Momentwerte erneut und zählt
 // <wurzel>/updated (Unix-Sekunden) weiter. Derselbe Broker dient für die NAS und die Anlage (zweite Verbindung).
-// empfangen() zählt die Pakete der Klienten je Art (3 = PUBLISH: ein Klient, der nur liest, sendet keines).
+// Schalter der Anlage (test/vorlagen/venus_schalter.json, erdacht): das gespeicherte N/<K>/system/0/Serial kommt beim
+// Abonnieren; die Themen der Schalter erst nach R/<K>/keepalive mit leerer Nutzlast (wie die Venus; mit
+// suppress-republish nicht). W/<K>/switch/… spiegelt er als N/<K>/switch/… zurück und merkt sich den Wert.
+// empfangen() zählt die Pakete der Klienten je Art (3 = PUBLISH: ein Klient, der nur liest, sendet keines);
+// veroeffentlicht() listet jedes empfangene PUBLISH mit den Abos der sendenden Verbindung.
 const http = require('node:http');
 const net = require('node:net');
 const fs = require('node:fs');
@@ -47,15 +51,42 @@ function passt(filter, thema) {
   return f.length === t.length;
 }
 
-// starteBroker({port, vorlage, wp, venus, taktMs, wurzel}) → Promise<{port, stopp(), verbindungen(), empfangen()}>
+// starteBroker({port, vorlage, wp, venus, schalter, taktMs, wurzel}) → Promise<{port, stopp(), verbindungen(), empfangen(), veroeffentlicht()}>
 function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp = path.join(V, 'wp_mqtt.json'), venus = path.join(V, 'venus_mqtt.json'),
-  taktMs = 10000, wurzel = 'evcc' } = {}) {
+  schalter = path.join(V, 'venus_schalter.json'), taktMs = 10000, wurzel = 'evcc' } = {}) {
   const lies = (p) => (p ? JSON.parse(fs.readFileSync(p, 'utf8')) : []);
-  const themen = [...lies(vorlage), ...lies(wp), ...lies(venus)];
+  const sch = lies(schalter);
+  // gespeicherte Themen der Schalter (Serial) kommen beim Abonnieren, die übrigen nur nach keepalive
+  const themen = [...lies(vorlage), ...lies(wp), ...lies(venus), ...sch.filter((t) => t.retain)];
+  const schaltStand = new Map(sch.filter((t) => !t.retain).map((t) => [t.topic, t.payload]));
+  const serial = sch.find((t) => /^N\/[^/]+\/system\/0\/Serial$/.test(t.topic));
+  const kennung = serial ? serial.topic.split('/')[1] : null;
+  const gesendet = [];
   const arten = {};
   const klienten = new Set();
   let anzahl = 0;
   const updated = () => [`${wurzel}/updated`, String(Math.floor(Date.now() / 1000)), false];
+
+  // an alle Klienten mit passendem Abo (wie ein Broker)
+  const anAlle = (thema, text) => { for (const k of klienten) if (k.filter.some((f) => passt(f, thema))) k.sock.write(publish(thema, text, false)); };
+  function beiPublish(k, rumpf, flags) {
+    const n = rumpf.readUInt16BE(0);
+    const thema = rumpf.subarray(2, 2 + n).toString('utf8');
+    const qos = (flags >> 1) & 3;
+    const text = rumpf.subarray(2 + n + (qos ? 2 : 0)).toString('utf8');
+    gesendet.push({ thema, text, flags, filter: [...k.filter] });
+    if (!kennung) return;
+    if (thema === `R/${kennung}/keepalive`) {
+      if (text === '') for (const [t, x] of schaltStand) anAlle(t, x);
+      return;
+    }
+    const t = thema.split('/');
+    if (t[0] === 'W' && t[1] === kennung && t[2] === 'switch') {
+      const nThema = ['N', ...t.slice(1)].join('/');
+      schaltStand.set(nThema, text);
+      anAlle(nThema, text);
+    }
+  }
 
   const srv = net.createServer((sock) => {
     anzahl++;
@@ -71,10 +102,12 @@ function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp =
         do { if (i >= puffer.length) return; b = puffer[i++]; len += (b & 127) * mul; mul *= 128; } while (b & 128 && i < 5);
         if (puffer.length < i + len) return;
         const typ = puffer[0] >> 4;
+        const flags = puffer[0] & 15;
         arten[typ] = (arten[typ] || 0) + 1;
         const rumpf = puffer.subarray(i, i + len);
         puffer = puffer.subarray(i + len);
         if (typ === 1) sock.write(Buffer.from([0x20, 2, 0, 0]));
+        else if (typ === 3) beiPublish(k, rumpf, flags);
         else if (typ === 8) {
           const id = rumpf.readUInt16BE(0);
           const neu = [];
@@ -103,6 +136,7 @@ function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp =
     port: srv.address().port,
     verbindungen: () => anzahl,
     empfangen: () => ({ ...arten }),
+    veroeffentlicht: () => gesendet.map((g) => ({ ...g, filter: [...g.filter] })),
     stopp: () => new Promise((fertig) => {
       clearInterval(takt);
       for (const k of klienten) k.sock.destroy();

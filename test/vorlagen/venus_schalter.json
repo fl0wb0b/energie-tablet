@@ -1,0 +1,22 @@
+[
+{"topic": "N/c0ffee000000/system/0/Serial", "retain": true, "payload": "{\"value\": \"c0ffee000000\"}"},
+{"topic": "N/c0ffee000000/switch/100/SwitchableOutput/output_1/State", "retain": false, "payload": "{\"value\": 1}"},
+{"topic": "N/c0ffee000000/switch/100/SwitchableOutput/output_1/Settings/Type", "retain": false, "payload": "{\"value\": 3}"},
+{"topic": "N/c0ffee000000/switch/100/SwitchableOutput/output_1/Settings/CustomName", "retain": false, "payload": "{\"value\": \"Kinderzimmer Oben Tempset\"}"},
+{"topic": "N/c0ffee000000/switch/101/SwitchableOutput/output_1/State", "retain": false, "payload": "{\"value\": 0}"},
+{"topic": "N/c0ffee000000/switch/101/SwitchableOutput/output_1/Settings/Type", "retain": false, "payload": "{\"value\": 0}"},
+{"topic": "N/c0ffee000000/switch/101/SwitchableOutput/output_1/Settings/CustomName", "retain": false, "payload": "{\"value\": \"Kinderzimmer Boost\"}"},
+{"topic": "N/c0ffee000000/switch/102/SwitchableOutput/output_1/State", "retain": false, "payload": "{\"value\": 0}"},
+{"topic": "N/c0ffee000000/switch/102/SwitchableOutput/output_1/Settings/Type", "retain": false, "payload": "{\"value\": 1}"},
+{"topic": "N/c0ffee000000/switch/102/SwitchableOutput/output_1/Settings/CustomName", "retain": false, "payload": "{\"value\": \"Weiterer Schalter\"}"},
+{"topic": "N/c0ffee000000/switch/103/SwitchableOutput/output_1/State", "retain": false, "payload": "{\"value\": 1}"},
+{"topic": "N/c0ffee000000/switch/103/SwitchableOutput/output_1/Settings/Type", "retain": false, "payload": "{\"value\": 1}"},
+{"topic": "N/c0ffee000000/switch/103/SwitchableOutput/output_1/Settings/CustomName", "retain": false, "payload": "{\"value\": \"Klingel\"}"},
+{"topic": "N/c0ffee000000/switch/104/SwitchableOutput/output_1/State", "retain": false, "payload": "{\"value\": 0}"},
+{"topic": "N/c0ffee000000/switch/104/SwitchableOutput/output_1/Settings/Type", "retain": false, "payload": "{\"value\": 1}"},
+{"topic": "N/c0ffee000000/switch/104/SwitchableOutput/output_1/Settings/CustomName", "retain": false, "payload": "{\"value\": \"Kindersicherung\"}"},
+{"topic": "N/c0ffee000000/switch/100/SwitchableOutput/output_1/Dimming", "retain": false, "payload": "{\"value\": 21.5}"},
+{"topic": "N/c0ffee000000/switch/100/SwitchableOutput/output_1/Settings/DimmingMin", "retain": false, "payload": "{\"value\": 20}"},
+{"topic": "N/c0ffee000000/switch/100/SwitchableOutput/output_1/Settings/DimmingMax", "retain": false, "payload": "{\"value\": 24}"},
+{"topic": "N/c0ffee000000/switch/100/SwitchableOutput/output_1/Settings/StepSize", "retain": false, "payload": "{\"value\": 0.5}"}
+]

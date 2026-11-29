@@ -100,3 +100,59 @@ test('Nachbildung: Zellspannungen über eine zweite Verbindung; nur die drei The
   } finally { s.stopp(); await b.stopp(); web.close(); }
   assert.ok(!/127\.0\.0\.1|c0ffee|FEHLER/.test(log.join('\n')));
 });
+
+// ---------- Schalten (Zweig schalten): der ganze Weg POST → Sammler → Venus-Verbindung → Broker → N/… → Stand
+test('Nachbildung: keepalive bringt die Schalter, POST /api/schalte geht nur über die Venus-Verbindung und kommt als N/… zurück', async () => {
+  const server = require('../src/server.js');
+  const stand = require('../src/stand.js');
+  const http = require('node:http');
+  const b = await starteBroker({ taktMs: 150 });
+  const web = await starteHttp(0);
+  const q = `http://127.0.0.1:${web.address().port}`;
+  const log = [];
+  const E = {
+    mqtt: { host: '127.0.0.1', port: b.port }, venus: { host: '127.0.0.1', port: b.port, akku: 512 }, quellen: { wpapp: q, teslable: q },
+    schalter: [
+      { name: 'Klingel', instanz: 103, art: 'schalter', symbol: 'klingel' },
+      { name: 'Kindersicherung', instanz: 104, art: 'schalter', symbol: 'schloss' },
+      { name: 'Kinderzimmer Boost', instanz: 101, art: 'taster', symbol: 'boost' },
+      { name: 'Kinderzimmer', instanz: 100, art: 'temperatur', min: 20, max: 24, schritt: 0.5, symbol: 'temperatur' },
+    ],
+  };
+  const s = sammler.starte({ E, hole, log: (t) => log.push(t), umgebung: {} });
+  const srv = await server.starte({ E: { adresse: '127.0.0.1', port: 0 }, stand: () => stand.baue({ roh: s.roh(), zeiten: s.zeiten(), jetzt: Date.now(), E }), tick: s.tick,
+    seitenOrdner: __dirname, schalte: s.schalte });
+  const post = (k) => new Promise((ok, nein) => {
+    const req = http.request({ host: '127.0.0.1', port: srv.port, method: 'POST', path: '/api/schalte', agent: false,
+      headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${srv.port}` } }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); });
+    req.on('error', nein); req.end(JSON.stringify(k));
+  });
+  const liste = () => stand.baue({ roh: s.roh(), zeiten: s.zeiten(), jetzt: Date.now(), E }).schalter;
+  try {
+    await bis(() => liste().every((x) => !x.alt) && liste()[0].an === true && liste()[3].wert === 21.5);
+    assert.deepEqual(liste().map((x) => [x.name, x.an, x.wert]), [['Klingel', true, null], ['Kindersicherung', false, null], ['Kinderzimmer Boost', null, null], ['Kinderzimmer', null, 21.5]]);
+    assert.equal(await post({ name: 'Klingel', wert: 0 }), 200);
+    await bis(() => liste()[0].an === false);
+    assert.equal(await post({ name: 'Kinderzimmer', wert: 23 }), 200);
+    await bis(() => liste()[3].wert === 23);
+    assert.equal(await post({ name: 'Kinderzimmer Boost', wert: 'druck' }), 200);
+    await bis(() => b.veroeffentlicht().filter((p) => p.thema.endsWith('/switch/101/SwitchableOutput/output_1/State')).length === 2);
+    assert.equal(await post({ name: 'Kinderzimmer', wert: 30 }), 400);
+    const pub = b.veroeffentlicht();
+    // alles von der Verbindung zur Venus (Abo auf Serial), nichts von der Verbindung für evcc und die Wärmepumpe
+    assert.ok(pub.every((p) => p.filter.includes('N/+/system/0/Serial') && !p.filter.includes('evcc/updated')));
+    assert.ok(pub.every((p) => p.flags === 0), 'QoS 0 ohne retain');
+    const ohneK = pub.map((p) => [p.thema.replace('c0ffee000000', 'K'), p.text]);
+    assert.deepEqual(ohneK[0], ['R/K/keepalive', '']);
+    assert.deepEqual(ohneK.filter(([t]) => t.startsWith('W/')), [
+      ['W/K/switch/103/SwitchableOutput/output_1/State', '{"value":0}'],
+      ['W/K/switch/100/SwitchableOutput/output_1/Dimming', '{"value":23}'],
+      ['W/K/switch/101/SwitchableOutput/output_1/State', '{"value":1}'],
+      ['W/K/switch/101/SwitchableOutput/output_1/State', '{"value":0}'],
+    ]);
+    assert.ok(ohneK.every(([t, x]) => t.startsWith('W/') || (t === 'R/K/keepalive' && (x === '' || x === '{"keepalive-options":["suppress-republish"]}'))));
+    assert.ok(!JSON.stringify(liste()).includes('c0ffee'));
+  } finally { s.stopp(); await srv.stopp(); await b.stopp(); web.close(); }
+  assert.ok(!/127\.0\.0\.1|c0ffee|FEHLER/.test(log.join('\n')));
+  assert.deepEqual(log.filter((z) => z.startsWith('Schalten')), ['Schalten: Klingel → aus', 'Schalten: Kinderzimmer → 23 °C', 'Schalten: Kinderzimmer Boost → gedrückt']);
+});
