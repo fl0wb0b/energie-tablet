@@ -104,22 +104,30 @@ export function alter(stand, letzterEmpfangMs, jetztMs) {
   return (jetztMs - letzterEmpfangMs) / 1000;
 }
 
-// Stand, in dem alle Werte fehlen (Dienst nicht erreichbar); Zeit und Namen bleiben vom letzten Stand
-export function ohneVerbindung(stand) {
+// Stand, in dem alle Werte fehlen; Zeit und Namen bleiben vom letzten Stand. Einträge, die keine Objekte sind, entfallen.
+const istObjekt = (x) => x !== null && typeof x === 'object';
+function ohneWerte(stand, meldung) {
   const s = stand || {};
   const ringe = {};
   for (const id of ['pv', 'akku', 'netz', 'wp', 'wall', 'haus']) ringe[id] = id === 'akku' ? { w: null, soc: null } : { w: null };
   return {
     t: istZahl(s.t) ? s.t : null,
     ringe,
-    autos: (Array.isArray(s.autos) ? s.autos : []).map((a) => ({ name: a.name, bild: a.bild, soc: null, km: null, laedt: false })),
+    autos: (Array.isArray(s.autos) ? s.autos : []).filter(istObjekt).map((a) => ({ name: a.name, bild: a.bild, soc: null, km: null, laedt: false })),
     plan: null,
-    temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).map((t) => ({ name: t.name, c: null, alt: true })),
+    temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).filter(istObjekt).map((t) => ({ name: t.name, c: null, alt: true })),
     preis_ct: null,
     bewegung: s.bewegung || null,
-    meldungen: [KEINE_VERBINDUNG],
+    meldungen: [meldung],
   };
 }
+
+// Dienst nicht erreichbar
+export const ohneVerbindung = (stand) => ohneWerte(stand, KEINE_VERBINDUNG);
+
+// Nach dem Laden oder Aufwachen, bis der erste frische Stand da ist: nie alte Werte als frisch zeigen
+export const WARTEND = 'Werte werden geholt';
+export const wartend = (stand) => ohneWerte(stand, WARTEND);
 
 // Ausfall ja/nein: wahr ab 20 s ohne Empfang. Vor dem ersten Empfang gilt der Ladezeitpunkt der Seite als Bezug.
 export const AUSFALL_S = 20;

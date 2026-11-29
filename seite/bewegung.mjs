@@ -102,3 +102,12 @@ export const jetzt = (T) => ({ r: 5 + 1.6 * (1 + Math.sin(T * 3)), deckkraft: 0.
 // Zählt diese Sekunde für die Messung der Bilder je Sekunde mit? Nur wenn eine Bilderschleife läuft (taktStart nicht null)
 // und ihre ersten schonzeitMs vorbei sind (Aufbau, Laden, Aufwachen).
 export const zaehltMit = (jetztMs, taktStart, schonzeitMs) => typeof taktStart === 'number' && jetztMs - taktStart >= schonzeitMs;
+
+// Abruftakt des Standes: bis zum ersten Empfang nach dem Aufwachen jede Sekunde, danach alle 5 s
+export const abrufTakt = (wartet) => (wartet ? 1000 : 5000);
+
+// Fehlende Fahrzeugbilder: nach jedem Aufwachen und sonst höchstens alle 10 min neu laden
+export const BILD_NEU_MS = 600000;
+export const bildFaellig = (letzterVersuchMs, jetztMs) => jetztMs - letzterVersuchMs >= BILD_NEU_MS;
+// Adresse mit Zähler, damit der Browser wirklich neu fragt
+export const bildAdresse = (adresse, zaehler) => `${adresse}?v=${zaehler}`;

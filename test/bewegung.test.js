@@ -110,3 +110,17 @@ test('zaehltMit: nur mit laufender Schleife und nach der Schonzeit', async () =>
   assert.equal(zaehltMit(11000, 8000, 3000), true);
   assert.equal(zaehltMit(10000, undefined, 3000), false);
 });
+
+test('K1: Abruftakt – 1 s bis zum ersten Empfang nach dem Aufwachen, danach 5 s', async () => {
+  const { abrufTakt } = await laden();
+  assert.equal(abrufTakt(true), 1000);
+  assert.equal(abrufTakt(false), 5000);
+});
+
+test('K5: Bild-Neuversuch höchstens alle 10 min; Adresse mit Zähler', async () => {
+  const { bildFaellig, bildAdresse } = await laden();
+  assert.equal(bildFaellig(-Infinity, 5), true);
+  assert.equal(bildFaellig(0, 599999), false);
+  assert.equal(bildFaellig(0, 600000), true);
+  assert.equal(bildAdresse('/bild/model3.png', 3), '/bild/model3.png?v=3');
+});

@@ -111,3 +111,40 @@ test('ausfall: wahr ab 20 s ohne Empfang', async () => {
   assert.equal(ausfall(1000, 1000), false);
   assert.equal(ausfall(null, 5000), true); // ohne Bezugszeit kein Vertrauen in die Anzeige
 });
+
+test('K1: wartend – alle Werte fehlen, Meldung „Werte werden geholt“, Zeit und Namen bleiben', async () => {
+  const { baue, wartend } = await import('../seite/modell.mjs');
+  const m = baue(wartend(tag));
+  for (const id of Object.keys(m.ringe)) {
+    assert.equal(m.ringe[id].zustand, 'fehlt', id);
+    assert.equal(m.ringe[id].richtung, 0, id);
+    assert.equal(m.ringe[id].w, null, id);
+    assert.ok(m.ringe[id].zeilen.every((z) => z === '–'), id); // kein Ring in gibt/nimmt, alle Zeilen „–“
+  }
+  assert.ok(Object.values(m.ringe).every((r) => r.zustand !== 'gibt' && r.zustand !== 'nimmt'));
+  assert.equal(m.autos.length, tag.autos.length);
+  assert.ok(m.autos.every((a) => a.fehlt && a.soc === '–' && a.km === '–' && !a.laedt));
+  assert.deepEqual(m.autos.map((a) => a.name), tag.autos.map((a) => a.name));
+  assert.deepEqual(m.temperaturen.map((t) => t.name), tag.temperaturen.map((t) => t.name));
+  assert.ok(m.temperaturen.every((t) => t.text === '–' && t.alt));
+  assert.equal(m.plan, null); assert.equal(m.preis, '–');
+  assert.equal(m.meldung, 'Werte werden geholt');
+  assert.equal(m.kopf, baue(tag).kopf);
+});
+
+test('K1: wartend(null) und Unsinn werfen nicht', async () => {
+  const { baue, wartend } = await import('../seite/modell.mjs');
+  for (const x of [null, undefined, {}, { autos: 'x', temperaturen: 5 }]) assert.equal(baue(wartend(x)).meldung, 'Werte werden geholt');
+});
+
+test('K12: null-Einträge in autos und temperaturen werden übersprungen', async () => {
+  const { baue, ohneVerbindung, wartend } = await import('../seite/modell.mjs');
+  const s = kopie(tag);
+  s.autos = [null, s.autos[0], undefined, 'x'];
+  s.temperaturen = [s.temperaturen[0], null, 7];
+  for (const f of [ohneVerbindung, wartend]) {
+    const m = baue(f(s));
+    assert.deepEqual(m.autos.map((a) => a.name), [tag.autos[0].name]);
+    assert.deepEqual(m.temperaturen.map((t) => t.name), [tag.temperaturen[0].name]);
+  }
+});
