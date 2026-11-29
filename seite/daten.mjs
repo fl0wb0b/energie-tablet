@@ -1,9 +1,8 @@
 // Holt den Stand, baut das Modell, zeichnet und taktet die Bewegung. Kein Abruf in den anderen Modulen.
-import { baue, ausfall, ohneVerbindung } from './modell.mjs';
-import { aufbau, zeichne, zeigeZahlen, bewege } from './stern.mjs';
-import { stufe as stufeAus, zaehltMit, gleite, STUFEN, GLEIT_S } from './bewegung.mjs';
+import { baue, ausfall, ohneVerbindung, wartend } from './modell.mjs';
+import { aufbau, zeichne, zeigeZahlen, bewege, bilderNeu } from './stern.mjs';
+import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, bildFaellig, STUFEN, GLEIT_S } from './bewegung.mjs';
 
-const TAKT_MS = 5000;
 const ABRUF_MS = 4000;
 const LUECKE_MS = 5000; // länger zwischen zwei Bildern: Tablet war aus
 const SCHONZEIT_MS = 3000; // so lange nach Laden/Aufwachen zählen die Bilder je Sekunde nicht
@@ -27,7 +26,9 @@ let start = jetztMs(); // Bezug für den Ausfall vor dem ersten Empfang; beim Au
 let ausgefallen = false;
 let ruht = false;
 let T0 = jetztMs(); // Beginn der Zeit T des Aufbaus
-let ersterStand = false;
+let wartet = true; // seit dem Laden/Aufwachen noch kein Stand empfangen: es werden keine alten Werte gezeigt
+let letzterBildVersuch = -Infinity;
+let bildZaehler = 0;
 let letztesBild = 0;
 let letzteWache = -Infinity;
 let raf = 0;
@@ -36,7 +37,7 @@ let messStart = jetztMs();
 let proSekunde = [];
 let aktuell = null;
 let taktStart = null; // Beginn der laufenden Bilderschleife; null = keine läuft
-let drossel = 0; // Index der Stufe, auf die die Seite in dieser Sitzung zurückgegangen ist (nie wieder hoch)
+let drossel = 0; // Index der Stufe, auf die die Seite in dieser Sitzung (Bildschirm an) zurückgegangen ist; Aufwachen setzt sie zurück
 let gewuenscht = 'voll';
 let abrufTimer = 0, ausfallTimer = 0, messTimer = 0;
 
@@ -105,7 +106,6 @@ function neuerStand(stand) {
   letzterStand = stand;
   const w = stand && stand.bewegung;
   gewuenscht = STUFEN.includes(w) ? w : 'voll';
-  if (!ersterStand) { ersterStand = true; T0 = jetztMs(); } // Aufbau beginnt mit dem ersten Bild
   zeige(stand);
   if (festT === null) {
     starteBilder(); // zuerst, damit ein Fehler in bewege den Takt nicht verhindert
@@ -138,7 +138,22 @@ async function runde(erzwingen) {
   try { stand = await hole('/api/stand'); } catch { /* der Ausfall wird unabhängig vom Holen geprüft */ }
   if (meine !== gen) return; // überholt
   laeuft = false;
-  if (stand) { letzterEmpfang = jetztMs(); neuerStand(stand); }
+  if (ruht) return;
+  if (stand) {
+    letzterEmpfang = jetztMs();
+    if (wartet) { // erster Stand nach dem Laden/Aufwachen: Aufbau der Ringe beginnt jetzt, Takt wieder 5 s
+      wartet = false;
+      T0 = letzterEmpfang;
+      setzeAbrufTakt();
+    }
+    neuerStand(stand);
+  }
+}
+
+// Genau ein Abruf-Zeitgeber: bis zum ersten Empfang nach dem Aufwachen jede Sekunde, danach alle 5 s
+function setzeAbrufTakt() {
+  clearInterval(abrufTimer);
+  abrufTimer = setInterval(() => runde(false), abrufTakt(wartet));
 }
 
 function pruefeAusfall() {
@@ -155,9 +170,8 @@ function bild() {
   try {
     const jetzt = jetztMs();
     if (letztesBild && jetzt - letztesBild > LUECKE_MS) { // Lücke: Tablet war aus
-      aufwachen();
-      if (raf) { cancelAnimationFrame(raf); raf = 0; } // aufwachen hat schon eine Schleife angestoßen; hier läuft diese weiter
-      taktStart = jetzt;
+      if (aufwachen()) { weiter = false; return; } // die Schleife startet erst wieder mit dem ersten frischen Stand
+      taktStart = jetzt; // Aufwachen war schon (Zeichen von Fully): diese Schleife läuft weiter
     }
     letztesBild = jetzt;
     zaehler++;
@@ -218,7 +232,14 @@ function messung() {
       }
     }
   } else aktuell = null;
+  if (bildFaellig(letzterBildVersuch, jetzt)) ladeBilderNeu(jetzt);
   zeigeDiagnose();
+}
+
+// Fahrzeugbilder, die gerade die Ersatzzeichnung zeigen, erneut laden (nach jedem Aufwachen, sonst alle 10 min)
+function ladeBilderNeu(jetzt) {
+  letzterBildVersuch = jetzt;
+  try { bilderNeu(++bildZaehler); } catch (e) { melde(e); }
 }
 
 // ---------- Aufwachen und Ruhen
@@ -236,21 +257,33 @@ function ruhen() {
   laeuft = false; gen++;
 }
 
+// Gibt true zurück, wenn wirklich aufgewacht wurde (nicht bei mehreren Zeichen kurz hintereinander).
+// Ab hier gilt der alte Stand nicht mehr: gezeigt wird „Werte werden geholt“, bis der erste Stand NACH dem Aufwachen da ist.
 function aufwachen() {
   const jetzt = jetztMs();
-  if (jetzt - letzteWache < 500) return; // mehrere Zeichen zugleich
+  if (jetzt - letzteWache < 500) return false; // mehrere Zeichen zugleich
   letzteWache = jetzt;
   ruht = false;
-  T0 = jetzt; start = jetzt; letzterEmpfang = null; ausgefallen = false;
-  taktStart = null; messStart = jetzt; zaehler = 0; proSekunde = []; aktuell = null;
-  gezeigt = null; gleitVon = null; // nach dem Aufwachen ohne Gleiten vom alten Stand
+  if (raf) { cancelAnimationFrame(raf); raf = 0; } // die Bilderschleife startet erst mit dem ersten frischen Stand
+  letztesBild = 0; taktStart = null;
+  T0 = jetzt; start = jetzt; letzterEmpfang = null; ausgefallen = false; wartet = true;
+  messStart = jetzt; zaehler = 0; proSekunde = []; aktuell = null;
+  drossel = 0; // Sitzung = Bildschirm an: neu messen, Stufe wie vom Stand gewünscht
   stoppeTimer();
-  abrufTimer = setInterval(() => runde(false), TAKT_MS);
+  setzeAbrufTakt(); // wartet: jede Sekunde
   ausfallTimer = setInterval(pruefeAusfall, 1000);
   messTimer = setInterval(messung, 1000);
+  zeigeWartend();
   runde(true);
-  if (ersterStand) { bewege(0, stufeJetzt()); starteBilder(); }
+  ladeBilderNeu(jetzt);
   zeigeDiagnose();
+  return true;
+}
+
+function zeigeWartend() {
+  zeige(wartend(letzterStand));
+  gezeigt = null; gleitVon = null; // der erste frische Stand gleitet nicht von „–“
+  try { bewege(99, 'aus'); } catch (e) { melde(e); } // alle Ringe da, grau, nichts bewegt
 }
 
 // Fully Kiosk führt die übergebene Zeichenkette als JavaScript aus

@@ -80,7 +80,7 @@ export function aufbau(svg) {
     const bild = el('image', { x: 0, y: 0, width: AUTO_B, height: AUTO_H, preserveAspectRatio: 'xMidYMid slice', mask: 'url(#autoMaske)' }, g);
     bild.style.mixBlendMode = 'screen';
     const ersatz = el('g', { visibility: 'hidden' }, g);
-    const a = { bild, ersatz, g, href: '', gezeichnet: '' };
+    const a = { bild, ersatz, g, href: '', gezeichnet: '', ersatzAn: false };
     bild.addEventListener('error', () => { zeigeErsatz(a, true); });
     bild.addEventListener('load', () => { zeigeErsatz(a, false); });
     S.autos.push(a);
@@ -220,8 +220,15 @@ function zeichneErsatz(a, hoch) {
 }
 
 function zeigeErsatz(a, an) {
+  a.ersatzAn = an;
   a.ersatz.setAttribute('visibility', an ? 'visible' : 'hidden');
   a.bild.setAttribute('visibility', an ? 'hidden' : 'visible');
+}
+
+// Fahrzeugbilder, die gerade die Ersatzzeichnung zeigen, noch einmal laden (Adresse mit Zähler, damit der Browser fragt)
+export function bilderNeu(zaehler) {
+  if (!S) return;
+  for (const a of S.autos) if (a.ersatzAn && a.href) a.bild.setAttribute('href', B.bildAdresse(a.href, zaehler));
 }
 
 export function zeichne(m) {
