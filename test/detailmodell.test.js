@@ -271,7 +271,7 @@ test('Wetter jetzt: Temperatur groß mit Wort und Symbol wie im Kopf, Luftfeucht
   assert.deepEqual([w.wind.zahl, w.wind.einheit, w.wind.name], ['3,4', 'm/s', 'Wind']);
   assert.deepEqual([w.taupunkt.zahl, w.taupunkt.einheit, w.taupunkt.name], ['-2,3', '°', 'Taupunkt']);
   assert.deepEqual([w.wolken.zahl, w.wolken.einheit, w.wolken.name], ['55', '%', 'Bewölkung']);
-  assert.ok(Object.values(w).every((x) => x.grau === false));
+  assert.ok(['haupt', 'rh', 'wind', 'taupunkt', 'wolken'].every((k) => w[k].grau === false));
   const gs = mitWetter({ alt: true, tag: false, wolken: 90 }); delete gs.wetter;
   const g = baueDetail(gs, 'wetter');
   // Tag/Nacht wie im Kopf: stand.wetter.tag geht vor
@@ -395,4 +395,96 @@ test('wunsch kennt wetter; Tippfläche des Wetters im Kopf: mindestens 80 px hoc
   assert.ok(f.y0 >= 0 && f.y1 <= 86, 'nur im Kopf');
   assert.equal(tippflaeche(null), null);
   assert.equal(tippflaeche({ x: 0, y: 0, width: 0, height: 0 }), null, 'kein Wetter im Kopf: keine Fläche');
+});
+
+// ---------- Wetterdienst: Farbe und Niederschlag
+const BLAU = '#4a90d9';
+function mitDienst(ueber = {}, regenJeStunde = (h) => (h >= 20 && h < 26 ? [0.8, 60] : [0, 5])) {
+  const a = mitWetter();
+  const w = a.detail.wetter;
+  const tag = (n) => { const d = new Date(a.t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d.getTime(); };
+  w.verlauf = [];
+  for (let h = 0; h <= 160; h++) w.verlauf.push([h, Math.round((4 + 8 * Math.sin(h / 12)) * 10) / 10]);
+  w.regen = [];
+  for (let h = 0; h < 160; h++) { const [mm, p] = regenJeStunde(h); w.regen.push([h, h + 1, mm, p, false]); }
+  w.tage = [0, 1, 2, 3, 4, 5, 6].map((n) => ({ beginn: tag(n), min_c: -2 + n, max_c: 4 + 3 * n, sonne_wh: n < 3 ? [18400, 9200, 4100][n] : null,
+    code: [61, 1, 80, 3, 45, 71, 95][n], mm: [3.34, 0, 7.8, 0, 0, 2, 1][n], p: [49, 5, 55, 10, 0, 80, 40][n], schnee_cm: n === 5 ? 3 : 0, auf: null, unter: null }));
+  Object.assign(w, { quelle: 'wetterdienst', code: 61, regen_heute: { mm: 3.34, p: 49 }, vorhersage_alt: false }, ueber);
+  a.wetter = { ...a.wetter, code: 61 };
+  return a;
+}
+
+test('Wetterdienst: Wort und Symbol nach WMO-Code, Ring in der Farbe der Temperatur, „Regen heute“', async () => {
+  const { baueDetail } = await M();
+  const m = baueDetail(mitDienst(), 'wetter');
+  assert.deepEqual(m.himmel.art, 'regen');
+  assert.equal(m.werte.haupt.name, 'Regen');
+  const { tempFarbe } = await import('../seite/modell.mjs');
+  assert.equal(m.ringFarbe, tempFarbe(0.7));
+  assert.deepEqual([m.werte.regen.zahl, m.werte.regen.einheit, m.werte.regen.name], ['3,3', 'mm', 'Regen heute · 49 %']);
+  // alt: Ring grau, ohne Dienst kein Regen-Wert
+  assert.equal(baueDetail(mitDienst({ alt: true }), 'wetter').ringFarbe, '#3a3a3a');
+  const ohne = baueDetail(mitWetter(), 'wetter');
+  assert.equal(ohne.werte.regen.zahl, '–');
+  assert.equal(ohne.ringFarbe, tempFarbe(0.7));
+});
+
+test('Wetterdienst: Kurve farbig nach Wert, tiefste Beschriftung blau, höchste in ihrer Farbe; Niederschlag als Balken', async () => {
+  const { baueDetail } = await M();
+  const { tempFarbe } = await import('../seite/modell.mjs');
+  const m = baueDetail(mitDienst(), 'wetter');
+  const v = m.verlauf;
+  assert.equal(v.farbig, true);
+  const [hoch, tief] = v.beschriftungen;
+  assert.equal(tief.farbe, BLAU);
+  assert.equal(hoch.farbe, tempFarbe(Number(hoch.zahl.replace(',', '.'))));
+  assert.equal(v.titel, 'Temperatur und Niederschlag · nächste 7 Tage');
+  // Balken: Höhe nach mm (mindestens bis 2 mm), Deckkraft nach Wahrscheinlichkeit, Blau, Schnee weiß
+  const b = v.balken;
+  assert.equal(b.ymax, 2);
+  assert.equal(b.leer, false);
+  const nass = b.liste.find((x) => x.mm > 0);
+  assert.deepEqual([nass.von, nass.bis, nass.anteil, nass.farbe], [20, 21, 0.4, BLAU]);
+  assert.ok(Math.abs(nass.deckkraft - (0.25 + 0.75 * 0.6)) < 1e-9);
+  // größter Wert über 2 mm bestimmt die Höhe
+  const viel = baueDetail(mitDienst({}, (h) => (h === 3 ? [5.5, 90] : [0, 0])), 'wetter').verlauf.balken;
+  assert.equal(viel.ymax, 5.5);
+  assert.equal(viel.liste.filter((x) => x.mm > 0).length, 1);
+  // Schnee weiß
+  const s = mitDienst();
+  s.detail.wetter.regen[20][4] = true;
+  assert.equal(baueDetail(s, 'wetter').verlauf.balken.liste.find((x) => x.von === 20).farbe, '#fff');
+  // trocken: „kein Niederschlag erwartet“
+  const trocken = baueDetail(mitDienst({}, () => [0, 3]), 'wetter').verlauf.balken;
+  assert.equal(trocken.leer, true);
+  assert.equal(trocken.text, 'kein Niederschlag erwartet');
+  // ohne Dienst: farbige Kurve, keine Balken
+  const ohne = baueDetail(mitWetter(), 'wetter').verlauf;
+  assert.equal(ohne.farbig, true);
+  assert.equal(ohne.balken, null);
+  // Vorhersage alt: Kurve grau
+  assert.equal(baueDetail(mitDienst({ vorhersage_alt: true }), 'wetter').verlauf.farbig, false);
+});
+
+test('Wetterdienst je Tag: sieben Spalten mit Symbol, höchste in ihrer Farbe, tiefste blau, Niederschlag oder „trocken“, Sonne gelb', async () => {
+  const { baueDetail } = await M();
+  const { tempFarbe } = await import('../seite/modell.mjs');
+  const m = baueDetail(mitDienst(), 'wetter');
+  assert.equal(m.tage.length, 7);
+  assert.deepEqual(m.tage.map((t) => t.art), ['regen', 'heiter', 'schauer', 'bedeckt', 'nebel', 'schnee', 'gewitter']);
+  assert.deepEqual(m.tage.map((t) => t.zusatz), ['heute', 'morgen', '', '', '', '', '']);
+  const t0 = m.tage[0];
+  assert.equal(t0.farbeMax, tempFarbe(4));
+  assert.equal(t0.farbeMin, BLAU);
+  assert.deepEqual([t0.regen.text, t0.regen.farbe], ['3,3 mm · 49 %', BLAU]);
+  assert.deepEqual([m.tage[1].regen.text, m.tage[1].regen.farbe], ['trocken', '#8e8e8e']);
+  assert.deepEqual([t0.werte.sonne.zahl, t0.sonneFarbe], ['18,4', '#e8c53a']);
+  assert.equal(m.tage[4].werte.sonne.zahl, '–');
+  // ohne Dienst: kein Symbol, kein Niederschlag
+  const ohne = baueDetail(mitWetter(), 'wetter');
+  assert.ok(ohne.tage.every((t) => t.art === null && t.regen === null));
+  // Aufbau ändert sich mit der Zahl der Tage und den Symbolen
+  const { form } = await M();
+  const anders = mitDienst(); anders.detail.wetter.tage[3].code = 0;
+  assert.notEqual(form(baueDetail(anders, 'wetter')), form(m));
 });

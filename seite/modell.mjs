@@ -96,16 +96,45 @@ export function kopf(t) {
   return `${WOCHENTAGE[d.getDay()]} ${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.${d.getFullYear()} · ${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
 }
 
-// Wetter im Kopf: Wort aus der Bewölkung (unter 20 % klar, 20 bis 70 % wolkig, darüber bedeckt); ohne Werte null
+// Wetter nach WMO-Code (Wetterdienst): Art des Symbols und Wort; unbekannte Codes null
+const WMO = [
+  [[0], 'klar', 'klar'], [[1], 'heiter', 'heiter'], [[2], 'wolkig', 'wolkig'], [[3], 'bedeckt', 'bedeckt'], [[45, 48], 'nebel', 'Nebel'],
+  [[51, 53, 55], 'niesel', 'Niesel'], [[56, 57, 66, 67], 'eisregen', 'gefrierender Regen'], [[61, 63, 65], 'regen', 'Regen'],
+  [[71, 73, 75, 77], 'schnee', 'Schnee'], [[80, 81, 82], 'schauer', 'Schauer'], [[85, 86], 'schneeschauer', 'Schnee'], [[95, 96, 99], 'gewitter', 'Gewitter'],
+];
+export function wmo(code) {
+  if (!Number.isInteger(code)) return null;
+  const e = WMO.find(([liste]) => liste.includes(code));
+  return e ? { art: e[1], wort: e[2] } : null;
+}
+
+// Farbe nach Temperatur: bis 0 °C kühles Blau, um 10 °C Grün, ab 20 °C Orange, dazwischen weich; ohne Wert Grau
+export const TEMP_FARBEN = [[0, '#4a90d9'], [10, '#69c350'], [20, '#f5a93b']];
+const rgb = (f) => [1, 3, 5].map((i) => parseInt(f.slice(i, i + 2), 16));
+export function tempFarbe(c) {
+  if (!istZahl(c)) return '#8e8e8e';
+  const T = TEMP_FARBEN;
+  if (c <= T[0][0]) return T[0][1];
+  if (c >= T[T.length - 1][0]) return T[T.length - 1][1];
+  let i = 0;
+  while (c > T[i + 1][0]) i++;
+  const f = (c - T[i][0]) / (T[i + 1][0] - T[i][0]);
+  const a = rgb(T[i][1]); const b = rgb(T[i + 1][1]);
+  return `#${a.map((x, k) => Math.round(x + (b[k] - x) * f).toString(16).padStart(2, '0')).join('')}`;
+}
+
+// Wetter im Kopf: Art und Wort aus dem WMO-Code (Wetterdienst), sonst aus der Bewölkung (unter 20 % klar, 20 bis 70 % wolkig,
+// darüber bedeckt); ohne Werte null
 export const WOLKEN_KLAR = 20;
 export const WOLKEN_BEDECKT = 70;
 export function wetter(w) {
   if (!w || typeof w !== 'object' || Array.isArray(w)) return null;
   const temp = istZahl(w.temp) ? w.temp : null;
   const wolken = istZahl(w.wolken) ? w.wolken : null;
-  if (temp === null && wolken === null) return null;
-  const art = wolken === null ? null : wolken < WOLKEN_KLAR ? 'klar' : wolken <= WOLKEN_BEDECKT ? 'wolkig' : 'bedeckt';
-  return { temp: temp === null ? STRICH : `${zahl(temp, 1)}°`, art, wort: art || '', tag: w.tag !== false, alt: w.alt === true };
+  const code = wmo(w.code);
+  if (temp === null && wolken === null && !code) return null;
+  const art = code ? code.art : wolken === null ? null : wolken < WOLKEN_KLAR ? 'klar' : wolken <= WOLKEN_BEDECKT ? 'wolkig' : 'bedeckt';
+  return { temp: temp === null ? STRICH : `${zahl(temp, 1)}°`, art, wort: code ? code.wort : art || '', tag: w.tag !== false, alt: w.alt === true };
 }
 
 export function baue(stand) {

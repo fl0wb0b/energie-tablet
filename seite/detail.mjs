@@ -6,8 +6,8 @@
 // aus = Ansicht erscheint ohne Bewegung.
 // Für Standbilder (nur zusammen mit ?vorlage=, also nur mit VORLAGEN=1): ?zeige=<art>[,<art>] öffnet beim Laden;
 // mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s.
-import { FARBE } from './modell.mjs';
-import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, WOLKE, MOND, schaltKnopf } from './stern.mjs';
+import { FARBE, tempFarbe } from './modell.mjs';
+import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
 import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE } from './detailmodell.mjs';
 
@@ -467,7 +467,9 @@ function bezier([x1, y1, x2, y2]) {
   for (let i = 0; i <= 400; i++) { const t = i / 400; tafel.push([b(x1, x2, t), b(y1, y2, t)]); }
   return (p) => { for (const [x, y] of tafel) if (y >= p) return x; return 1; };
 }
-function verlauf(o, v, { X, Y, W, H, titelX = X - 72 }) {
+// unten: zusätzliche Höhe unter der Kurve (Wetter: Niederschlag als Balken, v.balken); v.farbig (Wetter): Linie und Fläche
+// farbig nach dem Wert (true) bzw. grau (false); ohne Angabe weiß wie bisher
+function verlauf(o, v, { X, Y, W, H, titelX = X - 72, unten = 0 }) {
   const titel = lage(h('div', 'd-klein', ebene, v.titel), titelX, 104);
   auf(o, titel, 240, 10);
   // Achse von ymin (Vorgabe 0) bis ymax; Marken [h, Text, Linie]: ohne Text keine Beschriftung, Linie false ohne Linie
@@ -481,14 +483,14 @@ function verlauf(o, v, { X, Y, W, H, titelX = X - 72 }) {
   }
   const belegt = [];
   for (const mk of v.marken) {
-    if (mk[2] !== false) gitter.push(lage(h('div', 'd-gitter', ebene), xz(mk[0]) - 1, Y, 2, H));
+    if (mk[2] !== false) gitter.push(lage(h('div', 'd-gitter', ebene), xz(mk[0]) - 1, Y, 2, H + unten));
     if (mk[1] === '') continue;
-    gitter.push(lage(h('div', 'd-achse mitte', ebene, mk[1]), xz(mk[0]), Y + H + 18));
-    belegt.push({ x0: xz(mk[0]) - 22, x1: xz(mk[0]) + 22, y0: Y + H + 14, y1: Y + H + 40 });
+    gitter.push(lage(h('div', 'd-achse mitte', ebene, mk[1]), xz(mk[0]), Y + H + unten + 18));
+    belegt.push({ x0: xz(mk[0]) - 22, x1: xz(mk[0]) + 22, y0: Y + H + 14, y1: Y + H + unten + 40 });
   }
   gitter.forEach((g) => blendeEin(o, g, 260, 360));
   const RAND = 14;
-  const FW = W + 2 * RAND; const FH = H + 2 * RAND;
+  const FW = W + 2 * RAND; const FH = H + unten + 2 * RAND;
   const fenster = lage(h('div', 'd-fenster inhalt', ebene), X - RAND, Y - RAND, FW, FH);
   const innen = lage(h('div', '', fenster), 0, 0, FW, FH);
   const sv = s('svg', { viewBox: `0 0 ${FW} ${FH}`, width: FW, height: FH }, innen);
@@ -500,8 +502,47 @@ function verlauf(o, v, { X, Y, W, H, titelX = X - 72 }) {
   s('stop', { offset: '1', 'stop-color': WEISS, 'stop-opacity': 0 }, lg);
   const pt = v.punkte.map((q) => [xz(q[0]) - X + RAND, yz(q[1]) - Y + RAND]);
   const linie = `M${pt.map((q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join(' L')}`;
-  s('path', { d: `${linie} L${pt[pt.length - 1][0].toFixed(1)},${H + RAND} L${pt[0][0].toFixed(1)},${H + RAND} Z`, fill: `url(#${id})` }, sv);
-  s('path', { d: linie, fill: 'none', stroke: WEISS, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, sv);
+  const flaeche = `${linie} L${pt[pt.length - 1][0].toFixed(1)},${H + RAND} L${pt[0][0].toFixed(1)},${H + RAND} Z`;
+  let strich = WEISS;
+  if (v.farbig === undefined) s('path', { d: flaeche, fill: `url(#${id})` }, sv);
+  else {
+    // Farbe nach dem Wert als Verlauf entlang der Linie (höchstens 120 Haltepunkte); die Fläche darunter in derselben Farbe,
+    // nach unten ausgeblendet (Maske). Alte Vorhersage: grau.
+    const xa = pt[0][0]; const xb = pt[pt.length - 1][0];
+    const lgf = s('linearGradient', { id: `${id}f`, gradientUnits: 'userSpaceOnUse', x1: xa.toFixed(1), y1: 0, x2: xb.toFixed(1), y2: 0 }, defs);
+    const schritt = Math.max(1, Math.ceil(pt.length / 120));
+    for (let i = 0; i < pt.length; i += schritt) {
+      s('stop', { offset: xb > xa ? ((pt[i][0] - xa) / (xb - xa)).toFixed(4) : '0', 'stop-color': v.farbig ? tempFarbe(v.punkte[i][1]) : GRAU }, lgf);
+    }
+    s('stop', { offset: '1', 'stop-color': v.farbig ? tempFarbe(v.punkte[pt.length - 1][1]) : GRAU }, lgf);
+    const lm = s('linearGradient', { id: `${id}m`, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+    s('stop', { offset: '0', 'stop-color': WEISS, 'stop-opacity': 0.42 }, lm);
+    s('stop', { offset: '1', 'stop-color': WEISS, 'stop-opacity': 0.02 }, lm);
+    const maske = s('mask', { id: `${id}k`, maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: FW, height: H + 2 * RAND }, defs);
+    s('rect', { x: 0, y: RAND, width: FW, height: H, fill: `url(#${id}m)` }, maske);
+    s('path', { d: flaeche, fill: `url(#${id}f)`, mask: `url(#${id}k)` }, sv);
+    strich = `url(#${id}f)`;
+  }
+  s('path', { d: linie, fill: 'none', stroke: strich, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, sv);
+  // Niederschlag als Balken unter der Kurve (gleiche Zeitachse): Höhe nach mm, Deckkraft nach Wahrscheinlichkeit
+  if (v.balken && unten > 0) {
+    const b0 = RAND + H + 16; const bh = unten - 22; const b1 = b0 + bh;
+    s('rect', { x: RAND, y: b1, width: W, height: 2, fill: '#2a2a2a' }, sv);
+    for (const b of v.balken.liste) {
+      if (!(b.mm > 0)) continue;
+      const xa = xz(b.von) - X + RAND; const xb = xz(b.bis) - X + RAND;
+      const hh = Math.max(2, b.anteil * bh);
+      s('rect', { x: (xa + 0.8).toFixed(1), y: (b1 - hh).toFixed(1), width: Math.max(1, xb - xa - 1.6).toFixed(1), height: hh.toFixed(1), rx: 1.5,
+        fill: v.farbig === false ? GRAU : b.farbe, opacity: b.deckkraft.toFixed(2) }, sv);
+    }
+    const einheit = lage(h('div', 'd-achse rechts', ebene, `${String(Math.round(v.balken.ymax * 10) / 10).replace('.', ',')} mm`), X - 84, Y + H + 16 - 9, 70);
+    if (v.balken.leer) {
+      const leer = lage(h('div', 'd-klein d-mittig', ebene, v.balken.text), X, Y + H + 16 + bh / 2 - 10, W);
+      leer.style.fontSize = '18px';
+      blendeEin(o, leer, 1400, 400);
+    }
+    blendeEin(o, einheit, 260, 360);
+  }
   const START = 560; const DAUER = 1500;
   const ease = `cubic-bezier(${ZEICHNEN.join(',')})`;
   anim(o, fenster, [{ transform: `translateX(${-FW}px)` }, { transform: 'translateX(0px)' }], { duration: DAUER, delay: START, easing: ease });
@@ -545,6 +586,7 @@ function verlauf(o, v, { X, Y, W, H, titelX = X - 72 }) {
     const pk = lage(h('div', 'd-punktmarke', ebene), px, py);
     const blk = wert(o, ebene, 0, 0, { zahl: b.zahl, einheit: b.einheit, name: b.name, grau: false, pfeil: '' }, { gr: 34 });
     blk.classList.add('d-etikett');
+    if (b.farbe) blk.firstChild.style.color = b.farbe; // Wetter: höchste in der Farbe ihres Werts, tiefste blau
     platziere(blk, px, py, kurve, belegt, rahmen);
     const d = wann(px);
     anim(o, pk, [{ opacity: 0, transform: 'scale(0.2)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 360, delay: d, easing: RAUS });
@@ -1004,48 +1046,55 @@ function schaltTipp(tat, nr) {
 }
 
 // ---------- Wetter
-// Symbol im Linienstil des Kopfes (Sonne/Mond, Wolken), je Teil eine eigene Ebene, damit es sich per transform bewegt
-function himmelTeil(ic, IG, l, zeichne) {
+// Symbol im Linienstil des Kopfes und in seinen Farben (Sonne/Mond, Wolken, Regen, Schnee, Nebel, Blitz), je Teil eine eigene
+// Ebene, damit es sich per transform bewegt
+function himmelTeil(ic, IG, l, name, alt) {
   const e = IG / 48;
   const d = lage(h('div', '', ic), 0, 0, IG, IG);
   if (!l) { d.style.opacity = '0'; return null; }
   d.style.transformOrigin = `${(IG / 2 + l[0] * e).toFixed(1)}px ${(IG / 2 + l[1] * e).toFixed(1)}px`;
   const sv = s('svg', { viewBox: '-24 -24 48 48', width: IG, height: IG }, d);
   lage(sv, 0, 0);
-  const g = s('g', { transform: `translate(${l[0]} ${l[1]}) scale(${l[2]})`, fill: 'none', stroke: WEISS, 'stroke-width': 2.2,
+  const g = s('g', { transform: `translate(${l[0]} ${l[1]}) scale(${l[2]})`, fill: 'none', 'stroke-width': 2.2,
     'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, sv);
-  zeichne(g);
+  const liste = zeichneTeil(g, name, FL);
+  if (alt) faerbe(liste, true);
+  d.innen = sv;
   return d;
 }
 function himmel(o, ic, IG, hm, alt) {
   const L = WETTER_LAGE[hm.art] || null;
   if (!L) return;
-  if (alt) ic.style.opacity = '0.55';
-  const sonne = hm.tag ? himmelTeil(ic, IG, L.himmel, (g) => {
-    s('circle', { cx: 0, cy: 0, r: 6 }, g);
-    for (let i = 0; i < 8; i++) {
-      const w = i * Math.PI / 4;
-      s('line', { x1: (9.5 * Math.cos(w)).toFixed(2), y1: (9.5 * Math.sin(w)).toFixed(2), x2: (13 * Math.cos(w)).toFixed(2), y2: (13 * Math.sin(w)).toFixed(2) }, g);
-    }
-  }) : himmelTeil(ic, IG, L.himmel, (g) => s('path', { d: MOND, transform: 'rotate(-20)' }, g));
-  const hinten = himmelTeil(ic, IG, L.hinten, (g) => s('path', { d: WOLKE, fill: FL }, g));
-  const vorne = himmelTeil(ic, IG, L.vorne, (g) => s('path', { d: WOLKE, fill: FL }, g));
-  // voll: die Sonne dreht langsam, die Wolken ziehen leicht hin und her (wie im Kopf); sonst still
+  const sonne = himmelTeil(ic, IG, L.himmel, hm.tag ? 'sonne' : 'mond', alt);
+  const hinten = himmelTeil(ic, IG, L.hinten, 'wolke', alt);
+  const fall = L.fall ? himmelTeil(ic, IG, L.vorne, L.fall, alt) : null;
+  const vorne = himmelTeil(ic, IG, L.vorne, 'wolke', alt);
+  const blitz = L.blitz ? himmelTeil(ic, IG, L.vorne, 'blitz', alt) : null;
+  if (L.nebel) himmelTeil(ic, IG, L.nebel, 'nebel', alt);
+  // voll: die Sonne dreht langsam, die Wolken ziehen leicht hin und her (wie im Kopf), Regen und Schnee fallen leicht; sonst still
   if (sonne && hm.tag) schleife(o, sonne, [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 60000, easing: 'linear' }, 'deko', () => {});
   const zug = (el, px, dauer) => schleife(o, el, [{ transform: 'translateX(0px)' }, { transform: `translateX(${px}px)`, offset: 0.5 }, { transform: 'translateX(0px)' }],
     { duration: dauer, easing: 'ease-in-out' }, 'deko', () => {});
   if (vorne) zug(vorne, 7, 7000);
   if (hinten) zug(hinten, -4, 9000);
+  if (blitz) zug(blitz, 7, 7000);
+  if (fall) {
+    zug(fall, 7, 7000);
+    const e = IG / 48;
+    schleife(o, fall.innen, [{ transform: 'translateY(0px)', opacity: 1 }, { transform: `translateY(${(3 * e).toFixed(1)}px)`, opacity: 0.35 }],
+      { duration: 900, easing: 'linear' }, 'deko', () => {});
+  }
 }
 
-// Held: das Wetter aus dem Kopf wächst zu einem Ring (Symbol oben, Temperatur in der Mitte), von seiner Lage im Kopf aus
+// Held: das Wetter aus dem Kopf wächst zu einem Ring (Symbol oben, Temperatur in der Mitte), von seiner Lage im Kopf aus;
+// der Rand des Rings in der Farbe der aktuellen Temperatur
 function heldWetter(o, m, cx, cy, R, kw) {
   const D = (2 * R * 60) / 54;
   const box = lage(h('div', 'd-held inhalt', ebene), cx - D / 2, cy - D / 2, D, D);
   const sv = s('svg', { viewBox: '-60 -60 120 120', width: D, height: D }, box);
   lage(sv, 0, 0);
   s('circle', { r: 54, fill: FL }, sv);
-  const rand = s('circle', { r: 54, fill: 'none', stroke: '#3a3a3a', 'stroke-width': 5 }, sv);
+  const rand = s('circle', { r: 54, fill: 'none', stroke: m.ringFarbe || KNOPF_RAND, 'stroke-width': 5 }, sv);
   const IG = 120;
   const ic = lage(h('div', '', box), D / 2 - IG / 2, D / 2 - IG / 2, IG, IG);
   himmel(o, ic, IG, m.himmel, m.alt);
@@ -1057,7 +1106,7 @@ function heldWetter(o, m, cx, cy, R, kw) {
     { transform: 'translate(0px, 0px) scale(1)' }], { duration: dauer, easing: RAUS });
   // Symbol: am Anfang so groß wie im Kopf, am Ende wie die Symbole der übrigen Ansichten
   const f0 = WETTER_SYMBOL.k / ((IG / 48) * s0);
-  umkehrbar(o, ic, [{ transform: `translate(0px, 0px) scale(${f0.toFixed(4)})` }, { transform: 'translate(0px, -82px) scale(0.62)' }],
+  umkehrbar(o, ic, [{ transform: `translate(0px, 0px) scale(${f0.toFixed(4)})` }, { transform: `translate(0px, ${(-82 * R / 150).toFixed(1)}px) scale(${(0.62 * Math.min(1, R / 120)).toFixed(3)})` }],
     { duration: dauer, easing: RAUS });
   umkehrbar(o, rand, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 300, easing: 'linear' });
   if (kw) o.ausKopf.push(kw.g);
@@ -1067,44 +1116,81 @@ function heldWetter(o, m, cx, cy, R, kw) {
   return { ursprung: K };
 }
 
-const TAGE = { X: 572, B: 668, Y: 548 };
+// Lage der Wetter-Ansicht: Ring links oben, Verlauf (Temperatur, darunter Niederschlag) rechts, die Tage über die ganze Breite
+const WL = { cx: 196, cy: 232, R: 100 };
+const WV = { X: 440, Y: 146, W: 782, H: 186, unten: 70 };
+const TAGE = { X: 40, B: 1200, Y: 534, MIN: 5 };
 BAU.wetter = (o, m) => {
   const kw = kopfWetter();
-  const L = m.verlauf ? MIT : OHNE;
+  const mit = !!m.verlauf;
+  const L = mit ? WL : OHNE;
   const bau = heldWetter(o, m, L.cx, L.cy, L.R, kw);
   const n = o.reihe;
-  n.push(wert(o, ebene, L.cx, L.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 }));
-  const JETZT = ['rh', 'wind', 'taupunkt', 'wolken'];
-  if (m.verlauf) {
-    // jetzt: zwei mal zwei unter dem Ring
+  n.push(wert(o, ebene, L.cx, L.cy - 30 * L.R / 150, m.werte.haupt, { gr: Math.round(92 * L.R / 150), ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 * L.R / 150 }));
+  // „Regen heute“ nur mit Wetterdienst
+  const JETZT = m.dienst ? ['rh', 'wind', 'taupunkt', 'wolken', 'regen'] : ['rh', 'wind', 'taupunkt', 'wolken'];
+  if (mit) {
+    // jetzt: zwei Reihen unter dem Ring (Luftfeuchte, Wind, Taupunkt; Bewölkung, Regen heute)
     JETZT.forEach((k, i) => {
-      n.push(wert(o, ebene, L.cx + (i % 2 ? 100 : -100), 586 + Math.floor(i / 2) * 92, m.werte[k], { gr: 40, ausr: 'mitte', breite: 190, schluessel: k }));
+      n.push(wert(o, ebene, 40 + (i % 3) * 124, 364 + Math.floor(i / 3) * 76, m.werte[k], { gr: 32, schluessel: k }));
     });
-    verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 300 });
-    // je Tag eine Spalte: (heute/morgen), Wochentag, höchste und tiefste, Sonnenertrag
-    const sp = TAGE.B / Math.max(3, m.tage.length);
+    verlauf(o, m.verlauf, m.verlauf.balken ? WV : { ...WV, H: WV.H + WV.unten, unten: 0 });
+    const strich = lage(h('div', 'd-strich', ebene), TAGE.X, TAGE.Y - 18, TAGE.B);
+    o.aus.push(strich);
+    blendeEin(o, strich, 420, 400);
+    // je Tag eine Spalte, mittig: (heute/morgen), Wochentag, Symbol in Farbe, höchste / tiefste, Niederschlag, Sonnenertrag
+    const sp = TAGE.B / Math.max(TAGE.MIN, m.tage.length);
     m.tage.forEach((t, i) => {
-      const x = TAGE.X + i * sp;
-      if (t.zusatz) n.push(lage(h('div', 'd-klein inhalt', ebene, t.zusatz), x, TAGE.Y));
-      n.push(lage(h('div', 'd-zeilenname inhalt', ebene, t.name), x, TAGE.Y + 30));
-      n.push(wert(o, ebene, x, TAGE.Y + 72, t.werte.max, { gr: 40, schluessel: `t${i}.max` }));
-      // tiefste kleiner und grau daneben, auf derselben Grundlinie
-      n.push(wert(o, ebene, x + 74, TAGE.Y + 79, { ...t.werte.min, grau: true }, { gr: 30, schluessel: `t${i}.min` }));
-      const so = lage(h('div', 'd-sonne inhalt', ebene), x, TAGE.Y + 134, 26, 26);
-      const ss = s('svg', { viewBox: '-13 -13 26 26', width: 26, height: 26 }, so);
-      lage(ss, 0, 0);
-      const g = s('g', { fill: 'none', stroke: t.werte.sonne.grau ? GRAU : WEISS, 'stroke-width': 2, 'stroke-linecap': 'round' }, ss);
-      s('circle', { r: 4.5 }, g);
-      for (let k = 0; k < 8; k++) {
-        const w = k * Math.PI / 4;
-        s('line', { x1: (7.5 * Math.cos(w)).toFixed(2), y1: (7.5 * Math.sin(w)).toFixed(2), x2: (10.5 * Math.cos(w)).toFixed(2), y2: (10.5 * Math.sin(w)).toFixed(2) }, g);
+      const cx = TAGE.X + i * sp + sp / 2;
+      const mitte = (el, y, w = sp - 8) => lage(el, cx - w / 2, y, w);
+      if (t.zusatz) n.push(mitte(h('div', 'd-klein d-mittig inhalt', ebene, t.zusatz), TAGE.Y));
+      n.push(mitte(h('div', 'd-zeilenname d-mittig inhalt', ebene, t.name), TAGE.Y + 26));
+      let y = TAGE.Y + 60;
+      if (t.art) {
+        const sy = lage(h('div', 'inhalt', ebene), cx - 28, y, 56, 56);
+        const ss = lage(s('svg', { viewBox: '-24 -24 48 48', width: 56, height: 56 }, sy), 0, 0);
+        const g = s('g', { fill: 'none', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, ss);
+        wetterSymbol(g, t.art, true, m.alt, '#000');
+        n.push(sy);
+        y += 64;
       }
-      n.push(so);
-      n.push(wert(o, ebene, x + 36, TAGE.Y + 132, t.werte.sonne, { gr: 30, schluessel: `t${i}.sonne` }));
+      // höchste groß in ihrer Farbe, tiefste kleiner in Blau, auf einer Grundlinie, zusammen mittig
+      const paar = lage(h('div', 'd-wert d-mittig inhalt', ebene), cx - sp / 2, y, sp);
+      const zmax = h('span', 'd-zahl', paar); zmax.style.fontSize = '36px';
+      const zmin = h('span', 'd-zahl', paar); zmin.style.fontSize = '27px'; zmin.style.marginLeft = '12px';
+      o.felder[`t${i}.max`] = { zl: zmax, name: null };
+      o.felder[`t${i}.min`] = { zl: zmin, name: null };
+      fuelleZahl(zmax, t.werte.max); zmax.style.color = t.werte.max.grau ? GRAU : t.farbeMax;
+      fuelleZahl(zmin, t.werte.min); zmin.style.color = t.werte.min.grau ? GRAU : t.farbeMin;
+      n.push(paar);
+      y += 50;
+      if (t.regen) {
+        const r = mitte(h('div', 'd-klein d-mittig inhalt', ebene, t.regen.text), y);
+        r.style.color = t.regen.farbe;
+        o.felder[`t${i}.regen`] = { text: r };
+        n.push(r);
+        y += 30;
+      }
+      // Sonnenertrag aus evcc in Gelb, soweit vorhanden
+      if (t.werte.sonne.zahl !== STRICH) {
+        const so = mitte(h('div', 'd-klein d-mittig inhalt', ebene), y);
+        const tx = h('span', '', so, `${t.werte.sonne.zahl} kWh`);
+        so.style.color = t.sonneFarbe;
+        so.style.paddingLeft = '26px';
+        n.push(so);
+        // kleine Sonne links vor der Zahl (Lage nach der Breite des Textes)
+        const ic = lage(s('svg', { viewBox: '-13 -13 26 26', width: 20, height: 20 }, so), Math.max(0, (sp - 8 + 26 - tx.offsetWidth) / 2 - 26), -1);
+        const g = s('g', { fill: 'none', stroke: t.sonneFarbe, 'stroke-width': 2.2, 'stroke-linecap': 'round' }, ic);
+        s('circle', { r: 4.5 }, g);
+        for (let k = 0; k < 8; k++) {
+          const w = k * Math.PI / 4;
+          s('line', { x1: (7.5 * Math.cos(w)).toFixed(2), y1: (7.5 * Math.sin(w)).toFixed(2), x2: (10.5 * Math.cos(w)).toFixed(2), y2: (10.5 * Math.sin(w)).toFixed(2) }, g);
+        }
+      }
     });
   } else {
     JETZT.forEach((k, i) => {
-      n.push(wert(o, ebene, 640 + (i - 1.5) * 250, 560, m.werte[k], { ausr: 'mitte', breite: 240, schluessel: k }));
+      n.push(wert(o, ebene, 640 + (i - (JETZT.length - 1) / 2) * (JETZT.length > 4 ? 230 : 250), 560, m.werte[k], { ausr: 'mitte', breite: 220, schluessel: k }));
     });
   }
   return bau;
@@ -1200,7 +1286,12 @@ function auffrischen() {
   const werte = { ...m.werte };
   (m.punkte || []).forEach((p, i) => { for (const k in p.werte) werte[`p${i}.${k}`] = p.werte[k]; });
   (m.teile || []).forEach((t, i) => { werte[`teil${i}`] = t.wert; });
-  (m.tage || []).forEach((t, i) => { werte[`t${i}.max`] = t.werte.max; werte[`t${i}.min`] = { ...t.werte.min, grau: true }; werte[`t${i}.sonne`] = t.werte.sonne; });
+  (m.tage || []).forEach((t, i) => {
+    for (const [k, w, f] of [['max', t.werte.max, t.farbeMax], ['min', t.werte.min, t.farbeMin]]) {
+      const x = o.felder[`t${i}.${k}`];
+      if (x && x.zl) { fuelleZahl(x.zl, w); x.zl.style.color = w.grau ? GRAU : f; }
+    }
+  });
   for (const k in o.felder) {
     const f = o.felder[k];
     if (f.zl && werte[k]) setzeWert(f, werte[k]);

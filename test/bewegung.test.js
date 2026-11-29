@@ -126,3 +126,15 @@ test('Wetter: Sonne dreht langsam, Wolke zieht leicht hin und her', async () => 
   for (const t of [0.5, 1.7, 3, 10, 99]) assert.ok(Math.abs(wolkeZug(t)) <= 2.5);
   assert.ok(Math.abs(wolkeZug(Math.PI / 2 / 0.9) - 2.5) < 1e-9);
 });
+
+test('Regen im Symbol fällt leicht: 0 bis 3 Einheiten je 0,9 s, blendet dabei aus; sonst still', async () => {
+  const { regenFall } = await laden();
+  assert.deepEqual(regenFall(0), { dy: 0, deckkraft: 1 });
+  for (const t of [0.1, 0.45, 0.8, 5.3, 99.99]) {
+    const f = regenFall(t);
+    assert.ok(f.dy >= 0 && f.dy <= 3 && f.deckkraft >= 0.35 && f.deckkraft <= 1, String(t));
+  }
+  assert.ok(Math.abs(regenFall(0.45).dy - 1.5) < 1e-9);
+  assert.ok(regenFall(0.8).deckkraft < regenFall(0.2).deckkraft);
+  assert.deepEqual(regenFall(0.9), regenFall(0));
+});

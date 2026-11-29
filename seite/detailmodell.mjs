@@ -2,7 +2,7 @@
 // fertigen Texten. Was fehlt, ist „–“ in Grau; der Aufbau einer Ansicht bleibt dabei gleich.
 // Farben: Grün gibt ab, Orange nimmt auf; beim Akku (Wunsch des Nutzers) lädt = Grün mit Pfeil nach oben,
 // entlädt = Orange mit Pfeil nach unten.
-import { FARBE, zahl, baue as baueUebersicht, wetter as wetterKopf } from './modell.mjs';
+import { FARBE, zahl, baue as baueUebersicht, wetter as wetterKopf, wmo, tempFarbe } from './modell.mjs';
 
 export const STRICH = '–';
 export const ARTEN = ['auto', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter'];
@@ -356,43 +356,93 @@ export function tagMarken(t, hMax) {
 // Ganze Grad ohne „-0“
 const ganzGrad = (x) => { if (!istZahl(x)) return null; const r = Math.round(x); return String(r === 0 ? 0 : r); };
 
+export const WETTER = { blau: '#4a90d9', schnee: '#fff', sonne: '#e8c53a', ring: '#3a3a3a' };
+export const REGEN_MIN_MM = 2; // Höhe der Balken: 0 bis mindestens 2 mm, sonst bis zum größten Wert
+// Deckkraft eines Balkens nach der Wahrscheinlichkeit (ohne Angabe 0,6)
+const deckkraft = (p) => (istZahl(p) ? 0.25 + 0.75 * Math.max(0, Math.min(100, p)) / 100 : 0.6);
+
+// Niederschlag je Stunde als Balken: [von h, bis h, mm, %, Schnee] → {von, bis, mm, p, anteil, deckkraft, farbe}
+function regenBalken(regen) {
+  if (!Array.isArray(regen) || !regen.length) return null;
+  const liste = [];
+  let hoch = 0;
+  for (const r of regen.slice(0, 10 * 24)) {
+    if (!Array.isArray(r) || !istZahl(r[0]) || !istZahl(r[1]) || r[1] <= r[0]) continue;
+    const mm = istZahl(r[2]) && r[2] > 0 ? r[2] : 0;
+    if (mm > hoch) hoch = mm; // Schleife statt Math.max(...)
+    liste.push({ von: r[0], bis: r[1], mm, p: istZahl(r[3]) ? r[3] : null, schnee: r[4] === true });
+  }
+  if (!liste.length) return null;
+  const ymax = Math.max(REGEN_MIN_MM, hoch);
+  for (const b of liste) {
+    b.anteil = Math.round((b.mm / ymax) * 1000) / 1000;
+    b.deckkraft = deckkraft(b.p);
+    b.farbe = b.schnee ? WETTER.schnee : WETTER.blau;
+  }
+  return { liste, ymax, leer: hoch === 0, text: 'kein Niederschlag erwartet' };
+}
+
 function wetter(stand, d) {
   const x = (d && istObjekt(d.wetter) ? d.wetter : {});
   const alt = x.alt === true;
   const o = { grau: alt };
-  const kopf = wetterKopf({ temp: x.temp, wolken: x.wolken, tag: x.tag, alt });
+  const dienst = x.quelle === 'wetterdienst';
+  const kopf = wetterKopf({ temp: x.temp, wolken: x.wolken, tag: x.tag, alt, code: x.code });
   const punkte = Array.isArray(x.verlauf) && x.verlauf.length > 1 ? x.verlauf : null;
+  const farbig = !(dienst && x.vorhersage_alt === true);
   let v = null;
   if (punkte) {
     const { iH, iT } = extreme(punkte); // Schleife statt Math.min(...): kein RangeError bei langen Listen
     const { ymin, ymax, schritt } = achseTemp(punkte[iT][1], punkte[iH][1]);
     const hMax = punkte[punkte.length - 1][0];
-    const b = (i, art) => ({ i, zahl: zahl(punkte[i][1], 1), einheit: '°', name: `${art} · ${uhr(stand.t + punkte[i][0] * 3600e3, stand.t)}` });
+    // höchste in der Farbe ihres Werts, tiefste blau (grau, wenn die Vorhersage alt ist)
+    const b = (i, art, farbe) => ({ i, zahl: zahl(punkte[i][1], 1), einheit: '°', name: `${art} · ${uhr(stand.t + punkte[i][0] * 3600e3, stand.t)}`, farbe: farbig ? farbe : null });
+    const balken = dienst ? regenBalken(x.regen) : null;
+    const tage = Math.max(1, Math.round(hMax / 24));
     v = {
-      titel: `Temperatur · nächste ${Math.max(1, Math.round(hMax / 24))} Tage`, punkte, hMax, ymin, ymax, schritt, achse: (y) => `${y}°`, stufen: false,
-      marken: tagMarken(stand.t, hMax), beschriftungen: iH === iT ? [b(iH, 'höchste')] : [b(iH, 'höchste'), b(iT, 'tiefste')],
+      titel: `${balken ? 'Temperatur und Niederschlag' : 'Temperatur'} · nächste ${tage} Tage`, punkte, hMax, ymin, ymax, schritt, achse: (y) => `${y}°`, stufen: false,
+      marken: tagMarken(stand.t, hMax),
+      beschriftungen: iH === iT ? [b(iH, 'höchste', tempFarbe(punkte[iH][1]))]
+        : [b(iH, 'höchste', tempFarbe(punkte[iH][1])), b(iT, 'tiefste', WETTER.blau)],
+      farbig, balken,
     };
   }
   // je Tag nur zusammen mit dem Verlauf (ohne Vorhersage: ruhige Fassung)
-  const tage = v && Array.isArray(x.tage) ? x.tage.filter(istObjekt).map((t, i) => ({
-    name: istZahl(t.beginn) ? TAG_LANG[new Date(t.beginn).getDay()] : STRICH,
-    zusatz: i === 0 ? 'heute' : i === 1 ? 'morgen' : '',
-    werte: {
-      max: wert(ganzGrad(t.max_c), '°', ''),
-      min: wert(ganzGrad(t.min_c), '°', ''),
-      sonne: wert(kwh(t.sonne_wh), 'kWh', ''),
-    },
-  })) : [];
+  const tage = v && Array.isArray(x.tage) ? x.tage.filter(istObjekt).slice(0, 7).map((t, i) => {
+    const art = dienst ? wmo(t.code) : null;
+    const mm = istZahl(t.mm) ? t.mm : null;
+    const regen = !dienst ? null : mm === null ? { text: STRICH, farbe: '#8e8e8e' }
+      : mm >= 0.05 ? { text: `${zahl(mm, 1)} mm${istZahl(t.p) ? ` · ${Math.round(t.p)} %` : ''}`, farbe: farbig ? WETTER.blau : '#8e8e8e' }
+        : { text: 'trocken', farbe: '#8e8e8e' };
+    return {
+      name: istZahl(t.beginn) ? TAG_LANG[new Date(t.beginn).getDay()] : STRICH,
+      zusatz: i === 0 ? 'heute' : i === 1 ? 'morgen' : '',
+      art: art ? art.art : null,
+      farbeMax: farbig && istZahl(t.max_c) ? tempFarbe(t.max_c) : '#fff',
+      farbeMin: farbig && istZahl(t.min_c) ? WETTER.blau : '#8e8e8e',
+      sonneFarbe: istZahl(t.sonne_wh) ? WETTER.sonne : '#8e8e8e',
+      regen,
+      werte: {
+        max: wert(ganzGrad(t.max_c), '°', ''),
+        min: wert(ganzGrad(t.min_c), '°', ''),
+        sonne: wert(kwh(t.sonne_wh), 'kWh', ''),
+      },
+    };
+  }) : [];
+  const rh = istObjekt(x.regen_heute) ? x.regen_heute : null;
   return {
-    art: 'wetter', titel: 'Wetter', alt,
+    art: 'wetter', titel: 'Wetter', alt, dienst,
     // Tag oder Nacht wie im Kopf (gleiche Quelle), sonst aus detail.wetter
     himmel: { art: kopf ? kopf.art : null, tag: istObjekt(stand.wetter) && typeof stand.wetter.tag === 'boolean' ? stand.wetter.tag : x.tag !== false },
+    // Rand des Rings in der Farbe der aktuellen Temperatur (ohne Wert oder alt ruhiges Grau)
+    ringFarbe: !alt && istZahl(x.temp) ? tempFarbe(x.temp) : WETTER.ring,
     werte: {
       haupt: wert(grad(x.temp), '°', kopf ? kopf.wort : '', o),
       rh: wert(ganz(x.rh), '%', 'Luftfeuchte', o),
       wind: wert(istZahl(x.wind) ? zahl(x.wind, 1) : null, 'm/s', 'Wind', o),
       taupunkt: wert(grad(x.taupunkt), '°', 'Taupunkt', o),
       wolken: wert(ganz(x.wolken), '%', 'Bewölkung', o),
+      regen: wert(rh && istZahl(rh.mm) ? zahl(rh.mm, 1) : null, 'mm', rh && istZahl(rh.p) ? `Regen heute · ${Math.round(rh.p)} %` : 'Regen heute', { grau: x.vorhersage_alt === true }),
     },
     verlauf: v,
     tage,
@@ -434,8 +484,9 @@ export function form(m) {
     a: m.art, r: m.ring ? [m.ring.zustand, m.ring.richtung] : null, b: m.bogen ? [Math.round(m.bogen.anteil * 100), m.bogen.farbe] : null, v,
     z: m.zustand ? m.zustand.text : null, ba: m.balken || null, s: m.sonne === undefined ? null : m.sonne === null ? null : Math.round(m.sonne * 100),
     p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
-    f: [m.felder ? m.felder.join() : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true],
-    zl: m.zellen === true, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => t.name) : null,
+    f: [m.felder ? m.felder.join() : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true],
+    zl: m.zellen === true, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => [t.name, t.art, t.regen ? t.regen.text : null]) : null,
+    vb: m.verlauf && m.verlauf.balken ? m.verlauf.balken.liste.map((b) => [b.von, b.mm, b.p, b.schnee]) : null, vf: m.verlauf ? m.verlauf.farbig === true : null,
   });
 }
 

@@ -156,37 +156,109 @@ export function aufbau(svg) {
 }
 
 // Wetter im Kopf: rechts neben der Datumsfläche, links von „Strom“. Symbol im Linienstil der Ringsymbole
-// (Sonne, Mond, Wolke), daneben die Außentemperatur groß und ein Wort klein.
+// (Sonne, Mond, Wolke, dazu Regen, Niesel, Schnee, Nebel, Blitz), in Farbe (Sonne gelb, Wolke hellgrau, Regen blau,
+// Schnee weiß, Nebel grau, Gewitter gelb-blau; alt: alles grau), daneben die Außentemperatur groß und ein Wort klein.
 export const WOLKE = 'M-10,7 L9,7 A5.5,5.5 0 0 0 9.5,-3.9 A7.5,7.5 0 0 0 -4.5,-4.5 A5.8,5.8 0 0 0 -10,7 Z';
 export const MOND = 'M6,-8 A10,10 0 1 0 6,8 A8.2,8.2 0 0 1 6,-8 Z';
-// Lage der Teile je Art: [x, y, Maßstab] oder null (unsichtbar)
+export const BLITZ = 'M3,7 L-1.5,13 L1.5,13 L-0.5,18 L5.5,11 L2.2,11 Z';
+export const WETTER_FARBE = { sonne: '#e8c53a', mond: '#e6e0c8', wolke: '#c9c9c9', regen: '#4a90d9', schnee: '#fff', nebel: '#8e8e8e', blitz: '#e8c53a' };
+// Lage der Teile je Art: [x, y, Maßstab] oder null (unsichtbar); fall (Regen, Schnee …) und blitz in der Lage der vorderen Wolke
+const OBEN = { hinten: [-6, -9, 0.7], vorne: [2, -4, 1] };
 export const WETTER_LAGE = {
   klar: { himmel: [0, 0, 1], hinten: null, vorne: null },
+  heiter: { himmel: [-3, -3, 0.9], hinten: null, vorne: [6, 7, 0.65] },
   wolkig: { himmel: [-6, -6, 0.75], hinten: null, vorne: [4, 5, 1] },
   bedeckt: { himmel: null, hinten: [-6, -5, 0.8], vorne: [4, 5, 1] },
+  nebel: { himmel: null, hinten: null, vorne: [1, -7, 0.9], nebel: [0, 0, 1] },
+  niesel: { himmel: null, ...OBEN, fall: 'niesel' },
+  regen: { himmel: null, ...OBEN, fall: 'regen' },
+  eisregen: { himmel: null, ...OBEN, fall: 'eis' },
+  schnee: { himmel: null, ...OBEN, fall: 'schnee' },
+  schauer: { himmel: [-7, -8, 0.7], hinten: null, vorne: [2, -4, 1], fall: 'regen' },
+  schneeschauer: { himmel: [-7, -8, 0.7], hinten: null, vorne: [2, -4, 1], fall: 'schnee' },
+  gewitter: { himmel: null, ...OBEN, fall: 'gewitter', blitz: true },
 };
+export const FAELLE = ['regen', 'niesel', 'schnee', 'eis', 'gewitter'];
+
+// Ein Teil des Symbols in die Gruppe g zeichnen (Einheiten um 0/0 wie die Ringsymbole). Rückgabe: Liste [Element, Attribut,
+// Farbe] der farbigen Elemente, damit faerbe() sie grau stellen kann. hof: Füllung der Wolke (Grund).
+export function zeichneTeil(g, teil, hof = '#000') {
+  const F = WETTER_FARBE;
+  const liste = [];
+  const merke = (e, a, c) => { liste.push([e, a, c]); return e; };
+  const strich = (n, a, c) => merke(el(n, { ...a, stroke: c, fill: 'none' }, g), 'stroke', c);
+  const punkt = (x, y, r, c) => merke(el('circle', { cx: x, cy: y, r, fill: c, stroke: 'none' }, g), 'fill', c);
+  if (teil === 'sonne') {
+    strich('circle', { cx: 0, cy: 0, r: 6 }, F.sonne);
+    for (let i = 0; i < 8; i++) {
+      const w = i * Math.PI / 4;
+      strich('line', { x1: rund(9.5 * Math.cos(w)), y1: rund(9.5 * Math.sin(w)), x2: rund(13 * Math.cos(w)), y2: rund(13 * Math.sin(w)) }, F.sonne);
+    }
+  } else if (teil === 'mond') strich('path', { d: MOND, transform: 'rotate(-20)' }, F.mond);
+  else if (teil === 'wolke') {
+    merke(el('path', { d: WOLKE, fill: hof, stroke: F.wolke }, g), 'stroke', F.wolke);
+  } else if (teil === 'regen' || teil === 'gewitter') {
+    const xs = teil === 'regen' ? [-4.5, 1.5, 7.5] : [-5, 9];
+    for (const x of xs) strich('line', { x1: x, y1: 10, x2: x - 2, y2: 15 }, F.regen);
+  } else if (teil === 'niesel') {
+    for (const [x, y] of [[-4.5, 11], [1.5, 14], [7.5, 11]]) punkt(x, y, 1.3, F.regen);
+  } else if (teil === 'schnee') {
+    for (const [x, y] of [[-4.5, 11.5], [1.5, 15], [7.5, 11.5]]) punkt(x, y, 1.8, F.schnee);
+  } else if (teil === 'eis') {
+    for (const x of [-4.5, 7.5]) strich('line', { x1: x, y1: 10, x2: x - 2, y2: 15 }, F.regen);
+    punkt(1.5, 13.5, 1.8, F.schnee);
+  } else if (teil === 'nebel') {
+    for (const [x1, x2, y] of [[-12, 9, 4], [-8, 13, 9], [-12, 7, 14]]) strich('line', { x1, y1: y, x2, y2: y }, F.nebel);
+  } else if (teil === 'blitz') {
+    merke(el('path', { d: BLITZ, fill: F.blitz, stroke: 'none' }, g), 'fill', F.blitz);
+  }
+  return liste;
+}
+// Farben gezeichneter Teile (Liste aus zeichneTeil): alt = alles grau, sonst die eigene Farbe
+export function faerbe(liste, alt) {
+  for (const [e, a, c] of liste) setze(e, a, alt ? GRAU : c);
+}
+// Ganzes Symbol ohne Bewegung (Spalten je Tag in der Wetter-Ansicht); ohne bekannte Art nichts
+export function wetterSymbol(g, art, tag, alt, hof = '#000') {
+  const L = WETTER_LAGE[art];
+  if (!L) return;
+  const teil = (lage, name) => {
+    if (!lage) return;
+    const t = el('g', { transform: `translate(${lage[0]} ${lage[1]}) scale(${lage[2]})` }, g);
+    const liste = zeichneTeil(t, name, hof);
+    if (alt) faerbe(liste, true);
+  };
+  teil(L.himmel, tag ? 'sonne' : 'mond');
+  teil(L.hinten, 'wolke');
+  teil(L.vorne, 'wolke');
+  if (L.fall) teil(L.vorne, L.fall);
+  if (L.blitz) teil(L.vorne, 'blitz');
+  if (L.nebel) teil(L.nebel, 'nebel');
+}
 
 function wetterAufbau(svg) {
   const g = el('g', { display: 'none' }, svg);
-  const sym = el('g', { transform: `translate(${WETTER_SYMBOL.x} ${WETTER_SYMBOL.y}) scale(${WETTER_SYMBOL.k})`, fill: 'none', stroke: WEISS, 'stroke-width': 2.2,
+  const sym = el('g', { transform: `translate(${WETTER_SYMBOL.x} ${WETTER_SYMBOL.y}) scale(${WETTER_SYMBOL.k})`, fill: 'none', 'stroke-width': 2.2,
     'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
+  const farbig = [];
+  const teil = (eltern, name) => { farbig.push(...zeichneTeil(eltern, name)); return eltern; };
   const sonne = el('g', {}, sym);
-  const dreh = el('g', {}, sonne);
-  el('circle', { cx: 0, cy: 0, r: 6 }, dreh);
-  for (let i = 0; i < 8; i++) {
-    const w = i * Math.PI / 4;
-    el('line', { x1: rund(9.5 * Math.cos(w)), y1: rund(9.5 * Math.sin(w)), x2: rund(13 * Math.cos(w)), y2: rund(13 * Math.sin(w)) }, dreh);
+  const dreh = teil(el('g', {}, sonne), 'sonne');
+  const mond = teil(el('g', {}, sym), 'mond');
+  const hinten = teil(el('g', {}, sym), 'wolke');
+  // Niederschlag hinter der vorderen Wolke (die Wolke deckt den Ansatz der Striche)
+  const faelle = {};
+  for (const f of FAELLE) {
+    const aussen = el('g', {}, sym);
+    faelle[f] = { aussen, innen: teil(el('g', {}, aussen), f) };
   }
-  const mond = el('g', {}, sym);
-  el('path', { d: MOND, transform: 'rotate(-20)' }, mond);
-  const hinten = el('g', {}, sym);
-  el('path', { d: WOLKE, fill: '#000' }, hinten);
-  const vorne = el('g', {}, sym);
-  el('path', { d: WOLKE, fill: '#000' }, vorne);
+  const vorne = teil(el('g', {}, sym), 'wolke');
+  const blitz = teil(el('g', {}, sym), 'blitz');
+  const nebel = teil(el('g', {}, sym), 'nebel');
   const t = el('text', { x: 878, y: 52, 'font-size': 30, 'font-weight': 700, fill: WEISS }, g);
   const temp = el('tspan', {}, t);
   const wort = el('tspan', { dx: 9, 'font-size': 17, 'font-weight': 400, fill: GRAU }, t);
-  S.wetter = { g, sym, sonne, dreh, mond, hinten, vorne, temp, wort, t, w: null };
+  S.wetter = { g, sym, sonne, dreh, mond, hinten, vorne, faelle, blitz, nebel, farbig, temp, wort, t, w: null };
 }
 
 // Für den Bereich „Schalten“: Kreis des Knopfs im Kopf (hell, solange der Bereich offen ist)
@@ -214,7 +286,7 @@ function zeichneWetter(m) {
   W.w = w;
   setze(W.g, 'display', w ? 'inline' : 'none'); // display, weil Kinder mit visibility=visible ein verstecktes Elternteil durchbrechen
   if (!w) return;
-  setze(W.sym, 'stroke', w.alt ? GRAU : WEISS);
+  faerbe(W.farbig, w.alt);
   setze(W.t, 'fill', w.alt ? GRAU : WEISS);
   text(W.temp, w.temp);
   text(W.wort, w.wort);
@@ -226,7 +298,7 @@ export function bewegeKopf(T, stufe) {
   bewegeWetter(T, stufe === 'voll');
 }
 
-// Bewegung des Wetters: bei voll dreht die Sonne langsam und die Wolke zieht leicht; sonst still
+// Bewegung des Wetters: bei voll dreht die Sonne langsam, die Wolke zieht leicht, Regen und Schnee fallen leicht; sonst still
 function bewegeWetter(T, voll) {
   const W = S.wetter;
   const w = W && W.w;
@@ -237,6 +309,17 @@ function bewegeWetter(T, voll) {
   lage(W.mond, w.tag ? null : l.himmel);
   lage(W.hinten, l.hinten, -0.6 * zug);
   lage(W.vorne, l.vorne, zug);
+  lage(W.blitz, l.blitz ? l.vorne : null, zug);
+  lage(W.nebel, l.nebel || null);
+  const fall = voll ? B.regenFall(T) : { dy: 0, deckkraft: 1 };
+  for (const f of FAELLE) {
+    const x = W.faelle[f];
+    lage(x.aussen, l.fall === f ? l.vorne : null, zug);
+    if (l.fall === f) {
+      setze(x.innen, 'transform', `translate(0 ${rund(fall.dy)})`);
+      setze(x.innen, 'opacity', rund(fall.deckkraft));
+    }
+  }
   setze(W.dreh, 'transform', `rotate(${rund(voll && w.tag ? B.sonneWinkel(T) : 0)})`);
 }
 

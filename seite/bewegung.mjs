@@ -87,6 +87,12 @@ export const strahl = (T, i) => 3.2 + 2.2 * Math.sin(T * 3 - i * 0.9);
 // Wetter im Kopf: die Sonne dreht langsam (10° je Sekunde), die Wolke zieht leicht hin und her (±2,5)
 export const sonneWinkel = (T) => (T * 10) % 360;
 export const wolkeZug = (T) => 2.5 * Math.sin(T * 0.9);
+// Regen, Niesel, Schnee im Symbol: fallen je 0,9 s um 3 Einheiten und blenden dabei auf 0,35 aus, dann von vorn
+export function regenFall(T) {
+  const f = ((T / 0.9) % 1 + 1) % 1;
+  const r = Math.round(f * 1e9) / 1e9 % 1;
+  return { dy: 3 * r, deckkraft: 1 - 0.65 * r };
+}
 
 // Blitz an der Wallbox, solange geladen wird
 export const blitz = (T) => 0.55 + 0.45 * Math.sin(T * 6);

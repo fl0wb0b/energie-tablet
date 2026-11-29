@@ -225,3 +225,47 @@ test('schalter: Knopf nur mit nicht leerer Liste; ohne Verbindung und wartend bl
     assert.equal(f(tag).schalter, null);
   }
 });
+
+// ---------- Wetterdienst: Wort und Symbol je WMO-Code, Farbe nach Temperatur
+test('WMO-Code: Wort und Art des Symbols je Code; unbekannte Codes null', async () => {
+  const { wmo } = await import('../seite/modell.mjs');
+  const erwartet = {
+    0: ['klar', 'klar'], 1: ['heiter', 'heiter'], 2: ['wolkig', 'wolkig'], 3: ['bedeckt', 'bedeckt'], 45: ['nebel', 'Nebel'], 48: ['nebel', 'Nebel'],
+    51: ['niesel', 'Niesel'], 53: ['niesel', 'Niesel'], 55: ['niesel', 'Niesel'], 56: ['eisregen', 'gefrierender Regen'], 57: ['eisregen', 'gefrierender Regen'],
+    61: ['regen', 'Regen'], 63: ['regen', 'Regen'], 65: ['regen', 'Regen'], 66: ['eisregen', 'gefrierender Regen'], 67: ['eisregen', 'gefrierender Regen'],
+    71: ['schnee', 'Schnee'], 73: ['schnee', 'Schnee'], 75: ['schnee', 'Schnee'], 77: ['schnee', 'Schnee'],
+    80: ['schauer', 'Schauer'], 81: ['schauer', 'Schauer'], 82: ['schauer', 'Schauer'], 85: ['schneeschauer', 'Schnee'], 86: ['schneeschauer', 'Schnee'],
+    95: ['gewitter', 'Gewitter'], 96: ['gewitter', 'Gewitter'], 99: ['gewitter', 'Gewitter'],
+  };
+  for (const [c, [art, wort]] of Object.entries(erwartet)) assert.deepEqual(wmo(Number(c)), { art, wort }, c);
+  for (const c of [4, 10, 44, 50, 60, 70, 90, 100, -1, 61.5, null, '61', NaN]) assert.equal(wmo(c), null, String(c));
+});
+
+test('Kopf mit Wetterdienst: Wort und Art aus dem WMO-Code, sonst wie bisher aus der Bewölkung', async () => {
+  const { wetter } = await import('../seite/modell.mjs');
+  assert.deepEqual(wetter({ temp: 4.21, wolken: 10, tag: false, alt: false, code: 61 }), { temp: '4,2°', art: 'regen', wort: 'Regen', tag: false, alt: false });
+  assert.deepEqual(wetter({ temp: 4, wolken: 90, tag: true, alt: true, code: 1 }), { temp: '4,0°', art: 'heiter', wort: 'heiter', tag: true, alt: true });
+  // unbekannter Code oder keiner: Bewölkung
+  assert.equal(wetter({ temp: 4, wolken: 90, tag: true, code: 7 }).art, 'bedeckt');
+  assert.equal(wetter({ temp: 4, wolken: 10, tag: true, code: null }).art, 'klar');
+  // nur Code, ohne Temperatur und Bewölkung: Symbol bleibt
+  assert.equal(wetter({ temp: null, wolken: null, tag: true, code: 45 }).art, 'nebel');
+});
+
+test('Farbe nach Temperatur: bis 0 °C Blau, um 10 °C Grün, ab 20 °C Orange, dazwischen weich', async () => {
+  const { tempFarbe } = await import('../seite/modell.mjs');
+  assert.equal(tempFarbe(-12), '#4a90d9');
+  assert.equal(tempFarbe(0), '#4a90d9');
+  assert.equal(tempFarbe(10), '#69c350');
+  assert.equal(tempFarbe(20), '#f5a93b');
+  assert.equal(tempFarbe(35), '#f5a93b');
+  // Mitte zwischen Blau und Grün
+  const hex = (f) => [1, 3, 5].map((i) => parseInt(f.slice(i, i + 2), 16));
+  assert.deepEqual(hex(tempFarbe(5)), [0x4a, 0x90, 0xd9].map((a, i) => Math.round((a + [0x69, 0xc3, 0x50][i]) / 2)));
+  // weich: benachbarte Werte liegen dicht beieinander
+  for (let c = -2; c < 22; c += 0.5) {
+    const a = hex(tempFarbe(c)); const b = hex(tempFarbe(c + 0.5));
+    assert.ok(a.every((x, i) => Math.abs(x - b[i]) <= 12), `${c}`);
+  }
+  for (const x of [null, NaN, 'warm', undefined]) assert.equal(tempFarbe(x), '#8e8e8e');
+});

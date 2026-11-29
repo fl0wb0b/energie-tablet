@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Standbilder und Film der Detailansichten: startet den Dienst nur auf 127.0.0.1 mit der Nachbildung der Quellen
-# (HTTP für WP-App und TeslaBtle, Broker für evcc und die Wärmepumpe; nichts aus dem Netz) und VORLAGEN=1,
+# (HTTP für WP-App, TeslaBtle und den Wetterdienst, Broker für evcc und die Wärmepumpe; nichts aus dem Netz) und VORLAGEN=1,
 # macht mit Firefox ohne Fenster die Bilder aus den Vorlagen stand_detail / stand_detail_ohne_plan und den Film
 # detail_oeffnen.mp4 (Übersicht → Speicher → zurück → Auto → zurück, 8 s), räumt auf.
 # Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
-#         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4)
+#         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
+#         wd: Wetter mit Wetterdienst, wd_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -58,7 +59,7 @@ cat > "$TMP/config.json" <<JSON
 JSON
 
 "${NODE[@]}" "$HIER/werkzeuge/quellen_nachbildung.js" "$P_QUELLE" "$P_MQTT" & PIDS+=($!)
-EINSTELLUNGEN="$TMP/config.json" VORLAGEN=1 "${NODE[@]}" "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
+EINSTELLUNGEN="$TMP/config.json" VORLAGEN=1 WETTER_ADRESSE="http://127.0.0.1:$P_QUELLE/v1/forecast?latitude=0&longitude=0" "${NODE[@]}" "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
 for _ in $(seq 1 50); do
   python3 -c 'import socket,sys;s=socket.socket();s.settimeout(0.3);s.connect(("127.0.0.1",int(sys.argv[1])))' "$P_DIENST" 2>/dev/null && break
   sleep 0.2
@@ -102,6 +103,19 @@ wz() {
   FENSTER=768,480 bild "$AUS/wz_speicher_768.png" "/?$V&zeige=speicher#t=4" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
   ls -l "$AUS"/wz_*.png
+}
+
+# Wetter mit Wetterdienst (Vorlagen stand_wd*: Regen an zwei Tagen, trocken, Schnee), ohne Dienst (stand_detail), Übersicht
+wd() {
+  bild "$AUS/wd_wetter.png" "/?vorlage=stand_wd&zeige=wetter#t=4" 0 & b0=$!
+  bild "$AUS/wd_wetter_trocken.png" "/?vorlage=stand_wd_trocken&zeige=wetter#t=4" 1 & b1=$!
+  bild "$AUS/wd_wetter_schnee.png" "/?vorlage=stand_wd_schnee&zeige=wetter#t=4" 2 & b2=$!
+  FENSTER=768,480 bild "$AUS/wd_wetter_768.png" "/?vorlage=stand_wd&zeige=wetter#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/wd_wetter_ohne_dienst.png" "/?$V&zeige=wetter#t=4" 0 & b0=$!
+  bild "$AUS/wd_uebersicht.png" "/?vorlage=stand_wd#t=2.6" 1 & b1=$!
+  wait $b0 $b1
+  ls -l "$AUS"/wd_*.png
 }
 
 # Bereich „Schalten“ (Vorlagen stand_schalten*, Klingel an / aus, ohne Verbindung)
@@ -164,6 +178,7 @@ case "${1:-alles}" in
   alles) bilder; film ;;
   wz) wz ;;
   sch) sch ;;
+  wd) wd ;;
   schfilm) schfilm ;;
   bild) bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
