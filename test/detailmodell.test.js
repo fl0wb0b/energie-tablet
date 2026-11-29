@@ -206,3 +206,159 @@ test('Haus: der Anteil heißt „Eigenstrom“', async () => {
   const { baueDetail } = await M();
   assert.equal(baueDetail(st, 'haus').werte.sonne.name, 'Eigenstrom');
 });
+
+// ---------- Zellspannungen im Speicher
+test('Speicher mit Zellspannungen: min/max mit drei Stellen in V, Abstand in mV, gesamt mit einer Stelle; alt grau', async () => {
+  const { baueDetail, form } = await M();
+  const a = kopie(st);
+  Object.assign(a.detail.speicher, { zelle_min_v: 3.312, zelle_max_v: 3.341, spannung_v: 53.14, zellen_alt: false });
+  const m = baueDetail(a, 'speicher');
+  assert.equal(m.zellen, true);
+  const w = m.werte;
+  assert.deepEqual([w.zelleMin.zahl, w.zelleMin.einheit, w.zelleMin.name], ['3,312', 'V', 'Zelle min']);
+  assert.deepEqual([w.zelleMax.zahl, w.zelleMax.einheit, w.zelleMax.name], ['3,341', 'V', 'Zelle max']);
+  assert.deepEqual([w.abstand.zahl, w.abstand.einheit, w.abstand.name], ['29', 'mV', 'Abstand']);
+  assert.deepEqual([w.spannung.zahl, w.spannung.einheit, w.spannung.name], ['53,1', 'V', 'Spannung']);
+  assert.ok(['zelleMin', 'zelleMax', 'abstand', 'spannung'].every((k) => w[k].grau === false));
+  // alt: grau, Zahlen bleiben
+  a.detail.speicher.zellen_alt = true;
+  const g = baueDetail(a, 'speicher');
+  assert.ok(['zelleMin', 'zelleMax', 'abstand', 'spannung'].every((k) => g.werte[k].grau === true));
+  assert.equal(g.werte.zelleMin.zahl, '3,312');
+  assert.equal(form(g), form(m), 'alt ändert nur die Farbe, nicht den Aufbau');
+  // ein Wert fehlt: Strich, Abstand fehlt mit
+  a.detail.speicher.zellen_alt = false; a.detail.speicher.zelle_max_v = null;
+  const f = baueDetail(a, 'speicher');
+  assert.equal(f.werte.zelleMax.zahl, '–'); assert.equal(f.werte.abstand.zahl, '–'); assert.equal(f.werte.zelleMin.zahl, '3,312');
+  assert.equal(f.zellen, true, 'konfiguriert, aber ohne Wert: Aufbau mit Zellen bleibt');
+  // ohne venus (zellen_alt null): Ansicht wie bisher
+  const ohne = kopie(st);
+  Object.assign(ohne.detail.speicher, { zelle_min_v: null, zelle_max_v: null, spannung_v: null, zellen_alt: null });
+  const o = baueDetail(ohne, 'speicher');
+  assert.equal(o.zellen, false);
+  assert.ok(!('zelleMin' in o.werte));
+  assert.notEqual(form(o), form(m), 'mit und ohne Zellen ist ein anderer Aufbau');
+});
+
+// ---------- Wetter
+const STD = 3600e3;
+function mitWetter(ueber = {}) {
+  const a = kopie(st);
+  const verlauf = [];
+  for (let h = 0; h <= 96; h += 0.25) verlauf.push([h, Math.round((2 + 5 * Math.sin(((h - 6) / 24) * 2 * Math.PI)) * 10) / 10]);
+  const iH = verlauf.reduce((b, p, i) => (p[1] > verlauf[b][1] ? i : b), 0);
+  const iT = verlauf.reduce((b, p, i) => (p[1] < verlauf[b][1] ? i : b), 0);
+  const tag = (n) => { const d = new Date(a.t); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d.getTime(); };
+  a.detail.wetter = {
+    temp: 0.7, wolken: 55, rh: 81, wind: 3.4, taupunkt: -2.3, alt: false, tag: true,
+    verlauf, hoch: { h: verlauf[iH][0], c: verlauf[iH][1] }, tief: { h: verlauf[iT][0], c: verlauf[iT][1] },
+    tage: [0, 1, 2, 3].map((n) => ({ beginn: tag(n), min_c: -3.4 + n, max_c: 6.6 + n, sonne_wh: n < 3 ? [18400, 9200, 4100][n] : null })),
+    ...ueber,
+  };
+  return a;
+}
+
+test('Wetter jetzt: Temperatur groß mit Wort und Symbol wie im Kopf, Luftfeuchte, Wind, Taupunkt, Bewölkung; alt grau', async () => {
+  const { baueDetail, ARTEN } = await M();
+  assert.ok(ARTEN.includes('wetter'));
+  assert.equal(ARTEN.length, 8);
+  const m = baueDetail(mitWetter(), 'wetter');
+  assert.equal(m.art, 'wetter'); assert.equal(m.titel, 'Wetter');
+  assert.deepEqual(m.himmel, { art: 'wolkig', tag: true });
+  const w = m.werte;
+  assert.deepEqual([w.haupt.zahl, w.haupt.einheit, w.haupt.name], ['0,7', '°', 'wolkig']);
+  assert.deepEqual([w.rh.zahl, w.rh.einheit, w.rh.name], ['81', '%', 'Luftfeuchte']);
+  assert.deepEqual([w.wind.zahl, w.wind.einheit, w.wind.name], ['3,4', 'm/s', 'Wind']);
+  assert.deepEqual([w.taupunkt.zahl, w.taupunkt.einheit, w.taupunkt.name], ['-2,3', '°', 'Taupunkt']);
+  assert.deepEqual([w.wolken.zahl, w.wolken.einheit, w.wolken.name], ['55', '%', 'Bewölkung']);
+  assert.ok(Object.values(w).every((x) => x.grau === false));
+  const gs = mitWetter({ alt: true, tag: false, wolken: 90 }); delete gs.wetter;
+  const g = baueDetail(gs, 'wetter');
+  // Tag/Nacht wie im Kopf: stand.wetter.tag geht vor
+  const kopfNacht = mitWetter({ tag: true }); kopfNacht.wetter = { ...kopfNacht.wetter, tag: false };
+  assert.equal(baueDetail(kopfNacht, 'wetter').himmel.tag, false);
+  assert.ok(['haupt', 'rh', 'wind', 'taupunkt', 'wolken'].every((k) => g.werte[k].grau === true));
+  assert.deepEqual(g.himmel, { art: 'bedeckt', tag: false });
+  assert.equal(g.alt, true);
+  const k = baueDetail(mitWetter({ wolken: 5 }), 'wetter');
+  assert.equal(k.werte.haupt.name, 'klar');
+  // ohne Bewölkung kein Wort, Symbol unbekannt
+  const n = baueDetail(mitWetter({ wolken: null }), 'wetter');
+  assert.equal(n.himmel.art, null); assert.equal(n.werte.haupt.name, ''); assert.equal(n.werte.wolken.zahl, '–');
+});
+
+test('Wetter Verlauf: von jetzt bis zum Ende, Achse mit Luft über dem höchsten Wert, Tage auf der Achse, höchste/tiefste', async () => {
+  const { baueDetail } = await M();
+  const a = mitWetter();
+  const m = baueDetail(a, 'wetter');
+  const v = m.verlauf;
+  assert.ok(v);
+  assert.equal(v.hMax, 96);
+  assert.equal(v.titel, 'Temperatur · nächste 4 Tage');
+  assert.ok(v.ymin <= -3 && v.ymax >= 7);
+  assert.ok((v.ymax - 7) / (v.ymax - v.ymin) >= 0.25, 'Platz für die Beschriftung über dem höchsten Wert');
+  assert.equal(v.achse(-5), '-5°');
+  // Mitternacht als Linie ohne Text, Wochentag mittig im Tag ohne Linie
+  const linien = v.marken.filter((x) => x[2] !== false);
+  const texte = v.marken.filter((x) => x[1] !== '');
+  assert.ok(linien.every((x) => x[1] === ''));
+  for (const [h] of linien) assert.equal(new Date(Math.round((a.t + h * STD) / 60000) * 60000).getHours(), 0);
+  assert.ok(texte.every((x) => x[2] === false && /^(So|Mo|Di|Mi|Do|Fr|Sa)$/.test(x[1])));
+  assert.ok(texte.length >= 4);
+  assert.deepEqual(v.beschriftungen.map((b) => b.name.split(' · ')[0]), ['höchste', 'tiefste']);
+  assert.equal(v.beschriftungen[0].einheit, '°');
+  assert.match(v.beschriftungen[0].name, /^höchste · (So|Mo|Di|Mi|Do|Fr|Sa)? ?\d\d:\d\d$/);
+});
+
+test('Wetter je Tag: Wochentag, tiefste und höchste ganz, Sonnenertrag in kWh; ohne Wert Strich', async () => {
+  const { baueDetail } = await M();
+  const a = mitWetter();
+  const m = baueDetail(a, 'wetter');
+  assert.equal(m.tage.length, 4);
+  const NAMEN = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
+  m.tage.forEach((t, i) => assert.equal(t.name, NAMEN[new Date(a.detail.wetter.tage[i].beginn).getDay()]));
+  assert.deepEqual(m.tage.map((t) => t.zusatz), ['heute', 'morgen', '', '']);
+  assert.deepEqual(m.tage.map((t) => [t.werte.max.zahl, t.werte.min.zahl]), [['7', '-3'], ['8', '-2'], ['9', '-1'], ['10', '0']]);
+  assert.deepEqual(m.tage.map((t) => t.werte.sonne.zahl), ['18,4', '9,2', '4,1', '–']);
+  assert.equal(m.tage[0].werte.sonne.einheit, 'kWh');
+  assert.equal(m.tage[3].werte.sonne.grau, true);
+  // −0,4 wird 0, nicht „-0“
+  const b = baueDetail(mitWetter({ tage: [{ beginn: a.t, min_c: -0.4, max_c: null, sonne_wh: null }] }), 'wetter');
+  assert.equal(b.tage[0].werte.min.zahl, '0'); assert.equal(b.tage[0].werte.max.zahl, '–');
+});
+
+test('Wetter ohne evcc: kein Verlauf, keine Tage (ruhige Fassung); ohne detail nichts wirft', async () => {
+  const { baueDetail, form } = await M();
+  const o = baueDetail(mitWetter({ verlauf: null, hoch: null, tief: null, tage: [] }), 'wetter');
+  assert.equal(o.verlauf, null);
+  assert.deepEqual(o.tage, []);
+  assert.equal(o.werte.haupt.zahl, '0,7');
+  const m = baueDetail(mitWetter(), 'wetter');
+  assert.notEqual(form(o), form(m));
+  assert.equal(form(baueDetail(mitWetter({ temp: 3 }), 'wetter')), form(m), 'andere Zahl: gleicher Aufbau');
+  const leer = baueDetail({ t: st.t, detail: null, meldungen: [] }, 'wetter');
+  assert.equal(leer.verlauf, null); assert.equal(leer.werte.haupt.zahl, '–'); assert.deepEqual(leer.tage, []);
+});
+
+test('achseTemp: 1-2-5-Schritte, höchstens fünf Abschnitte, Luft über dem höchsten Wert, auch bei Frost und flachem Verlauf', async () => {
+  const { achseTemp } = await M();
+  for (const [tief, hoch] of [[-3, 5], [-15.2, -8.1], [0, 0.4], [12, 31], [-0.5, 0.5], [3.3, 3.3]]) {
+    const a = achseTemp(tief, hoch);
+    assert.ok([1, 2, 5, 10].includes(a.schritt), JSON.stringify(a));
+    assert.ok(a.ymin <= tief && a.ymax >= hoch, JSON.stringify([tief, hoch, a]));
+    assert.ok((a.ymax - a.ymin) / a.schritt <= 5 + 1e-9, JSON.stringify(a));
+    assert.ok(Math.abs(a.ymin / a.schritt - Math.round(a.ymin / a.schritt)) < 1e-9);
+    assert.ok((a.ymax - hoch) / (a.ymax - a.ymin) >= 0.25, `Luft oben ${JSON.stringify([tief, hoch, a])}`);
+  }
+});
+
+test('wunsch kennt wetter; Tippfläche des Wetters im Kopf: mindestens 80 px hoch, so breit wie Symbol, Temperatur und Wort', async () => {
+  const { wunsch, tippflaeche } = await M();
+  assert.deepEqual(wunsch('wetter'), [{ art: 'wetter' }]);
+  const f = tippflaeche({ x: 826, y: 24, width: 170, height: 36 });
+  assert.ok(f.y1 - f.y0 >= 80);
+  assert.ok(f.x0 <= 826 && f.x1 >= 996);
+  assert.ok(f.y0 >= 0 && f.y1 <= 86, 'nur im Kopf');
+  assert.equal(tippflaeche(null), null);
+  assert.equal(tippflaeche({ x: 0, y: 0, width: 0, height: 0 }), null, 'kein Wetter im Kopf: keine Fläche');
+});

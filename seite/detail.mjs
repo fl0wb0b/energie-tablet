@@ -7,8 +7,8 @@
 // Für Standbilder (nur zusammen mit ?vorlage=, also nur mit VORLAGEN=1): ?zeige=<art>[,<art>] öffnet beim Laden;
 // mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s.
 import { FARBE } from './modell.mjs';
-import { ORT, teile } from './stern.mjs';
-import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass } from './detailmodell.mjs';
+import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, WOLKE, MOND } from './stern.mjs';
+import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche } from './detailmodell.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -435,16 +435,19 @@ function bezier([x1, y1, x2, y2]) {
 function verlauf(o, v, { X, Y, W, H, titelX = X - 72 }) {
   const titel = lage(h('div', 'd-klein', ebene, v.titel), titelX, 104);
   auf(o, titel, 240, 10);
+  // Achse von ymin (Vorgabe 0) bis ymax; Marken [h, Text, Linie]: ohne Text keine Beschriftung, Linie false ohne Linie
+  const y0 = typeof v.ymin === 'number' ? v.ymin : 0;
   const xz = (t) => X + (Math.max(0, Math.min(v.hMax, t)) / v.hMax) * W;
-  const yz = (x) => Y + H - (Math.max(0, Math.min(v.ymax, x)) / v.ymax) * H;
+  const yz = (x) => Y + H - ((Math.max(y0, Math.min(v.ymax, x)) - y0) / (v.ymax - y0)) * H;
   const gitter = [];
-  for (let x = 0; x <= v.ymax + 1e-9; x += v.schritt) {
+  for (let x = y0; x <= v.ymax + 1e-9; x += v.schritt) {
     gitter.push(lage(h('div', 'd-gitter', ebene), X, yz(x) - 1, W));
     gitter.push(lage(h('div', 'd-achse rechts', ebene, v.achse(Math.round(x * 10) / 10)), X - 84, yz(x) - 9, 70));
   }
   const belegt = [];
   for (const mk of v.marken) {
-    gitter.push(lage(h('div', 'd-gitter', ebene), xz(mk[0]) - 1, Y, 2, H));
+    if (mk[2] !== false) gitter.push(lage(h('div', 'd-gitter', ebene), xz(mk[0]) - 1, Y, 2, H));
+    if (mk[1] === '') continue;
     gitter.push(lage(h('div', 'd-achse mitte', ebene, mk[1]), xz(mk[0]), Y + H + 18));
     belegt.push({ x0: xz(mk[0]) - 22, x1: xz(mk[0]) + 22, y0: Y + H + 14, y1: Y + H + 40 });
   }
@@ -529,16 +532,32 @@ BAU.speicher = (o, m, T) => {
   if (m.bogen) bogen(o, L.cx, L.cy, L.R, 14, m.bogen.farbe, m.bogen.anteil, 420, 1150);
   const n = o.reihe;
   n.push(wert(o, ebene, L.cx, L.cy - 38, m.werte.haupt, { gr: 104, ausr: 'mitte', breite: 260, fett: 800, schluessel: 'haupt', passe: 204 }));
+  // Mit Zellspannungen: die obere Reihe rückt hoch, darunter eine zweite, kleinere Reihe in denselben Spalten
+  const Z = m.zellen;
+  const ZELLEN = ['zelleMin', 'zelleMax', 'abstand', 'spannung'];
   if (m.verlauf) {
-    n.push(wert(o, ebene, 160, 636, m.werte.inhalt, { ausr: 'mitte', breite: 210, schluessel: 'inhalt' }));
-    n.push(wert(o, ebene, 362, 636, m.werte.leistung, { ausr: 'mitte', breite: 180, schluessel: 'leistung' }));
+    const y = Z ? 584 : 636;
+    n.push(wert(o, ebene, 160, y, m.werte.inhalt, { ausr: 'mitte', breite: 210, schluessel: 'inhalt' }));
+    n.push(wert(o, ebene, 362, y, m.werte.leistung, { ausr: 'mitte', breite: 180, schluessel: 'leistung' }));
     verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 338 });
-    n.push(wert(o, ebene, 572, 636, m.werte.geladen, { schluessel: 'geladen' }));
-    n.push(wert(o, ebene, 836, 636, m.werte.entladen, { schluessel: 'entladen' }));
+    n.push(wert(o, ebene, 572, y, m.werte.geladen, { schluessel: 'geladen' }));
+    n.push(wert(o, ebene, 836, y, m.werte.entladen, { schluessel: 'entladen' }));
+    if (Z) {
+      const lage4 = [[160, 'mitte', 210], [362, 'mitte', 180], [572, 'links'], [836, 'links']];
+      ZELLEN.forEach((k, i) => {
+        const [x, ausr, breite] = lage4[i];
+        n.push(wert(o, ebene, x, 680, m.werte[k], { gr: 34, ausr, breite, schluessel: k }));
+      });
+    }
   } else {
     ['inhalt', 'leistung', 'geladen', 'entladen'].forEach((k, i) => {
-      n.push(wert(o, ebene, 640 + (i - 1.5) * 250, 560, m.werte[k], { ausr: 'mitte', breite: 240, schluessel: k }));
+      n.push(wert(o, ebene, 640 + (i - 1.5) * 250, Z ? 540 : 560, m.werte[k], { ausr: 'mitte', breite: 240, schluessel: k }));
     });
+    if (Z) {
+      ZELLEN.forEach((k, i) => {
+        n.push(wert(o, ebene, 640 + (i - 1.5) * 250, 650, m.werte[k], { gr: 34, ausr: 'mitte', breite: 240, schluessel: k }));
+      });
+    }
   }
   return { ursprung: K };
 };
@@ -749,6 +768,113 @@ BAU.auto = (o, m, T) => {
   return { ursprung: { x: sx + sw / 2, y: sy + sh / 2 } };
 };
 
+// ---------- Wetter
+// Symbol im Linienstil des Kopfes (Sonne/Mond, Wolken), je Teil eine eigene Ebene, damit es sich per transform bewegt
+function himmelTeil(ic, IG, l, zeichne) {
+  const e = IG / 48;
+  const d = lage(h('div', '', ic), 0, 0, IG, IG);
+  if (!l) { d.style.opacity = '0'; return null; }
+  d.style.transformOrigin = `${(IG / 2 + l[0] * e).toFixed(1)}px ${(IG / 2 + l[1] * e).toFixed(1)}px`;
+  const sv = s('svg', { viewBox: '-24 -24 48 48', width: IG, height: IG }, d);
+  lage(sv, 0, 0);
+  const g = s('g', { transform: `translate(${l[0]} ${l[1]}) scale(${l[2]})`, fill: 'none', stroke: WEISS, 'stroke-width': 2.2,
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, sv);
+  zeichne(g);
+  return d;
+}
+function himmel(o, ic, IG, hm, alt) {
+  const L = WETTER_LAGE[hm.art] || null;
+  if (!L) return;
+  if (alt) ic.style.opacity = '0.55';
+  const sonne = hm.tag ? himmelTeil(ic, IG, L.himmel, (g) => {
+    s('circle', { cx: 0, cy: 0, r: 6 }, g);
+    for (let i = 0; i < 8; i++) {
+      const w = i * Math.PI / 4;
+      s('line', { x1: (9.5 * Math.cos(w)).toFixed(2), y1: (9.5 * Math.sin(w)).toFixed(2), x2: (13 * Math.cos(w)).toFixed(2), y2: (13 * Math.sin(w)).toFixed(2) }, g);
+    }
+  }) : himmelTeil(ic, IG, L.himmel, (g) => s('path', { d: MOND, transform: 'rotate(-20)' }, g));
+  const hinten = himmelTeil(ic, IG, L.hinten, (g) => s('path', { d: WOLKE, fill: FL }, g));
+  const vorne = himmelTeil(ic, IG, L.vorne, (g) => s('path', { d: WOLKE, fill: FL }, g));
+  // voll: die Sonne dreht langsam, die Wolken ziehen leicht hin und her (wie im Kopf); sonst still
+  if (sonne && hm.tag) schleife(o, sonne, [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 60000, easing: 'linear' }, 'deko', () => {});
+  const zug = (el, px, dauer) => schleife(o, el, [{ transform: 'translateX(0px)' }, { transform: `translateX(${px}px)`, offset: 0.5 }, { transform: 'translateX(0px)' }],
+    { duration: dauer, easing: 'ease-in-out' }, 'deko', () => {});
+  if (vorne) zug(vorne, 7, 7000);
+  if (hinten) zug(hinten, -4, 9000);
+}
+
+// Held: das Wetter aus dem Kopf wächst zu einem Ring (Symbol oben, Temperatur in der Mitte), von seiner Lage im Kopf aus
+function heldWetter(o, m, cx, cy, R, kw) {
+  const D = (2 * R * 60) / 54;
+  const box = lage(h('div', 'd-held inhalt', ebene), cx - D / 2, cy - D / 2, D, D);
+  const sv = s('svg', { viewBox: '-60 -60 120 120', width: D, height: D }, box);
+  lage(sv, 0, 0);
+  s('circle', { r: 54, fill: FL }, sv);
+  const rand = s('circle', { r: 54, fill: 'none', stroke: '#3a3a3a', 'stroke-width': 5 }, sv);
+  const IG = 120;
+  const ic = lage(h('div', '', box), D / 2 - IG / 2, D / 2 - IG / 2, IG, IG);
+  himmel(o, ic, IG, m.himmel, m.alt);
+  // Start: Mitte und Größe des Symbols im Kopf; der Ring ist dann so groß wie das Symbol und noch ohne Rand
+  const K = { x: WETTER_SYMBOL.x, y: WETTER_SYMBOL.y };
+  const s0 = 30 / R;
+  const dauer = 720;
+  umkehrbar(o, box, [{ transform: `translate(${(K.x - cx).toFixed(1)}px, ${(K.y - cy).toFixed(1)}px) scale(${s0.toFixed(4)})` },
+    { transform: 'translate(0px, 0px) scale(1)' }], { duration: dauer, easing: RAUS });
+  // Symbol: am Anfang so groß wie im Kopf, am Ende wie die Symbole der übrigen Ansichten
+  const f0 = WETTER_SYMBOL.k / ((IG / 48) * s0);
+  umkehrbar(o, ic, [{ transform: `translate(0px, 0px) scale(${f0.toFixed(4)})` }, { transform: 'translate(0px, -82px) scale(0.62)' }],
+    { duration: dauer, easing: RAUS });
+  umkehrbar(o, rand, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 300, easing: 'linear' });
+  if (kw) o.ausKopf.push(kw.g);
+  // beim Schließen: der Held blendet am Ziel aus, das Wetter im Kopf ein
+  o.zuletzt.push({ el: box, frames: [{ opacity: 1 }, { opacity: 0 }] });
+  for (const e of o.ausKopf) o.zuletzt.push({ el: e, frames: [{ opacity: 0 }, { opacity: 1 }] });
+  return { ursprung: K };
+}
+
+const TAGE = { X: 572, B: 668, Y: 548 };
+BAU.wetter = (o, m) => {
+  const kw = kopfWetter();
+  const L = m.verlauf ? MIT : OHNE;
+  const bau = heldWetter(o, m, L.cx, L.cy, L.R, kw);
+  const n = o.reihe;
+  n.push(wert(o, ebene, L.cx, L.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 }));
+  const JETZT = ['rh', 'wind', 'taupunkt', 'wolken'];
+  if (m.verlauf) {
+    // jetzt: zwei mal zwei unter dem Ring
+    JETZT.forEach((k, i) => {
+      n.push(wert(o, ebene, L.cx + (i % 2 ? 100 : -100), 586 + Math.floor(i / 2) * 92, m.werte[k], { gr: 40, ausr: 'mitte', breite: 190, schluessel: k }));
+    });
+    verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 300 });
+    // je Tag eine Spalte: (heute/morgen), Wochentag, höchste und tiefste, Sonnenertrag
+    const sp = TAGE.B / Math.max(3, m.tage.length);
+    m.tage.forEach((t, i) => {
+      const x = TAGE.X + i * sp;
+      if (t.zusatz) n.push(lage(h('div', 'd-klein inhalt', ebene, t.zusatz), x, TAGE.Y));
+      n.push(lage(h('div', 'd-zeilenname inhalt', ebene, t.name), x, TAGE.Y + 30));
+      n.push(wert(o, ebene, x, TAGE.Y + 72, t.werte.max, { gr: 40, schluessel: `t${i}.max` }));
+      // tiefste kleiner und grau daneben, auf derselben Grundlinie
+      n.push(wert(o, ebene, x + 74, TAGE.Y + 79, { ...t.werte.min, grau: true }, { gr: 30, schluessel: `t${i}.min` }));
+      const so = lage(h('div', 'd-sonne inhalt', ebene), x, TAGE.Y + 134, 26, 26);
+      const ss = s('svg', { viewBox: '-13 -13 26 26', width: 26, height: 26 }, so);
+      lage(ss, 0, 0);
+      const g = s('g', { fill: 'none', stroke: t.werte.sonne.grau ? GRAU : WEISS, 'stroke-width': 2, 'stroke-linecap': 'round' }, ss);
+      s('circle', { r: 4.5 }, g);
+      for (let k = 0; k < 8; k++) {
+        const w = k * Math.PI / 4;
+        s('line', { x1: (7.5 * Math.cos(w)).toFixed(2), y1: (7.5 * Math.sin(w)).toFixed(2), x2: (10.5 * Math.cos(w)).toFixed(2), y2: (10.5 * Math.sin(w)).toFixed(2) }, g);
+      }
+      n.push(so);
+      n.push(wert(o, ebene, x + 36, TAGE.Y + 132, t.werte.sonne, { gr: 30, schluessel: `t${i}.sonne` }));
+    });
+  } else {
+    JETZT.forEach((k, i) => {
+      n.push(wert(o, ebene, 640 + (i - 1.5) * 250, 560, m.werte[k], { ausr: 'mitte', breite: 240, schluessel: k }));
+    });
+  }
+  return bau;
+};
+
 // ---------- Öffnen, Mitlaufen und Schließen
 function kopfzeile(o, titel) {
   const z = h('div', 'd-zurueck', ebene);
@@ -765,7 +891,8 @@ function kopfzeile(o, titel) {
 // Baut eine Ansicht in die Ebene; still = ohne Bewegung (Stufe aus oder Neubau beim Mitlaufen)
 function baueAnsicht(o, m, T) {
   ebene.textContent = '';
-  Object.assign(o, { anims: [], umkehr: [], aus: [], verbergen: [], reihe: [], spaeter: [], felder: {}, schleifen: [] });
+  for (const e of o.ausKopf || []) e.style.opacity = '';
+  Object.assign(o, { anims: [], umkehr: [], aus: [], verbergen: [], ausKopf: [], zuletzt: [], reihe: [], spaeter: [], felder: {}, schleifen: [] });
   const bau = BAU[m.art](o, m, T);
   if (!bau) return null;
   kopfzeile(o, m.titel);
@@ -776,6 +903,9 @@ function baueAnsicht(o, m, T) {
   o.felder.meldung = { text: meld };
   o.form = form(m);
   for (const e of o.verbergen) e.style.visibility = 'hidden';
+  // Teile des Kopfes (Wetter), die zum Held geworden sind: Kinder mit visibility=visible würden ein verstecktes
+  // Elternteil durchbrechen, daher über opacity
+  for (const e of o.ausKopf) e.style.opacity = '0';
   return bau;
 }
 
@@ -824,6 +954,7 @@ function auffrischen() {
   const werte = { ...m.werte };
   (m.punkte || []).forEach((p, i) => { for (const k in p.werte) werte[`p${i}.${k}`] = p.werte[k]; });
   (m.teile || []).forEach((t, i) => { werte[`teil${i}`] = t.wert; });
+  (m.tage || []).forEach((t, i) => { werte[`t${i}.max`] = t.werte.max; werte[`t${i}.min`] = { ...t.werte.min, grau: true }; werte[`t${i}.sonne`] = t.werte.sonne; });
   for (const k in o.felder) {
     const f = o.felder[k];
     if (f.zl && werte[k]) setzeWert(f, werte[k]);
@@ -844,6 +975,7 @@ function schliesse(gefroren) {
   const a = (el, frames, opt) => { const x = el.animate(frames, { fill: 'both', ...opt }); zuA.push(x); return x; };
   for (const el of o.aus) a(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'linear' });
   for (const { el, frames } of o.umkehr) a(el, umdrehen(frames), { duration: 540, delay: 60, easing: WEICH });
+  for (const { el, frames } of o.zuletzt) a(el, frames, { duration: 160, delay: 440, easing: 'linear' });
   o.zuAnims = zuA;
   if (!gefroren) Promise.all(zuA.map((x) => x.finished)).then(() => { if (offen === o) aufraeumen(); }, () => {});
   return zuA;
@@ -856,6 +988,7 @@ function aufraeumen() {
   for (const x of o.schleifen) if (x.a) x.a.cancel();
   for (const x of o.zuAnims || []) x.cancel();
   for (const e of o.verbergen) e.style.visibility = '';
+  for (const e of o.ausKopf || []) e.style.opacity = '';
   uebersicht.style.visibility = '';
   uebersicht.style.transformOrigin = '';
   uebersicht.style.transform = '';
@@ -877,6 +1010,9 @@ const RINGE = { akku: 'speicher', wp: 'wp', pv: 'pv', netz: 'netz', wall: 'wallb
 function treffer(p) {
   const T = teile();
   if (!T || !stand) return;
+  // Wetter im Kopf: Symbol, Temperatur und Wort zusammen, so hoch wie der Kopf
+  const f = tippflaeche(kopfWetter());
+  if (f && p.x >= f.x0 && p.x <= f.x1 && p.y >= f.y0 && p.y <= f.y1) { oeffne('wetter', null, false); return; }
   for (const id in T.knoten) {
     const k = T.knoten[id];
     if (Math.hypot(p.x - k.x, p.y - k.y) <= 80 && RINGE[id]) { oeffne(RINGE[id], null, false); return; }

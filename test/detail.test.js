@@ -374,7 +374,7 @@ test('Wetter je Tag: heute, morgen, übermorgen und weitere ganze Tage; tiefste/
   const endeMs = roh[roh.length - 1][1] * 1000;
   // erwartete Tage: die ersten drei immer, danach nur ganz enthaltene
   let n = 3;
-  while (n < 5 && mitternacht(JETZT, n + 1) <= endeMs) n++;
+  while (n < 4 && mitternacht(JETZT, n + 1) <= endeMs) n++;
   assert.equal(w.tage.length, n);
   w.tage.forEach((t, i) => {
     assert.equal(t.beginn, mitternacht(JETZT, i));

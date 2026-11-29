@@ -15,7 +15,7 @@ const PREIS_H = 24;
 const MODUS = { off: 'aus', pv: 'Sonne', minpv: 'Min + Sonne', now: 'schnell' };
 const ZEIT_AB = Date.UTC(2000, 0, 1); // ältere Zeiten (etwa die Nullzeit 0001-01-01 von evcc) gelten nicht
 const TAGE_MIN = 3; // heute, morgen, übermorgen immer
-const TAGE_MAX = 5; // weitere nur, wenn die Vorhersage den Tag ganz enthält
+const TAGE_MAX = 4; // weitere nur, wenn die Vorhersage den Tag ganz enthält; mehr als vier passen nicht in die Ansicht (die Vorhersage reicht etwa vier Tage)
 const SONNE_TAGE = ['today', 'tomorrow', 'dayAfterTomorrow'];
 
 const norm = (s) => String(s == null ? '' : s).trim().toLowerCase();

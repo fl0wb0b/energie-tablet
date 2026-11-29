@@ -62,8 +62,35 @@ test('Aufrufe an die Detailansicht stehen nur in geschützten Hüllen (try/catch
 test('Zahl im Ring: jede Leistung im Ring wird auf die Breite des Rings angepasst (Luft links und rechts), auch beim Auffrischen', () => {
   const js = ohneKommentare(lies('detail.mjs'));
   const ringZahlen = js.match(/wert\(o, ebene, [^\n]*schluessel: '(haupt|cop)'[^\n]*\)\);/g) || [];
-  assert.equal(ringZahlen.length, 6, 'Speicher, PV, Netz, Wallbox, Haus, Wärmepumpe');
+  assert.equal(ringZahlen.length, 7, 'Speicher, PV, Netz, Wallbox, Haus, Wärmepumpe, Wetter');
   for (const z of ringZahlen) assert.match(z, /passe: \d/, z);
   assert.match(js, /function passeZahl\(/);
   assert.match(js, /function setzeWert\(f, w\) \{[^}]*passeZahl\(/);
+});
+
+test('Wetter-Ansicht: bewegt nur transform und opacity (auch Sonne und Wolken), keine Filter, keine Zeitgeber', () => {
+  const js = ohneKommentare(lies('detail.mjs'));
+  const von = js.indexOf('function himmelTeil(');
+  const bis = js.indexOf('function kopfzeile(');
+  assert.ok(von > 0 && bis > von, 'Abschnitt Wetter gefunden');
+  const teil = js.slice(von, bis);
+  assert.match(teil, /BAU\.wetter = /);
+  const bewegt = teil.split('\n').filter((z) => /\b(anim|schleife|umkehrbar)\(o,|\.animate\(/.test(z));
+  assert.ok(bewegt.length >= 5, `${bewegt.length} Zeilen mit Bewegung`);
+  // Schlüsselbilder über mehrere Zeilen: alles zwischen [ und ] der Aufrufe
+  for (const [, frames] of teil.matchAll(/(?:anim|schleife|umkehrbar)\(o, [^,]+, (\[[\s\S]*?\])\s*,\s*\{/g)) {
+    for (const [, k] of frames.matchAll(/[{,]\s*([A-Za-z]+)\s*:/g)) assert.ok(['transform', 'opacity', 'offset'].includes(k), `${k} in ${frames}`);
+  }
+  for (const verboten of [/filter/, /stroke-dashoffset/, /requestAnimationFrame/, /setInterval/, /setTimeout/, /style\.(left|top|width|height)\s*=.*(\$\{|\+)/]) {
+    assert.doesNotMatch(teil, verboten);
+  }
+});
+
+test('Wetter im Kopf öffnet die Wetter-Ansicht (Tippfläche aus dem Umriss); das Kopf-Wetter wird dabei über opacity verborgen', () => {
+  const js = ohneKommentare(lies('detail.mjs'));
+  assert.match(js, /const f = tippflaeche\(kopfWetter\(\)\);\s*if \(f && p\.x >= f\.x0 && p\.x <= f\.x1 && p\.y >= f\.y0 && p\.y <= f\.y1\) \{ oeffne\('wetter', null, false\); return; \}/);
+  assert.match(js, /for \(const e of o\.ausKopf\) e\.style\.opacity = '0';/);
+  assert.match(js, /function aufraeumen\(\) \{[\s\S]*?for \(const e of o\.ausKopf \|\| \[\]\) e\.style\.opacity = '';/);
+  const stern = ohneKommentare(lies('stern.mjs'));
+  assert.match(stern, /export function kopfWetter\(\)/);
 });

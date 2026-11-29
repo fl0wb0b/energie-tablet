@@ -3,7 +3,8 @@
 # (HTTP für WP-App und TeslaBtle, Broker für evcc und die Wärmepumpe; nichts aus dem Netz) und VORLAGEN=1,
 # macht mit Firefox ohne Fenster die Bilder aus den Vorlagen stand_detail / stand_detail_ohne_plan und den Film
 # detail_oeffnen.mp4 (Übersicht → Speicher → zurück → Auto → zurück, 8 s), räumt auf.
-# Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles] (Vorgabe alles)
+# Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
+#         dazu Wetter und Speicher mit 768 × 480 wie am Tablet)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -34,6 +35,7 @@ cat > "$TMP/config.json" <<JSON
   "port": $P_DIENST,
   "adresse": "127.0.0.1",
   "mqtt": {"host": "127.0.0.1", "port": $P_MQTT, "evcc": "evcc", "wp": "panasonic_heat_pump", "cop": "panasonic/cop"},
+  "venus": {"host": "127.0.0.1", "port": $P_MQTT, "akku": 512},
   "quellen": {
     "wpapp": "http://127.0.0.1:$P_QUELLE",
     "teslable": "http://127.0.0.1:$P_QUELLE"
@@ -82,6 +84,20 @@ bilder() {
   ls -l "$AUS"/detail_*.png
 }
 
+wz() {
+  bild "$AUS/wz_speicher.png" "/?$V&zeige=speicher#t=4" 0 & b0=$!
+  bild "$AUS/wz_speicher_ohne_plan.png" "/?vorlage=stand_detail_ohne_plan&zeige=speicher#t=4" 1 & b1=$!
+  bild "$AUS/wz_wetter.png" "/?$V&zeige=wetter#t=4" 2 & b2=$!
+  bild "$AUS/wz_wetter_ohne_evcc.png" "/?vorlage=stand_wetter_ohne_evcc&zeige=wetter#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/wz_wp.png" "/?vorlage=stand_wp_ohne_ww&zeige=wp#t=4" 0 & b0=$!
+  bild "$AUS/wz_uebersicht.png" "/?$V#t=2.6" 1 & b1=$!
+  FENSTER=768,480 bild "$AUS/wz_wetter_768.png" "/?$V&zeige=wetter#t=4" 2 & b2=$!
+  FENSTER=768,480 bild "$AUS/wz_speicher_768.png" "/?$V&zeige=speicher#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  ls -l "$AUS"/wz_*.png
+}
+
 film() {
   local FPS=30 N=240 D="$TMP/film"
   mkdir -p "$D"
@@ -103,8 +119,9 @@ case "${1:-alles}" in
   bilder) bilder ;;
   film) film ;;
   alles) bilder; film ;;
+  wz) wz ;;
   bild) bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2

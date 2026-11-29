@@ -147,10 +147,10 @@ export function aufbau(svg) {
 
 // Wetter im Kopf: rechts neben der Datumsfläche, links von „Strom“. Symbol im Linienstil der Ringsymbole
 // (Sonne, Mond, Wolke), daneben die Außentemperatur groß und ein Wort klein.
-const WOLKE = 'M-10,7 L9,7 A5.5,5.5 0 0 0 9.5,-3.9 A7.5,7.5 0 0 0 -4.5,-4.5 A5.8,5.8 0 0 0 -10,7 Z';
-const MOND = 'M6,-8 A10,10 0 1 0 6,8 A8.2,8.2 0 0 1 6,-8 Z';
+export const WOLKE = 'M-10,7 L9,7 A5.5,5.5 0 0 0 9.5,-3.9 A7.5,7.5 0 0 0 -4.5,-4.5 A5.8,5.8 0 0 0 -10,7 Z';
+export const MOND = 'M6,-8 A10,10 0 1 0 6,8 A8.2,8.2 0 0 1 6,-8 Z';
 // Lage der Teile je Art: [x, y, Maßstab] oder null (unsichtbar)
-const WETTER_LAGE = {
+export const WETTER_LAGE = {
   klar: { himmel: [0, 0, 1], hinten: null, vorne: null },
   wolkig: { himmel: [-6, -6, 0.75], hinten: null, vorne: [4, 5, 1] },
   bedeckt: { himmel: null, hinten: [-6, -5, 0.8], vorne: [4, 5, 1] },
@@ -158,7 +158,7 @@ const WETTER_LAGE = {
 
 function wetterAufbau(svg) {
   const g = el('g', { display: 'none' }, svg);
-  const sym = el('g', { transform: 'translate(842 42) scale(1.2)', fill: 'none', stroke: WEISS, 'stroke-width': 2.2,
+  const sym = el('g', { transform: `translate(${WETTER_SYMBOL.x} ${WETTER_SYMBOL.y}) scale(${WETTER_SYMBOL.k})`, fill: 'none', stroke: WEISS, 'stroke-width': 2.2,
     'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
   const sonne = el('g', {}, sym);
   const dreh = el('g', {}, sonne);
@@ -177,6 +177,17 @@ function wetterAufbau(svg) {
   const temp = el('tspan', {}, t);
   const wort = el('tspan', { dx: 9, 'font-size': 17, 'font-weight': 400, fill: GRAU }, t);
   S.wetter = { g, sym, sonne, dreh, mond, hinten, vorne, temp, wort, t, w: null };
+}
+
+// Für die Wetter-Ansicht: Umriss des Wetters im Kopf (Bühnenmaß, der Kopf ist 1:1), Mitte des Symbols und die Gruppe;
+// ohne Wetter im Kopf null
+export const WETTER_SYMBOL = { x: 842, y: 42, k: 1.2 };
+export function kopfWetter() {
+  if (!S || !S.wetter || !S.wetter.w) return null;
+  let r = null;
+  try { r = S.wetter.g.getBBox(); } catch { r = null; }
+  if (!r || !(r.width > 0)) return null;
+  return { g: S.wetter.g, x: r.x, y: r.y, width: r.width, height: r.height };
 }
 
 const lage = (e, l, zug = 0) => {

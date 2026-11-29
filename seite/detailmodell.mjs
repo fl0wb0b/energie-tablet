@@ -2,12 +2,13 @@
 // fertigen Texten. Was fehlt, ist „–“ in Grau; der Aufbau einer Ansicht bleibt dabei gleich.
 // Farben: Grün gibt ab, Orange nimmt auf; beim Akku (Wunsch des Nutzers) lädt = Grün mit Pfeil nach oben,
 // entlädt = Orange mit Pfeil nach unten.
-import { FARBE, zahl, baue as baueUebersicht } from './modell.mjs';
+import { FARBE, zahl, baue as baueUebersicht, wetter as wetterKopf } from './modell.mjs';
 
 export const STRICH = '–';
-export const ARTEN = ['auto', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus'];
+export const ARTEN = ['auto', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter'];
 const SCHWELLE_W = 60;
 const TAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const TAG_LANG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
 // Seitenverhältnis der mitgelieferten Fahrzeugbilder (seite/bild, Breite / Höhe in Pixeln)
 export const SEITEN = { model3: 842 / 510, modely: 868 / 543 };
 
@@ -99,8 +100,19 @@ function speicher(stand, d) {
       marken: marken(stand.t, 30), beschriftungen: iH === iT ? [b(iH, 'höchster')] : [b(iH, 'höchster'), b(iT, 'tiefster')],
     };
   }
+  // Zellspannungen (Broker der Victron-Anlage): nur, wenn sie eingerichtet sind (zellen_alt true/false)
+  const zellen = typeof sp.zellen_alt === 'boolean';
+  const zg = { grau: sp.zellen_alt === true };
+  const zMin = istZahl(sp.zelle_min_v) ? sp.zelle_min_v : null;
+  const zMax = istZahl(sp.zelle_max_v) ? sp.zelle_max_v : null;
+  const zw = zellen ? {
+    zelleMin: wert(zMin === null ? null : zahl(zMin, 3), 'V', 'Zelle min', zg),
+    zelleMax: wert(zMax === null ? null : zahl(zMax, 3), 'V', 'Zelle max', zg),
+    abstand: wert(zMin === null || zMax === null ? null : String(Math.round((zMax - zMin) * 1000)), 'mV', 'Abstand', zg),
+    spannung: wert(istZahl(sp.spannung_v) ? zahl(sp.spannung_v, 1) : null, 'V', 'Spannung', zg),
+  } : {};
   return {
-    art: 'speicher', titel: 'Speicher', ring: r,
+    art: 'speicher', titel: 'Speicher', ring: r, zellen,
     // Bogen des Ladestands: lädt grün, entlädt orange, ruht weiß
     bogen: soc === null ? null : { anteil: Math.max(0, Math.min(1, soc / 100)), farbe: laedt ? FARBE.gibt : entlaedt ? FARBE.nimmt : '#fff' },
     werte: {
@@ -110,6 +122,7 @@ function speicher(stand, d) {
         { pfeil: laedt ? '↑' : entlaedt ? '↓' : '', pfeilFarbe: laedt ? FARBE.gibt : FARBE.nimmt }),
       geladen: wert(kwh(sp.heute_geladen_wh), 'kWh', `${hw} geladen`, { pfeil: '↑', pfeilFarbe: FARBE.gibt }),
       entladen: wert(kwh(sp.heute_entladen_wh), 'kWh', `${hw} entladen`, { pfeil: '↓', pfeilFarbe: FARBE.nimmt }),
+      ...zw,
     },
     verlauf: v,
   };
@@ -301,6 +314,95 @@ function auto(stand, d, name) {
   };
 }
 
+// ---------- Wetter
+// Achse der Temperatur: Schritt aus 1-2-5, höchstens fünf Abschnitte, unten bis unter den tiefsten Wert, oben Luft
+// (45 % der Spanne) über dem höchsten, damit die Beschriftung über der Kurve Platz hat
+export function achseTemp(tief, hoch) {
+  const t = istZahl(tief) ? tief : 0;
+  const o = istZahl(hoch) ? Math.max(hoch, t) : t;
+  const spanne = Math.max(o - t, 2);
+  for (const s of [1, 2, 5, 10, 20]) {
+    const ymin = Math.floor(t / s - 1e-9) * s;
+    const ymax = Math.ceil((o + 0.45 * spanne) / s + 1e-9) * s;
+    if ((ymax - ymin) / s <= 5) return { ymin, ymax, schritt: s };
+  }
+  return { ymin: Math.floor(t / 20) * 20, ymax: Math.ceil((o + 0.45 * spanne) / 20) * 20, schritt: 20 };
+}
+
+// Marken der Tage: Mitternacht als Linie ohne Text, der Wochentag mittig im sichtbaren Teil des Tages (ab 4 Stunden)
+export function tagMarken(t, hMax) {
+  if (!istZahl(t) || !istZahl(hMax)) return [];
+  const aus = [];
+  const d = new Date(t);
+  d.setHours(0, 0, 0, 0);
+  const h = (ms) => Math.round(((ms - t) / 3600e3) * 1000) / 1000;
+  for (let beginn = d.getTime(); h(beginn) < hMax; ) {
+    const n = new Date(beginn);
+    n.setDate(n.getDate() + 1);
+    const ende = n.getTime();
+    const von = Math.max(0, h(beginn));
+    const bis = Math.min(hMax, h(ende));
+    if (h(beginn) > 0) aus.push([h(beginn), '', true]);
+    if (bis - von >= 4) aus.push([Math.round(((von + bis) / 2) * 1000) / 1000, TAG[new Date(beginn).getDay()], false]);
+    beginn = ende;
+  }
+  return aus.sort((a, b) => a[0] - b[0]);
+}
+
+// Ganze Grad ohne „-0“
+const ganzGrad = (x) => { if (!istZahl(x)) return null; const r = Math.round(x); return String(r === 0 ? 0 : r); };
+
+function wetter(stand, d) {
+  const x = (d && istObjekt(d.wetter) ? d.wetter : {});
+  const alt = x.alt === true;
+  const o = { grau: alt };
+  const kopf = wetterKopf({ temp: x.temp, wolken: x.wolken, tag: x.tag, alt });
+  const punkte = Array.isArray(x.verlauf) && x.verlauf.length > 1 ? x.verlauf : null;
+  let v = null;
+  if (punkte) {
+    const werte = punkte.map((p) => p[1]);
+    const { ymin, ymax, schritt } = achseTemp(Math.min(...werte), Math.max(...werte));
+    const hMax = punkte[punkte.length - 1][0];
+    const { iH, iT } = extreme(punkte);
+    const b = (i, art) => ({ i, zahl: zahl(punkte[i][1], 1), einheit: '°', name: `${art} · ${uhr(stand.t + punkte[i][0] * 3600e3, stand.t)}` });
+    v = {
+      titel: `Temperatur · nächste ${Math.max(1, Math.round(hMax / 24))} Tage`, punkte, hMax, ymin, ymax, schritt, achse: (y) => `${y}°`, stufen: false,
+      marken: tagMarken(stand.t, hMax), beschriftungen: iH === iT ? [b(iH, 'höchste')] : [b(iH, 'höchste'), b(iT, 'tiefste')],
+    };
+  }
+  // je Tag nur zusammen mit dem Verlauf (ohne Vorhersage: ruhige Fassung)
+  const tage = v && Array.isArray(x.tage) ? x.tage.filter(istObjekt).map((t, i) => ({
+    name: istZahl(t.beginn) ? TAG_LANG[new Date(t.beginn).getDay()] : STRICH,
+    zusatz: i === 0 ? 'heute' : i === 1 ? 'morgen' : '',
+    werte: {
+      max: wert(ganzGrad(t.max_c), '°', ''),
+      min: wert(ganzGrad(t.min_c), '°', ''),
+      sonne: wert(kwh(t.sonne_wh), 'kWh', ''),
+    },
+  })) : [];
+  return {
+    art: 'wetter', titel: 'Wetter', alt,
+    // Tag oder Nacht wie im Kopf (gleiche Quelle), sonst aus detail.wetter
+    himmel: { art: kopf ? kopf.art : null, tag: istObjekt(stand.wetter) && typeof stand.wetter.tag === 'boolean' ? stand.wetter.tag : x.tag !== false },
+    werte: {
+      haupt: wert(grad(x.temp), '°', kopf ? kopf.wort : '', o),
+      rh: wert(ganz(x.rh), '%', 'Luftfeuchte', o),
+      wind: wert(istZahl(x.wind) ? zahl(x.wind, 1) : null, 'm/s', 'Wind', o),
+      taupunkt: wert(grad(x.taupunkt), '°', 'Taupunkt', o),
+      wolken: wert(ganz(x.wolken), '%', 'Bewölkung', o),
+    },
+    verlauf: v,
+    tage,
+  };
+}
+
+// Tippfläche des Wetters im Kopf aus dessen Umriss (Bühnenmaß): so breit wie Symbol, Temperatur und Wort zusammen
+// (mit Rand), so hoch wie der Kopf (84 px); ohne Wetter im Kopf null
+export function tippflaeche(r) {
+  if (!r || !istZahl(r.x) || !istZahl(r.width) || r.width <= 0) return null;
+  return { x0: r.x - 12, x1: r.x + r.width + 12, y0: 0, y1: 84 };
+}
+
 // Modell einer Ansicht; null, wenn es sie nicht gibt (unbekanntes Auto, unbekannte Art)
 export function baueDetail(stand, art, arg) {
   const s = stand || {};
@@ -313,6 +415,7 @@ export function baueDetail(stand, art, arg) {
   else if (art === 'wallbox') m = wallbox(s, d);
   else if (art === 'haus') m = haus(s, d);
   else if (art === 'auto') m = auto(s, d, arg);
+  else if (art === 'wetter') m = wetter(s, d);
   if (!m) return null;
   const meldungen = Array.isArray(s.meldungen) ? s.meldungen : [];
   m.meldung = typeof meldungen[0] === 'string' ? meldungen[0] : '';
@@ -322,16 +425,18 @@ export function baueDetail(stand, art, arg) {
 // Form einer Ansicht: ändert sie sich, wird die Ansicht ohne Bewegung neu gebaut; sonst wechseln nur die Texte
 export function form(m) {
   if (!m) return '';
-  const v = m.verlauf ? { p: m.verlauf.punkte.map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]), y: m.verlauf.ymax, b: m.verlauf.beschriftungen.map((b) => [b.i, b.name]) } : null;
+  const v = m.verlauf ? { p: m.verlauf.punkte.map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]), y: m.verlauf.ymax, y0: m.verlauf.ymin || 0,
+    b: m.verlauf.beschriftungen.map((b) => [b.i, b.name]) } : null;
   return JSON.stringify({
     a: m.art, r: m.ring ? [m.ring.zustand, m.ring.richtung] : null, b: m.bogen ? [Math.round(m.bogen.anteil * 100), m.bogen.farbe] : null, v,
     z: m.zustand ? m.zustand.text : null, ba: m.balken || null, s: m.sonne === undefined ? null : m.sonne === null ? null : Math.round(m.sonne * 100),
     p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
     f: [m.felder ? m.felder.join() : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true],
+    zl: m.zellen === true, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => t.name) : null,
   });
 }
 
-// ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | netz | wallbox | wall | haus | auto:<Name>
+// ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | netz | wallbox | wall | haus | wetter | auto:<Name>
 // Bühne 1280 × 800 in die sichtbare Fläche einpassen. Die Quellen (window.innerWidth, visualViewport, 100vw-Messlatte,
 // clientWidth) können sich im WebView von Fully widersprechen (am Tablet meldete eine davon 1280 statt 768, die Seite war
 // nur zu einem Teil zu sehen): es gilt je Richtung die kleinste brauchbare Angabe, ohne Angabe die Entwurfsgröße.
