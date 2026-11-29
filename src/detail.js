@@ -8,7 +8,8 @@
 const plan = require('./plan.js');
 const { zahl, istObjekt } = require('./quellen/hilfen.js');
 
-const WP_ALT_MS = 120000;
+// HeishaMon sendet alles etwa alle 300 s neu, dazwischen nur Änderungen: zwei Runden plus Luft
+const WP_ALT_MS = 660000;
 const PREIS_H = 24;
 const MODUS = { off: 'aus', pv: 'Sonne', minpv: 'Min + Sonne', now: 'schnell' };
 const ZEIT_AB = Date.UTC(2000, 0, 1); // ältere Zeiten (etwa die Nullzeit 0001-01-01 von evcc) gelten nicht

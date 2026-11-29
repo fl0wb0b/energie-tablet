@@ -171,10 +171,10 @@ test('Wärmepumpe: Werte, Wärme = Strom × Arbeitszahl nur mit laufendem Verdic
   assert.equal(art({ cop: null }).waerme_w, null);
 });
 
-test('Wärmepumpe: 120 s ohne Nachricht → alt; ohne mqtt alles null', () => {
-  const e = eingabe(); e.zeiten.wp = JETZT - 120000;
-  assert.equal(stand.baue(e).detail.wp.alt, false, 'genau 120 s gilt noch');
-  e.zeiten.wp = JETZT - 120001;
+test('Wärmepumpe: 660 s ohne Nachricht → alt; ohne mqtt alles null', () => {
+  const e = eingabe(); e.zeiten.wp = JETZT - 660000;
+  assert.equal(stand.baue(e).detail.wp.alt, false, 'genau 660 s gilt noch');
+  e.zeiten.wp = JETZT - 660001;
   const w = stand.baue(e).detail.wp;
   assert.equal(w.alt, true); assert.equal(w.vorlauf, 34.5);
   assert.equal(w.waerme_w, null, 'alte Werte: keine Wärmeleistung');
