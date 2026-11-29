@@ -1,29 +1,120 @@
-// Holt den Stand, baut das Modell und zeichnet. Kein Abruf in den anderen Modulen.
+// Holt den Stand, baut das Modell, zeichnet und taktet die Bewegung. Kein Abruf in den anderen Modulen.
 import { baue, ausfall, ohneVerbindung } from './modell.mjs';
-import { aufbau, zeichne } from './stern.mjs';
+import { aufbau, zeichne, zeigeZahlen, bewege } from './stern.mjs';
+import { stufe as stufeAus, gleite, STUFEN, GLEIT_S } from './bewegung.mjs';
 
 const TAKT_MS = 5000;
 const ABRUF_MS = 4000;
+const LUECKE_MS = 5000; // länger zwischen zwei Bildern: Tablet war aus
+const SCHONZEIT_MS = 3000; // so lange nach Laden/Aufwachen zählen die Bilder je Sekunde nicht
 const VORLAGE = /^[a-z0-9_]{1,40}$/;
+const IDS = ['pv', 'akku', 'netz', 'wp', 'wall', 'haus'];
+
+const parameter = new URLSearchParams(location.search);
+const festeZeit = /[#&]t=([0-9.]+)/.exec(location.hash);
+const festT = festeZeit ? parseFloat(festeZeit[1]) : null; // #t=<s>: ein Bild, kein Takt, kein Gleiten
+const vorlage = parameter.get('vorlage');
+const diagnose = parameter.has('diagnose');
+const jetztMs = () => performance.now();
 
 const svg = document.getElementById('bild');
 aufbau(svg);
 
+// ---------- Zustand
 let letzterStand = null;
-let letzterEmpfang = null; // performance.now() des letzten gelungenen Empfangs
-const start = performance.now();
+let letzterEmpfang = null; // jetztMs() des letzten gelungenen Empfangs
+let start = jetztMs(); // Bezug für den Ausfall vor dem ersten Empfang; beim Aufwachen neu
+let ausgefallen = false;
+let ruht = false;
+let T0 = jetztMs(); // Beginn der Zeit T des Aufbaus
+let ersterStand = false;
+let letztesBild = 0;
+let letzteWache = -Infinity;
+let raf = 0;
+let zaehler = 0;
+let messStart = jetztMs();
+let wachStart = jetztMs();
+let proSekunde = [];
+let aktuell = null;
+let drossel = 0; // Index der Stufe, auf die die Seite in dieser Sitzung zurückgegangen ist (nie wieder hoch)
+let gewuenscht = 'voll';
+let abrufTimer = 0, ausfallTimer = 0, messTimer = 0;
 
+// ---------- Stufe
+const stufeJetzt = () => STUFEN[Math.max(STUFEN.indexOf(gewuenscht), drossel)];
+
+// ---------- Zeichnen mit gleitenden Zahlen
 const gemeldet = new Set();
+let gezeigt = null; // gezeigte Zahlen {ringe:{id:{w,soc}}, autos:[soc]}
+let gleitVon = null;
+let gleitNach = null;
+let gleitStart = 0;
+let zielModell = null;
+
+const zahlenVon = (stand) => ({
+  ringe: Object.fromEntries(IDS.map((id) => {
+    const r = (stand.ringe && stand.ringe[id]) || {};
+    return [id, { w: typeof r.w === 'number' ? r.w : null, soc: typeof r.soc === 'number' ? r.soc : null }];
+  })),
+  autos: (Array.isArray(stand.autos) ? stand.autos : []).map((a) => (a && typeof a.soc === 'number' ? a.soc : null)),
+});
+const misch = (v, n, a) => (typeof v === 'number' && typeof n === 'number' ? gleite(v, n, a) : n);
+const mitZahlen = (stand, z) => ({
+  ...stand,
+  ringe: Object.fromEntries(IDS.map((id) => [id, { ...((stand.ringe && stand.ringe[id]) || {}), w: z.ringe[id].w, soc: z.ringe[id].soc }])),
+  autos: (Array.isArray(stand.autos) ? stand.autos : []).map((a, i) => ({ ...a, soc: z.autos[i] === undefined ? null : z.autos[i] })),
+});
+
+function gleitSchritt(jetzt) {
+  const a = (jetzt - gleitStart) / (GLEIT_S * 1000);
+  gezeigt = {
+    ringe: Object.fromEntries(IDS.map((id) => [id, { w: misch(gleitVon.ringe[id].w, gleitNach.ringe[id].w, a), soc: misch(gleitVon.ringe[id].soc, gleitNach.ringe[id].soc, a) }])),
+    autos: gleitNach.autos.map((n, i) => misch(gleitVon.autos[i], n, a)),
+  };
+  zeigeZahlen(zielModell, baue(mitZahlen(letzterStand, gezeigt)));
+  if (a >= 1) gleitVon = null;
+}
+
 function zeige(stand) {
-  try { zeichne(baue(stand)); } catch (e) {
+  try {
+    const m = baue(stand);
+    zeichne(m);
+    const ziel = zahlenVon(stand);
+    zielModell = m;
+    gleitNach = ziel;
+    if (festT === null && gezeigt && stufeJetzt() !== 'aus') {
+      gleitVon = JSON.parse(JSON.stringify(gezeigt));
+      gleitStart = jetztMs();
+      gleitSchritt(gleitStart);
+    } else {
+      gleitVon = null;
+      gezeigt = ziel;
+    }
+    if (festT !== null) bewege(festT, 'voll');
+  } catch (e) {
     // Bild bleibt stehen; jeder Fehlertext wird einmal gemeldet
     const t = String((e && e.message) || e);
     if (!gemeldet.has(t)) { gemeldet.add(t); console.error('Zeichnen fehlgeschlagen:', t); }
   }
 }
 
+function neuerStand(stand) {
+  letzterStand = stand;
+  const w = stand && stand.bewegung;
+  gewuenscht = STUFEN.includes(w) ? w : 'voll';
+  if (!ersterStand) { ersterStand = true; T0 = jetztMs(); } // Aufbau beginnt mit dem ersten Bild
+  zeige(stand);
+  if (festT === null) { bewege((jetztMs() - T0) / 1000, stufeJetzt()); starteBilder(); }
+}
+
+// ---------- Abruf
+let laeuft = false;
+let gen = 0; // Nummer der jüngsten Runde; ältere, überholte Antworten werden verworfen
+let abbruch = null;
+
 async function hole(pfad) {
   const ctl = new AbortController();
+  abbruch = ctl;
   const frist = setTimeout(() => ctl.abort(), ABRUF_MS);
   try {
     const antwort = await fetch(pfad, { cache: 'no-store', signal: ctl.signal });
@@ -32,38 +123,157 @@ async function hole(pfad) {
   } finally { clearTimeout(frist); }
 }
 
-let laeuft = false;
-async function runde(pfad) {
-  if (laeuft) return; // keine neue Runde, solange die vorige läuft
+async function runde(erzwingen) {
+  if (laeuft && !erzwingen) return; // keine neue Runde, solange die vorige läuft
+  if (laeuft && abbruch) abbruch.abort();
+  const meine = ++gen;
   laeuft = true;
-  try {
-    letzterStand = await hole(pfad);
-    letzterEmpfang = performance.now();
-    zeige(letzterStand);
-  } catch { /* der Ausfall wird unabhängig vom Holen geprüft */ } finally { laeuft = false; }
+  let stand = null;
+  try { stand = await hole('/api/stand'); } catch { /* der Ausfall wird unabhängig vom Holen geprüft */ }
+  if (meine !== gen) return; // überholt
+  laeuft = false;
+  if (stand) { letzterEmpfang = jetztMs(); neuerStand(stand); }
 }
 
-let ausgefallen = false;
 function pruefeAusfall() {
-  const aus = ausfall(letzterEmpfang === null ? start : letzterEmpfang, performance.now());
-  if (aus && !ausgefallen) zeige(ohneVerbindung(letzterStand));
+  const aus = ausfall(letzterEmpfang === null ? start : letzterEmpfang, jetztMs());
+  if (aus && !ausgefallen) neuerStand(ohneVerbindung(letzterStand));
   ausgefallen = aus;
 }
 
-const vorlage = new URLSearchParams(location.search).get('vorlage');
-if (vorlage !== null) {
-  // Standbilder: einmal die Vorlage laden, kein Takt. Synchron, damit das Bild schon beim
-  // Ladeereignis fertig gezeichnet ist (Firefox ohne Fenster nimmt es dann auf).
+// ---------- Bilder
+function bild() {
+  raf = 0;
+  if (ruht) return;
+  const jetzt = jetztMs();
+  if (letztesBild && jetzt - letztesBild > LUECKE_MS) { // Lücke: Tablet war aus
+    aufwachen();
+    if (raf) { cancelAnimationFrame(raf); raf = 0; } // aufwachen hat schon eine Schleife angestoßen; hier läuft diese weiter
+  }
+  letztesBild = jetzt;
+  zaehler++;
+  if (gleitVon) gleitSchritt(jetzt);
+  const st = stufeJetzt();
+  bewege((jetzt - T0) / 1000, st);
+  if (st !== 'aus') raf = requestAnimationFrame(bild);
+}
+
+function starteBilder() {
+  if (raf || ruht || festT !== null || stufeJetzt() === 'aus') return;
+  letztesBild = 0;
+  raf = requestAnimationFrame(bild);
+}
+
+// ---------- Messung je volle Sekunde und Diagnose
+const kennung = () => {
+  const ua = navigator.userAgent || '';
+  const i = ua.search(/(Chrome|Firefox)\//);
+  return i < 0 ? '?' : ua.slice(i).split(' ')[0].slice(0, 24);
+};
+let zeile = null;
+if (diagnose) {
+  zeile = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+  for (const [k, v] of Object.entries({ x: 1240, y: 784, 'text-anchor': 'end', 'font-size': 13, fill: '#8e8e8e' })) zeile.setAttribute(k, v);
+  svg.appendChild(zeile);
+}
+function zeigeDiagnose() {
+  if (!zeile) return;
+  const dpr = String(Math.round((window.devicePixelRatio || 1) * 100) / 100).replace('.', ',');
+  const bps = aktuell === null ? '–' : Math.round(aktuell);
+  zeile.textContent = `${window.innerWidth}×${window.innerHeight} · ${dpr} · ${kennung()} · ${bps} B/s · ${stufeJetzt()}`;
+}
+
+function messung() {
+  const jetzt = jetztMs();
+  const dauer = jetzt - messStart;
+  messStart = jetzt;
+  const bps = dauer > 0 ? zaehler * 1000 / dauer : 0;
+  zaehler = 0;
+  const st = stufeJetzt();
+  if (st !== 'aus') {
+    aktuell = bps;
+    if (jetzt - wachStart >= SCHONZEIT_MS) {
+      proSekunde.push(bps);
+      if (proSekunde.length > 5) proSekunde.shift();
+      const neu = stufeAus(proSekunde, st);
+      if (STUFEN.indexOf(neu) > STUFEN.indexOf(st)) {
+        drossel = STUFEN.indexOf(neu);
+        proSekunde = [];
+        bewege((jetzt - T0) / 1000, neu); // sofort in die ruhigere Stufe
+      }
+    }
+  } else aktuell = null;
+  zeigeDiagnose();
+}
+
+// ---------- Aufwachen und Ruhen
+function stoppeTimer() {
+  clearInterval(abrufTimer); clearInterval(ausfallTimer); clearInterval(messTimer);
+  abrufTimer = ausfallTimer = messTimer = 0;
+}
+
+function ruhen() {
+  ruht = true;
+  if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  stoppeTimer();
+  if (abbruch) abbruch.abort();
+  laeuft = false; gen++;
+}
+
+function aufwachen() {
+  const jetzt = jetztMs();
+  if (jetzt - letzteWache < 500) return; // mehrere Zeichen zugleich
+  letzteWache = jetzt;
+  ruht = false;
+  T0 = jetzt; start = jetzt; letzterEmpfang = null; ausgefallen = false;
+  wachStart = jetzt; messStart = jetzt; zaehler = 0; proSekunde = []; aktuell = null;
+  gezeigt = null; gleitVon = null; // nach dem Aufwachen ohne Gleiten vom alten Stand
+  stoppeTimer();
+  abrufTimer = setInterval(() => runde(false), TAKT_MS);
+  ausfallTimer = setInterval(pruefeAusfall, 1000);
+  messTimer = setInterval(messung, 1000);
+  runde(true);
+  if (ersterStand) { bewege(0, stufeJetzt()); starteBilder(); }
+  zeigeDiagnose();
+}
+
+// Fully Kiosk führt die übergebene Zeichenkette als JavaScript aus
+window.tabletAn = () => { if (festT !== null) return; if (document.visibilityState === 'visible') aufwachen(); };
+window.tabletAus = () => { if (festT !== null) return; ruhen(); };
+
+if (festT !== null) {
+  // Standbild: ein Bild für genau diese Zeit, Stufe voll, kein Takt. Aus der Vorlage (synchron, damit das Bild beim
+  // Ladeereignis fertig ist; Firefox ohne Fenster nimmt es dann auf) oder einmal vom Dienst.
+  const fertig = (s) => { letzterStand = s; zeige(s); zeigeDiagnose(); };
+  if (vorlage !== null) {
+    if (VORLAGE.test(vorlage)) {
+      try {
+        const x = new XMLHttpRequest();
+        x.open('GET', `/vorlage/${vorlage}.json`, false);
+        x.send();
+        if (x.status === 200) fertig(JSON.parse(x.responseText));
+      } catch { /* Seite bleibt leer */ }
+    }
+  } else {
+    hole('/api/stand').then(fertig, () => {});
+  }
+} else if (vorlage !== null) {
+  // Vorlage ohne #t: der Endzustand (Aufbau fertig), ohne Takt
   if (VORLAGE.test(vorlage)) {
     try {
       const x = new XMLHttpRequest();
       x.open('GET', `/vorlage/${vorlage}.json`, false);
       x.send();
-      if (x.status === 200) { letzterStand = JSON.parse(x.responseText); letzterEmpfang = performance.now(); zeige(letzterStand); }
+      if (x.status === 200) { letzterStand = JSON.parse(x.responseText); zeige(letzterStand); bewege(99, 'voll'); }
     } catch { /* Seite bleibt leer */ }
   }
 } else {
-  runde('/api/stand');
-  setInterval(() => runde('/api/stand'), TAKT_MS);
-  setInterval(pruefeAusfall, 1000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') aufwachen(); else ruhen(); });
+  if (window.fully && typeof window.fully.bind === 'function') {
+    try {
+      window.fully.bind('screenOn', 'window.tabletAn()');
+      window.fully.bind('screenOff', 'window.tabletAus()');
+    } catch { /* ohne Fully weiter */ }
+  }
+  aufwachen();
 }

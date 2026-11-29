@@ -62,7 +62,7 @@ done
 
 bild() { # <Vorlage> <Breite> <Höhe> <Datei>
   "${LIMIT[@]}" firefox --headless --no-remote --profile "$PROFIL" --window-size "$2,$3" \
-    --screenshot "$4" "http://127.0.0.1:$P_DIENST/?vorlage=$1" >/dev/null 2>&1 \
+    --screenshot "$4" "http://127.0.0.1:$P_DIENST/?vorlage=$1#t=2.6" >/dev/null 2>&1 \
     || echo "Bild $4 fehlgeschlagen" >&2
 }
 

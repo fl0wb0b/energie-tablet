@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Video der Bewegung: startet den Dienst nur auf 127.0.0.1 mit der Nachbildung der Quellen (keine Bilder,
+# nichts aus dem Netz), nimmt für stand_tag und stand_nacht je 100 Einzelbilder (15 je Sekunde, #t=0 bis 6,6)
+# mit vier Firefox-Läufen nebeneinander auf und setzt sie mit ffmpeg zu bewegung.mp4 zusammen.
+# Aufruf: bash werkzeuge/video.sh
+set -u
+HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+AUS="${AUSGABE:-$HIER/../tablet_arbeit}"
+BILDER="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp"
+VIDEO="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bewegung.mp4"
+N=100; FPS=15
+TMP="$HIER/test/tmp/standbild"
+LIMIT=(systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 timeout 60)
+PIDS=()
+
+aufraeumen() {
+  for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+  wait 2>/dev/null
+  rm -rf "$TMP"
+}
+trap aufraeumen EXIT
+
+mkdir -p "$AUS" "$BILDER" "$TMP"
+for n in 0 1 2 3; do mkdir -p "$AUS/ffprofil$n"; done
+freier_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
+P_DIENST="$(freier_port)"
+P_QUELLE="$(freier_port)"
+
+cat > "$TMP/einstellungen.json" <<JSON
+{
+  "port": $P_DIENST,
+  "adresse": "127.0.0.1",
+  "quellen": {
+    "evcc": "http://127.0.0.1:$P_QUELLE",
+    "wpapp": "http://127.0.0.1:$P_QUELLE",
+    "proxy": "http://127.0.0.1:$P_QUELLE"
+  },
+  "ladepunkte": {"wp": "Panasonic Leisha", "wallbox": ["EV Charger", "Garage"]},
+  "autos": [
+    {"name": "Model 3", "bild": "model3"},
+    {"name": "Model Y", "bild": "modely-2025-base"}
+  ],
+  "raeume": {"wohn": "Wohnen", "schlaf": "Schlafen", "ki_oben": "Kind oben", "ki_unten": "Kind unten"},
+  "bewegung": "voll",
+  "daten": {"ordner": "$TMP/daten"},
+  "bilder_holen": false
+}
+JSON
+mkdir -p "$TMP/daten"
+
+node "$HIER/werkzeuge/quellen_nachbildung.js" "$P_QUELLE" & PIDS+=($!)
+EINSTELLUNGEN="$TMP/einstellungen.json" VORLAGEN=1 node "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
+
+# warten, bis der Dienst antwortet
+for _ in $(seq 1 50); do
+  python3 - "$P_DIENST" <<'PY' && break
+import socket, sys
+s = socket.socket(); s.settimeout(0.3)
+try:
+    s.connect(("127.0.0.1", int(sys.argv[1])))
+except OSError:
+    sys.exit(1)
+PY
+  sleep 0.2
+done
+
+# Lauf <Nummer 0..3>: jedes vierte Bild beider Vorlagen
+arbeiter() {
+  local n="$1" v i t
+  for v in 0 1; do
+    local vorlage; [ "$v" = 0 ] && vorlage=stand_tag || vorlage=stand_nacht
+    for ((i=n; i<N; i+=4)); do
+      t=$(awk -v i="$i" -v f="$FPS" 'BEGIN{printf "%.3f", i/f}')
+      "${LIMIT[@]}" firefox --headless --no-remote --profile "$AUS/ffprofil$n" --window-size 1280,800 \
+        --screenshot "$BILDER/f_$(printf %d "$v")$(printf %03d "$i").png" "http://127.0.0.1:$P_DIENST/?vorlage=$vorlage#t=$t" >/dev/null 2>&1 \
+        || echo "Bild $vorlage $i fehlgeschlagen" >&2
+    done
+  done
+}
+arbeiter 0 & PIDS+=($!)
+arbeiter 1 & PIDS+=($!)
+arbeiter 2 & PIDS+=($!)
+arbeiter 3 & PIDS+=($!)
+wait "${PIDS[@]: -4}"
+echo "Bilder: $(find "$BILDER" -maxdepth 1 -name 'f_*.png' | wc -l) von $((2 * N))"
+ffmpeg -y -loglevel error -framerate "$FPS" -pattern_type glob -i "$BILDER/f_*.png" -vf "fps=30,format=yuv420p" \
+  -c:v libx264 -crf 20 -movflags +faststart "$VIDEO" && ls -l "$VIDEO"
+if [ -z "${BEHALTEN:-}" ]; then find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp -maxdepth 1 -name 'f_*.png' -delete; fi

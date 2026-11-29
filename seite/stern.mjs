@@ -1,6 +1,7 @@
 // Zeichnung: baut das SVG einmal auf (aufbau) und zeichnet ein Anzeigemodell hinein (zeichne).
 // Kein Abruf, keine Bewegung. Maße, Farben und Symbole wie im Prototyp (entwurf_stern.html).
 import { FARBE } from './modell.mjs';
+import * as B from './bewegung.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const GRUEN = FARBE.gibt;
@@ -49,11 +50,21 @@ const txt = (x, y, s, a, p) => {
 const grenz = (x, a, b) => Math.max(a, Math.min(b, x));
 const leere = (e) => { while (e.firstChild) e.removeChild(e.firstChild); };
 
+// Schreibt ein Attribut nur, wenn es sich geändert hat (spart Arbeit je Bild)
+const setze = (e, n, v) => {
+  const c = e.__c || (e.__c = {});
+  if (c[n] === v) return;
+  c[n] = v;
+  e.setAttribute(n, v);
+};
+const rund = (x) => Math.round(x * 100) / 100;
+const text = (e, s) => { if (e.textContent !== s) e.textContent = s; };
+
 let S = null; // Zustand des aufgebauten Bildes
 
 export function aufbau(svg) {
   leere(svg);
-  S = { svg, knoten: {}, autos: [], planJson: null };
+  S = { svg, knoten: {}, autos: [], planJson: null, m: null, T: 99, stufe: 'aus', wG: {}, bw: [0, 0], jetzt: null };
   const defs = el('defs', {}, svg);
   // Weiche Maske an den Rändern der Fahrzeugbilder (wie im Prototyp: Ellipse 62 % x 64 % um 50 % / 52 %)
   const verlauf = el('radialGradient', { id: 'autoVerlauf', gradientUnits: 'userSpaceOnUse', cx: 0, cy: 0, r: 1,
@@ -102,7 +113,11 @@ export function aufbau(svg) {
     k.kreis = el('circle', { cx: k.x, cy: k.y, r, fill: FL, 'stroke-width': 5 }, k.g);
     k.bild = el('g', { transform: `translate(${k.x} ${k.y}) scale(1.12)`, fill: 'none', stroke: WEISS, 'stroke-width': 2.6,
       'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, k.g);
-    k.zeilen = [0, 1].map(() => el('text', { 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 700, fill: WEISS }, k.g));
+    // Zwei Textzeilen, je mit einem Pfeil-Stück und dem Rest (bleiben bestehen, nur der Inhalt wechselt)
+    k.zeilen = [0, 1].map(() => {
+      const t = el('text', { 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 700, fill: WEISS }, k.g);
+      return { t, pfeil: el('tspan', {}, t), rest: el('tspan', {}, t) };
+    });
     k.name = txt(k.x, oben ? k.y - r - 20 : k.y + r + 36, name, { 'font-size': 23, fill: GRAU, 'text-anchor': 'middle' }, k.g);
     S.knoten[id] = k;
   });
@@ -181,7 +196,8 @@ function autoZeile(y) {
   const ohne = txt(XT, y + 78, 'ohne Werte', { 'font-size': 22, fill: GRAU, visibility: 'hidden' }, g);
   el('rect', { x: XT, y: y + 138, width: X1 - XT, height: 4, rx: 2, fill: '#2a2a2a' }, g);
   const balken = el('rect', { x: XT, y: y + 138, width: 0, height: 4, rx: 2, fill: WEISS }, g);
-  return { g, name, soc, zahl, km, ohne, balken };
+  const glanz = el('rect', { x: XT, y: y + 138, width: 26, height: 4, rx: 2, fill: WEISS, opacity: 0 }, g);
+  return { g, name, soc, zahl, km, ohne, balken, glanz };
 }
 
 // Ersatzbild: schlichte Seitenansicht in Grau (Limousine bei „3“, sonst höher gezeichnet)
@@ -210,72 +226,144 @@ function zeigeErsatz(a, an) {
 
 export function zeichne(m) {
   if (!S) throw new Error('aufbau zuerst aufrufen');
-  S.kopf.textContent = m.kopf;
-  S.preis.textContent = m.preis;
+  S.m = m;
+  S.wG = {};
+  for (const id in m.ringe) S.wG[id] = m.ringe[id].w;
+  text(S.kopf, m.kopf);
+  text(S.preis, m.preis);
   zeichneKnoten(m);
   zeichneAutos(m);
   zeichnePlan(m);
   zeichneTemperaturen(m);
-  S.meldung.textContent = m.meldung.length > MELDUNG_MAX ? `${m.meldung.slice(0, MELDUNG_MAX - 1)}…` : m.meldung;
+  text(S.meldung, m.meldung.length > MELDUNG_MAX ? `${m.meldung.slice(0, MELDUNG_MAX - 1)}…` : m.meldung);
+  bewege(S.T, S.stufe);
 }
 
+// Textzeilen außerhalb des Rings: oben von unten gezählt, unten von oben nach unten
+function schreibeZeilen(k, zeilen, pfeilFarbe, fehlt) {
+  const n = zeilen.length;
+  k.zeilen.forEach((z, i) => {
+    if (i >= n) { text(z.pfeil, ''); text(z.rest, ''); return; }
+    setze(z.t, 'y', k.oben ? k.y - r - 52 - (n - 1 - i) * 32 : k.y + r + 68 + i * 32);
+    setze(z.t, 'x', k.x);
+    setze(z.t, 'fill', fehlt ? GRAU : WEISS);
+    const t = zeilen[i];
+    if (i === 0 && pfeilFarbe) {
+      text(z.pfeil, `${t.slice(0, 1)} `);
+      setze(z.pfeil, 'fill', pfeilFarbe);
+      text(z.rest, t.slice(2));
+    } else {
+      text(z.pfeil, '');
+      text(z.rest, t);
+    }
+  });
+}
+
+// Farben, Linien und Texte eines neuen Standes; die Bewegung folgt in bewege()
 function zeichneKnoten(m) {
   for (const id in S.knoten) {
     const k = S.knoten[id];
     const ring = m.ringe[id];
     const an = ring.zustand === 'gibt' || ring.zustand === 'nimmt';
+    setze(k.kreis, 'stroke', FARBE[ring.zustand]);
+    setze(k.bild, 'opacity', ring.zustand === 'fehlt' ? 0.35 : 1);
+    setze(k.linie, 'stroke', an ? '#8a8a8a' : '#333');
+    schreibeZeilen(k, ring.zeilen, ring.pfeilFarbe, ring.zustand === 'fehlt');
+  }
+}
+
+// Gleitende Zahlen: Texte, Ladebalken und Leistungen aus dem Zwischenstand mG; Zustand und Farbe bleiben vom Ziel mZiel
+export function zeigeZahlen(mZiel, mG) {
+  if (!S) return;
+  for (const id in S.knoten) {
+    const k = S.knoten[id];
+    const ziel = mZiel.ringe[id];
+    const g = mG.ringe[id];
+    S.wG[id] = g.w;
+    const zeilen = g.zeilen.slice();
+    // Pfeil und Farbe gehören zum Ziel, nicht zum Zwischenwert
+    const rest = /^[↑↓] /.test(zeilen[0]) ? zeilen[0].slice(2) : zeilen[0];
+    zeilen[0] = ziel.pfeilFarbe ? `${ziel.zeilen[0].slice(0, 1)} ${rest}` : rest;
+    schreibeZeilen(k, zeilen, ziel.pfeilFarbe, ziel.zustand === 'fehlt');
+  }
+  S.autos.forEach((a, i) => {
+    const auto = mG.autos[i];
+    if (!auto || !mZiel.autos[i]) return;
+    const z = S.autoText[i];
+    text(z.zahl, auto.soc);
+    const bw = auto.socWert === null ? 0 : (X1 - XT) * grenz(auto.socWert, 0, 100) / 100;
+    S.bw[i] = bw;
+    setze(z.balken, 'width', rund(bw).toFixed(1));
+  });
+}
+
+// Bewegung für die Zeit T (Sekunden seit Aufbau) und die Stufe 'voll' | 'ruhig' | 'aus'. Setzt nur Attribute vorhandener Elemente.
+export function bewege(T, stufe) {
+  if (!S) return;
+  S.T = T; S.stufe = stufe;
+  const m = S.m;
+  if (!m) return;
+  const voll = stufe === 'voll';
+  const laufen = stufe !== 'aus';
+  for (const id in S.knoten) {
+    const k = S.knoten[id];
+    const ring = m.ringe[id];
+    const an = ring.zustand === 'gibt' || ring.zustand === 'nimmt';
     const farbe = FARBE[ring.zustand];
-    k.kreis.setAttribute('stroke', farbe);
-    k.kreis.setAttribute('stroke-width', an ? 5.8 : 5);
-    k.bild.setAttribute('opacity', ring.zustand === 'fehlt' ? 0.35 : 1);
-    k.linie.setAttribute('stroke', an ? '#8a8a8a' : '#333');
-    // Punkte auf der Speiche: ruhend verteilt, ohne Bewegung
-    const w = Math.abs(ring.w || 0);
-    const anz = an ? Math.min(6, 2 + Math.floor(w / 1300)) : 0;
-    const weg = k.len - 12;
+    const w = Math.abs(S.wG[id] || 0);
+    const ein = voll ? B.aufbau(T, k.nr) : 1;
+    const e = B.sanft(ein);
+    setze(k.g, 'opacity', rund(e));
+    setze(k.g, 'transform', ein >= 1 ? '' : `translate(${k.x} ${k.y}) scale(${rund(0.86 + 0.14 * e)}) translate(${-k.x} ${-k.y})`);
+    setze(k.linie, 'visibility', e > 0 ? 'visible' : 'hidden'); // keine Rundkappe als Punkt, solange nichts da ist
+    setze(k.linie, 'x2', rund(k.a.x + (M.x - k.a.x) * e));
+    setze(k.linie, 'y2', rund(k.a.y + (M.y - k.a.y) * e));
+    setze(k.kreis, 'stroke-width', an ? rund(voll ? B.atmen(T, k.nr) : 5.8) : 5);
+    const pt = an && ein >= 1 ? (laufen ? B.punkte(w, T, k.len, ring.richtung) : B.punkteStill(w, k.len, ring.richtung)) : [];
     k.p.forEach((c, i) => {
-      if (i >= anz) { c.setAttribute('opacity', 0); return; }
-      let s = (i + 0.5) * weg / anz;
-      const al = grenz(Math.min(s, weg - s) / 14, 0, 1);
-      if (ring.richtung < 0) s = weg - s;
-      c.setAttribute('cx', k.a.x + k.dx * (s + 4));
-      c.setAttribute('cy', k.a.y + k.dy * (s + 4));
-      c.setAttribute('fill', farbe);
-      c.setAttribute('opacity', al);
-      c.setAttribute('r', 4.2 + Math.min(1.8, w / 3500));
-    });
-    // Textzeilen außerhalb des Rings: oben von unten gezählt, unten von oben nach unten
-    const n = ring.zeilen.length;
-    k.zeilen.forEach((t, i) => {
-      leere(t);
-      if (i >= n) return;
-      const y = k.oben ? k.y - r - 52 - (n - 1 - i) * 32 : k.y + r + 68 + i * 32;
-      t.setAttribute('y', y);
-      t.setAttribute('x', k.x);
-      t.setAttribute('fill', ring.zustand === 'fehlt' ? GRAU : WEISS);
-      const text = ring.zeilen[i];
-      if (i === 0 && ring.pfeilFarbe) {
-        el('tspan', { fill: ring.pfeilFarbe }, t).textContent = `${text.slice(0, 1)} `;
-        el('tspan', {}, t).textContent = text.slice(2);
-      } else {
-        t.textContent = text;
-      }
+      const q = pt[i];
+      if (!q) { setze(c, 'opacity', 0); return; }
+      setze(c, 'cx', rund(k.a.x + k.dx * (q.s + 4)));
+      setze(c, 'cy', rund(k.a.y + k.dy * (q.s + 4)));
+      setze(c, 'fill', farbe);
+      setze(c, 'r', rund(q.radius));
+      setze(c, 'opacity', rund(q.deckkraft));
     });
   }
-  const pv = m.ringe.pv;
-  const pvAn = pv.zustand === 'gibt';
+  setze(S.nabe, 'r', voll ? rund(9 + 0.9 * Math.sin(T * 2.6)) : 9);
+  setze(S.nabe, 'opacity', voll ? rund(grenz(T / 0.4, 0, 1)) : 1);
+
+  const pvAn = m.ringe.pv.zustand === 'gibt';
   S.knoten.pv.strahl.forEach((l, i) => {
     const w = (-150 + i * 30) * Math.PI / 180;
     const a = 11.5;
-    const b = a + (pvAn ? 3.2 : 2.2);
-    l.setAttribute('x1', a * Math.cos(w)); l.setAttribute('y1', -2 + a * Math.sin(w));
-    l.setAttribute('x2', b * Math.cos(w)); l.setAttribute('y2', -2 + b * Math.sin(w));
-    l.setAttribute('opacity', pvAn ? 1 : 0.45);
+    const b = a + (pvAn ? (voll ? B.strahl(T, i) : 3.2) : 2.2);
+    setze(l, 'x1', rund(a * Math.cos(w))); setze(l, 'y1', rund(-2 + a * Math.sin(w)));
+    setze(l, 'x2', rund(b * Math.cos(w))); setze(l, 'y2', rund(-2 + b * Math.sin(w)));
+    setze(l, 'opacity', pvAn ? 1 : 0.45);
   });
-  const soc = m.ringe.akku.soc;
-  S.knoten.akku.balken.forEach((b, i) => b.setAttribute('opacity', soc !== null && soc / 100 >= (i + 0.5) / 3 ? 1 : 0.22));
-  const wallAn = m.ringe.wall.w !== null && m.ringe.wall.w > 100;
-  S.knoten.wall.blitz.setAttribute('fill', wallAn ? ORANGE : '#555');
+  const akku = m.ringe.akku;
+  S.knoten.akku.balken.forEach((b, i) => setze(b, 'opacity', rund(B.akkuBalken(T, akku.soc, voll ? akku.richtung : 0, i))));
+  const wp = S.wG.wp || 0;
+  setze(S.knoten.wp.rad, 'transform', `rotate(${rund(voll ? B.luefterWinkel(wp, T) : 0)} -5 -0.5)`);
+  const wallAn = S.wG.wall !== null && S.wG.wall > 100;
+  setze(S.knoten.wall.blitz, 'fill', wallAn ? ORANGE : '#555');
+  setze(S.knoten.wall.blitz, 'opacity', wallAn && voll ? rund(B.blitz(T)) : 1);
+
+  S.autos.forEach((a, i) => {
+    const z = S.autoText[i];
+    const auto = m.autos[i];
+    if (auto && auto.laedt && voll && S.bw[i] > 30) {
+      const l = B.lichtlauf(T, S.bw[i]);
+      setze(z.glanz, 'x', rund(XT + l.x));
+      setze(z.glanz, 'opacity', rund(l.deckkraft));
+    } else setze(z.glanz, 'opacity', 0);
+  });
+  if (S.jetzt) {
+    const j = voll ? B.jetzt(T) : { r: 6.6, deckkraft: 1 };
+    setze(S.jetzt, 'r', rund(j.r));
+    setze(S.jetzt, 'opacity', rund(j.deckkraft));
+  }
 }
 
 function zeichneAutos(m) {
@@ -302,7 +390,8 @@ function zeichneAutos(m) {
     z.zahl.textContent = auto.soc;
     z.km.textContent = auto.km;
     const bw = auto.socWert === null ? 0 : (X1 - XT) * grenz(auto.socWert, 0, 100) / 100;
-    z.balken.setAttribute('width', bw.toFixed(1));
+    S.bw[i] = bw;
+    setze(z.balken, 'width', rund(bw).toFixed(1));
     z.balken.setAttribute('fill', auto.laedt ? GRUEN : WEISS);
   });
 }
@@ -316,6 +405,7 @@ function zeichnePlan(m) {
   S.planJson = json;
   const g = S.plan;
   leere(g);
+  S.jetzt = null;
   if (!p) return;
   const H = p.h || 30;
   const xz = (t) => PX + grenz(t, 0, H) / H * PW;
@@ -342,7 +432,7 @@ function zeichnePlan(m) {
   el('line', { x1: PX, y1: PY + PH, x2: PX + PW, y2: PY + PH, stroke: '#3a3a3a', 'stroke-width': 2 }, g);
   (p.guenstig || []).forEach((z) => el('rect', { x: xz(z[0]), y: PY + PH + 7, width: Math.max(2, xz(z[1]) - xz(z[0]) + 0.5), height: 5, fill: GRUEN }, g));
   (p.lade || []).forEach((z) => el('rect', { x: xz(z[0]), y: PY + PH + 15, width: Math.max(3, xz(z[1]) - xz(z[0]) + 0.5), height: 5, fill: ORANGE }, g));
-  el('circle', { cx: PX, cy: PY + PH, r: 6.6, fill: WEISS }, g);
+  S.jetzt = el('circle', { cx: PX, cy: PY + PH, r: 6.6, fill: WEISS }, g);
   const y = PY + PH + 66;
   let x = X0;
   [[GRUEN, 0.45, 'Sonne'], [WEISS, 1, 'Akku'], [GRUEN, 1, 'günstig'], [ORANGE, 1, 'Auto lädt']].forEach((l) => {
