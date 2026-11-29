@@ -62,3 +62,20 @@ test('Nachbildung: Sammler mit mqtt gegen den Broker, Broker weg und wieder da',
   } finally { s.stopp(); web.close(); }
   assert.ok(!/127\.0\.0\.1|FEHLER/.test(log.join('\n')));
 });
+
+test('Nachbildung: Broker spielt auch die Themen der Wärmepumpe ab; der Sammler speichert nur die genannten', async () => {
+  const b = await starteBroker({ taktMs: 150 });
+  const web = await starteHttp(0);
+  const q = `http://127.0.0.1:${web.address().port}`;
+  const s = sammler.starte({ E: { mqtt: { host: '127.0.0.1', port: b.port }, quellen: { wpapp: q, teslable: q } }, hole, log: () => {}, umgebung: {} });
+  try {
+    await bis(() => s.roh().wp && s.roh().wp.cop !== null && s.zeiten().wp);
+    const w = s.roh().wp;
+    assert.equal(w.Main_Outlet_Temp, 34.5);
+    assert.equal(w.Compressor_Freq, 38);
+    assert.equal(w.cop, 3.8);
+    assert.ok(!('Water_Pressure' in w), 'nicht genannte Themen werden nicht gespeichert');
+    const t0 = s.zeiten().wp;
+    await bis(() => s.zeiten().wp > t0, 2000);
+  } finally { s.stopp(); await b.stopp(); web.close(); }
+});

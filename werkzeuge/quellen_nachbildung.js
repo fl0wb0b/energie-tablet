@@ -2,8 +2,8 @@
 // Nachbildung der Quellen für Probeläufe und Tests: node quellen_nachbildung.js <http-port> [<mqtt-port>]
 // Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc, WP-App, TeslaBtle).
 // Mit <mqtt-port> läuft dazu ein kleiner MQTT-Broker (nur für Proben und Tests; er sendet als Server PUBLISH):
-// er spielt test/vorlagen/evcc_mqtt.json ab, sobald abonniert wird, schickt danach im Takt die Momentwerte
-// erneut und zählt <wurzel>/updated (Unix-Sekunden) weiter.
+// er spielt test/vorlagen/evcc_mqtt.json und wp_mqtt.json (Wärmepumpe, erdacht) ab, sobald abonniert wird, schickt
+// danach im Takt die Momentwerte erneut und zählt <wurzel>/updated (Unix-Sekunden) weiter.
 const http = require('node:http');
 const net = require('node:net');
 const fs = require('node:fs');
@@ -45,9 +45,9 @@ function passt(filter, thema) {
   return f.length === t.length;
 }
 
-// starteBroker({port, vorlage, taktMs, wurzel}) → Promise<{port, stopp(), verbindungen()}>
-function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), taktMs = 10000, wurzel = 'evcc' } = {}) {
-  const themen = JSON.parse(fs.readFileSync(vorlage, 'utf8'));
+// starteBroker({port, vorlage, wp, taktMs, wurzel}) → Promise<{port, stopp(), verbindungen()}>
+function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp = path.join(V, 'wp_mqtt.json'), taktMs = 10000, wurzel = 'evcc' } = {}) {
+  const themen = [...JSON.parse(fs.readFileSync(vorlage, 'utf8')), ...(wp ? JSON.parse(fs.readFileSync(wp, 'utf8')) : [])];
   const klienten = new Set();
   let anzahl = 0;
   const updated = () => [`${wurzel}/updated`, String(Math.floor(Date.now() / 1000)), false];
