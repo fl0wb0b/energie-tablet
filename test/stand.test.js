@@ -160,3 +160,37 @@ test('WP-App frisch, aber unlesbar ({}): volle Liste mit null/alt und Meldung', 
   assert.ok(s.temperaturen.every((t) => t.c === null && t.alt === true));
   assert.deepEqual(s.meldungen, ['WP-App liefert keine lesbaren Werte']);
 });
+
+test('W3: veraltete Außentemperatur der WP-App ist alt, frische nicht', () => {
+  assert.equal(baue(frisch(abend)).temperaturen[0].alt, false);
+  const e = frisch(abend);
+  e.roh.wpapp = { ...wpapp, wetter: { temp: { wert: 0.65, t: JETZT - 61 * 60000 } } };
+  const s = baue(e);
+  assert.equal(s.temperaturen[0].alt, true); assert.equal(s.temperaturen[0].c, 0.65);
+});
+
+test('K6: „antwortet nicht seit“ mit Wochentag, wenn nicht am Tag von jetzt', () => {
+  const gestern = JETZT - 24 * 3600000; // Sa 28.11.
+  const s = baue({ ...frisch(abend), zeiten: { evcc: gestern, wpapp: JETZT, proxy: JETZT } });
+  assert.equal(s.meldungen[0], `evcc antwortet nicht seit Sa ${hhmm(gestern)}`);
+  const heute = baue({ ...frisch(abend), zeiten: { evcc: JETZT - 31000, wpapp: JETZT, proxy: JETZT } });
+  assert.equal(heute.meldungen[0], `evcc antwortet nicht seit ${hhmm(JETZT - 31000)}`);
+  const woche = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 3 * 86400000, proxy: JETZT } });
+  assert.equal(woche.meldungen[0], `WP-App antwortet nicht seit Do ${hhmm(JETZT - 3 * 86400000)}`);
+});
+
+test('K9: Ersatz von evcc nicht bei soc 0 und km 0 zugleich', () => {
+  const mit = (soc, km) => {
+    const k = JSON.parse(JSON.stringify(mittag));
+    Object.assign(lp(k, 'EV Charger'), { vehicleSoc: soc, vehicleRange: km });
+    return { ...frisch(k), zeiten: { evcc: JETZT, wpapp: JETZT, proxy: null } };
+  };
+  const leer = baue(mit(0, 0));
+  assert.equal(leer.autos[0].soc, null); assert.equal(leer.autos[0].km, null);
+  assert.ok(leer.meldungen.includes('Model 3: keine Werte'));
+  const nurSoc = baue(mit(0, 25)); // soc 0 allein ist ein Wert (leerer Akku)
+  assert.equal(nurSoc.autos[0].soc, 0); assert.equal(nurSoc.autos[0].km, 25);
+  const nurKm = baue(mit(10, 0));
+  assert.equal(nurKm.autos[0].soc, 10);
+  assert.ok(!nurKm.meldungen.includes('Model 3: keine Werte'));
+});

@@ -10,6 +10,7 @@ const GRENZE_MS = { evcc: 30000, wpapp: 120000, proxy: 900000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', proxy: 'EV-Proxy' };
 
 const norm = (s) => String(s == null ? '' : s).trim().toLowerCase();
+const WOCHENTAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const rund = (x) => (typeof x === 'number' && Number.isFinite(x) ? Math.round(x) : null);
 const zwei = (n) => String(n).padStart(2, '0');
 
@@ -17,10 +18,12 @@ function istFrisch(zeit, jetzt, grenze) {
   return typeof zeit === 'number' && Number.isFinite(zeit) && jetzt - zeit <= grenze;
 }
 
-function meldungQuelle(quelle, zeit) {
+function meldungQuelle(quelle, zeit, jetzt) {
   if (typeof zeit !== 'number' || !Number.isFinite(zeit)) return `${NAMEN[quelle]} antwortet nicht`;
   const d = new Date(zeit);
-  return `${NAMEN[quelle]} antwortet nicht seit ${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
+  const h = new Date(jetzt);
+  const gleicherTag = d.getFullYear() === h.getFullYear() && d.getMonth() === h.getMonth() && d.getDate() === h.getDate();
+  return `${NAMEN[quelle]} antwortet nicht seit ${gleicherTag ? '' : WOCHENTAGE[d.getDay()] + ' '}${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
 }
 
 function baue({ roh, zeiten, jetzt, E }) {
@@ -32,10 +35,10 @@ function baue({ roh, zeiten, jetzt, E }) {
   const frischWp = istFrisch(z.wpapp, jetzt, GRENZE_MS.wpapp);
   const frischProxy = istFrisch(z.proxy, jetzt, GRENZE_MS.proxy);
   const ev = frischEvcc ? evcc.lese(r.evcc, E) : null;
-  const tempLesen = frischWp ? wpapp.lese(r.wpapp, E) : null;
+  const tempLesen = frischWp ? wpapp.lese(r.wpapp, E, jetzt) : null;
   const quellen = [['evcc', frischEvcc, ev], ['wpapp', frischWp, tempLesen], ['proxy', frischProxy, true]];
   for (const [q, frisch, gelesen] of quellen) {
-    if (!frisch) meldungen.push(meldungQuelle(q, z[q]));
+    if (!frisch) meldungen.push(meldungQuelle(q, z[q], jetzt));
     else if (!gelesen) meldungen.push(`${NAMEN[q]} liefert keine lesbaren Werte`);
   }
   if (ev) meldungen.push(...ev.meldungen);
@@ -57,7 +60,7 @@ function baue({ roh, zeiten, jetzt, E }) {
     const laedt = !!(lpAuto && lpAuto.laedt);
     const p = proxyAutos.find((x) => x && norm(x.name) === name && x.soc !== null && x.soc !== undefined);
     if (p) return { name: a.name, bild: a.bild, soc: rund(p.soc), km: rund(p.km), laedt };
-    if (lpAuto && lpAuto.verbunden && lpAuto.soc !== null) {
+    if (lpAuto && lpAuto.verbunden && lpAuto.soc !== null && !(lpAuto.soc === 0 && lpAuto.km === 0)) {
       return { name: a.name, bild: a.bild, soc: rund(lpAuto.soc), km: rund(lpAuto.km), laedt };
     }
     meldungen.push(`${a.name}: keine Werte`);
