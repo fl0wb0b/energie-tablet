@@ -16,7 +16,7 @@ PIDS=()
 aufraeumen() {
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
   wait 2>/dev/null
-  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/video -mindepth 1 -delete 2>/dev/null; rmdir /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/video 2>/dev/null
+  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_c/test/tmp/video -mindepth 1 -delete 2>/dev/null; rmdir /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_c/test/tmp/video 2>/dev/null
 }
 trap aufraeumen EXIT
 

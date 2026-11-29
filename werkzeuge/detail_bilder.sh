@@ -18,8 +18,8 @@ PIDS=()
 aufraeumen() {
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && { pkill -TERM -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; }; done
   wait 2>/dev/null
-  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/detail_bilder -mindepth 1 -delete 2>/dev/null
-  rmdir /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/detail_bilder 2>/dev/null
+  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_c/test/tmp/detail_bilder -mindepth 1 -delete 2>/dev/null
+  rmdir /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_c/test/tmp/detail_bilder 2>/dev/null
 }
 trap aufraeumen EXIT
 trap 'exit 130' INT TERM
