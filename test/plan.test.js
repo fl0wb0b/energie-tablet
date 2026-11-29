@@ -159,3 +159,50 @@ test('sonne: Sekunden in Stunden, 0..30, ohne Vorhersage leer', () => {
   assert.deepEqual(baue(mini({ solar }), START, []).sonne, [[0, 10], [1.5, 300], [30, 20]]);
   assert.deepEqual(baue(mini({}), START, []).sonne, []);
 });
+
+// ---------- Schlussprüfung W2: alter oder gescheiterter Plan
+const ERSTE = Date.parse(abend.evopt.details.timestamp[0]);
+test('W2: Alter der ersten Zeit: 59 min Plan, 61 min null', () => {
+  assert.ok(baue(abend, ERSTE + 59 * 60000, ['Model 3']));
+  assert.equal(baue(abend, ERSTE + 61 * 60000, ['Model 3']), null);
+  assert.equal(baue(abend, ERSTE + 10 * 3600000, ['Model 3']), null);
+  assert.equal(baue(abend, ERSTE + 55 * 3600000, ['Model 3']), null);
+});
+
+test('W2: Status nicht Optimal ergibt null, ohne Status oder Optimal ergibt Plan', () => {
+  const k = kopie(abend); k.evopt.res.status = 'Infeasible';
+  assert.equal(baue(k, JETZT, ['Model 3']), null);
+  const ok = kopie(abend); ok.evopt.res.status = 'Optimal';
+  assert.ok(baue(ok, JETZT, ['Model 3']));
+  const ohne = kopie(abend); delete ohne.evopt.res.status;
+  assert.ok(baue(ohne, JETZT, ['Model 3']));
+});
+
+test('W2: letzte Zeit nicht nach jetzt ergibt null', () => {
+  const letzte = Date.parse(abend.evopt.details.timestamp.at(-1));
+  assert.equal(baue(abend, letzte, ['Model 3']), null);
+  // eigene kurze Antwort, die vor jetzt endet
+  const a = mini({ n: 4 });
+  assert.equal(baue(a, START + 3 * 900000, []), null);
+  assert.ok(baue(a, START + 3 * 900000 - 1000, []));
+});
+
+// ---------- W4: Akku-Tief = erstes lokales Minimum
+test('W4: Satz an der Vorlage nennt das nächste Tief, Listen nicht leer', () => {
+  const p = baue(abend, JETZT, ['Model 3']);
+  assert.equal(p.satz, 'Akku bis 23:45 auf 13 %, Model 3 lädt ab Mo 04:15');
+  assert.ok(p.lade.length > 0 && p.guenstig.length > 0 && p.sonne.length > 0);
+});
+
+test('W4: zwei Täler: das erste lokale Minimum zählt, auch wenn das zweite tiefer ist', () => {
+  // Schritte je 15 min: 80 -> 50 (Schritt 8) -> 60 (ab Schritt 12 mehr als 1 Punkt drüber) -> 20 (Schritt 30)
+  const verlauf = (i) => (i <= 8 ? 8000 - i * 375 : i <= 16 ? 5000 + (i - 8) * 125 : Math.max(2000, 6000 - (i - 16) * 285));
+  const a = mini({ soc: verlauf });
+  assert.equal(baue(a, START, []).satz, 'Akku am tiefsten um 20:00 (50 %)');
+  // Steigt der Verlauf nie mehr als 1,0 Punkte über das laufende Minimum: Minimum des ganzen Fensters
+  const b = mini({ soc: (i) => 8000 - i * 20 });
+  assert.equal(baue(b, START, []).satz, 'Akku am tiefsten um Mo 23:45 (56 %)'); // letzter Schritt im 30-h-Fenster
+  // Wiederanstieg von nur 1,0 Punkten zählt noch nicht als Ende des Tals, erst mehr
+  const c = mini({ soc: (i) => (i < 8 ? 8000 - i * 500 : i === 8 ? 4000 : i < 20 ? 4100 : 4500) });
+  assert.equal(baue(c, START, []).satz, 'Akku am tiefsten um 20:00 (40 %)');
+});

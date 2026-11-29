@@ -6,6 +6,8 @@ const FENSTER_H = 30;
 const H_MS = 3600000;
 const LADE_MIN_W = 200;
 const TIEF_MIN_PUNKTE = 5;
+const TIEF_ANSTIEG = 1.0; // ab diesem Anstieg über das laufende Minimum ist das Tal zu Ende
+const MAX_ALTER_MS = 3600000; // älter als eine Stunde (erste Zeit) gilt der Plan nicht mehr
 const GUENSTIG_ANTEIL = 0.2;
 const GUENSTIG_ABSTAND = 0.02;
 const WOCHENTAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -97,6 +99,11 @@ function baue(antwortEvcc, jetztMs, autoNamen) {
   if (ms.some((x) => !Number.isFinite(x))) return null;
   for (let i = 1; i < ms.length; i++) if (ms[i] <= ms[i - 1]) return null;
   const n = ms.length;
+  // Alter oder gescheiterter Plan: kein Plan
+  const status = evopt.res && evopt.res.status;
+  if (status !== undefined && status !== null && status !== 'Optimal') return null;
+  if (jetztMs - ms[0] > MAX_ALTER_MS) return null;
+  if (!(ms[n - 1] > jetztMs)) return null;
 
   const infos = Array.isArray(details.batteryDetails) ? details.batteryDetails : [];
   const reihen = evopt.res && Array.isArray(evopt.res.batteries) ? evopt.res.batteries : [];
@@ -134,11 +141,15 @@ function baue(antwortEvcc, jetztMs, autoNamen) {
   const lade = fasseZusammen(ladeMs.map(([v, b]) => [stunden(v, jetztMs), stunden(b, jetztMs)]));
   const ladeStartMs = ladeMs.length ? ladeMs[0][0] : null;
 
-  // Akku-Tief: kleinster Wert, bei Gleichstand der erste; zählt ab 5 Punkten unter dem Startwert
+  // Akku-Tief: erstes lokales Minimum (dem Verlauf folgen, laufendes Minimum merken, Ende des Tals bei mehr als
+  // 1 Punkt darüber; bei Gleichstand der erste); zählt ab 5 Punkten unter dem Startwert
   let tief = null;
   if (soc.length) {
     let k = 0;
-    for (let j = 1; j < soc.length; j++) if (soc[j][1] < soc[k][1]) k = j;
+    for (let j = 1; j < soc.length; j++) {
+      if (soc[j][1] < soc[k][1]) k = j;
+      else if (soc[j][1] - soc[k][1] > TIEF_ANSTIEG + 1e-9) break;
+    }
     if (soc[0][1] - soc[k][1] >= TIEF_MIN_PUNKTE - 1e-9) {
       tief = { ms: Math.max(schritte[k].von, jetztMs), n: Math.round(soc[k][1]) };
     }
