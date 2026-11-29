@@ -38,8 +38,27 @@ test('Meldungen nennen nie den Wert einer Adresse', () => {
 
 test('fehlende Quelle wird gemeldet', () => {
   const q = { ...beispiel.quellen };
-  delete q.proxy;
-  assert.match(pruefe(mit({ quellen: q })).join(), /quellen\.proxy/);
+  delete q.teslable;
+  assert.match(pruefe(mit({ quellen: q })).join(), /quellen\.teslable/);
+  for (const k of ['evcc', 'wpapp']) {
+    const r = { ...beispiel.quellen };
+    delete r[k];
+    assert.match(pruefe(mit({ quellen: r })).join(), new RegExp(`quellen\\.${k}`));
+  }
+});
+
+test('altes quellen.proxy zusätzlich ist kein Mangel und wird nicht verlangt', () => {
+  assert.deepEqual(pruefe(mit({ quellen: { ...beispiel.quellen, proxy: 'http://192.0.2.10:5350' } })), []);
+  assert.ok(!('proxy' in beispiel.quellen));
+});
+
+test('autos: modell ist genau ein Zeichen A-Z oder 0-9 und eindeutig', () => {
+  const a = (modell) => ({ name: 'A', bild: 'a', ...(modell === undefined ? {} : { modell }) });
+  assert.match(pruefe(mit({ autos: [a(undefined)] })).join(), /autos\[0\]\.modell/);
+  for (const m of ['', '3Y', 'y', 'ä', ' ', '-', 3, null]) assert.match(pruefe(mit({ autos: [a(m)] })).join(), /autos\[0\]\.modell/, String(m));
+  for (const m of ['3', 'Y', 'S', 'X', '0', 'Z']) assert.deepEqual(pruefe(mit({ autos: [a(m)] })), [], m);
+  const doppelt = pruefe(mit({ autos: [{ name: 'A', bild: 'a', modell: '3' }, { name: 'B', bild: 'b', modell: '3' }] })).join();
+  assert.match(doppelt, /autos: modell .*doppelt/);
 });
 
 test('ladepunkte', () => {

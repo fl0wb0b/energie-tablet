@@ -4,9 +4,10 @@
 const fs = require('node:fs');
 
 const BEKANNT = ['port', 'adresse', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'bilder_holen'];
-const QUELLEN = ['evcc', 'wpapp', 'proxy'];
+const QUELLEN = ['evcc', 'wpapp', 'teslable'];
 const BEWEGUNG = ['voll', 'ruhig', 'aus'];
 const BILD = /^[a-z0-9-]{1,40}$/;
+const MODELL = /^[A-Z0-9]$/; // 4. Stelle der Fahrgestellnummer (bei Tesla: 3, Y, S, X)
 
 const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const istText = (x) => typeof x === 'string' && x.trim() !== '';
@@ -60,12 +61,18 @@ function pruefe(obj) {
   if (!Array.isArray(obj.autos)) {
     m.push('autos: muss eine Liste sein');
   } else {
+    const gesehen = new Set();
     obj.autos.forEach((a, i) => {
       if (!istObjekt(a)) { m.push(`autos[${i}]: muss ein Objekt sein`); return; }
       if (!istText(a.name)) m.push(`autos[${i}].name: muss ein nicht leerer Text sein`);
       if (typeof a.bild !== 'string' || !BILD.test(a.bild)) {
         m.push(`autos[${i}].bild: nur Kleinbuchstaben, Ziffern und Bindestrich, 1 bis 40 Zeichen`);
       }
+      if (typeof a.modell !== 'string' || !MODELL.test(a.modell)) {
+        m.push(`autos[${i}].modell: muss genau ein Zeichen aus A-Z oder 0-9 sein`);
+      } else if (gesehen.has(a.modell)) {
+        m.push(`autos: modell doppelt (autos[${i}])`);
+      } else gesehen.add(a.modell);
     });
   }
 

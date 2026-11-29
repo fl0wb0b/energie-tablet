@@ -4,12 +4,12 @@
   "quellen": {
     "evcc": "http://192.0.2.10:7070",
     "wpapp": "http://192.0.2.10:8090",
-    "proxy": "http://192.0.2.10:5350"
+    "teslable": "http://192.0.2.20:8080"
   },
   "ladepunkte": {"wp": "Panasonic Leisha", "wallbox": ["EV Charger", "Garage"]},
   "autos": [
-    {"name": "Model 3", "bild": "model3"},
-    {"name": "Model Y", "bild": "modely-2025-base"}
+    {"name": "Model 3", "bild": "model3-2024-base", "modell": "3"},
+    {"name": "Model Y", "bild": "modely-2025-base", "modell": "Y"}
   ],
   "raeume": {"wohn": "Wohnen", "schlaf": "Schlafen", "ki_oben": "Kind oben", "ki_unten": "Kind unten"},
   "bewegung": "voll",
