@@ -5,7 +5,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const stand = require('../src/stand.js');
-const proxy = require('../src/quellen/proxy.js');
 
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', n), 'utf8'));
 const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'einstellungen.beispiel.json'), 'utf8'));
@@ -17,16 +16,18 @@ const lp = (antwort, titel) => antwort.loadpoints.find((l) => l.title === titel)
 const abendAussen = wpapp.wetter.temp.wert;
 const baue = stand.baue;
 
+// Antwort von TeslaBtle mit frei wählbarem Alter des Stands je Auto (ms vor JETZT)
+const fz = (a, i) => a.response.response.vehicles[i];
+const tbAntwort = (alter3 = 600000, alterY = 600000) => {
+  const a = vorlage('teslable_status.json');
+  fz(a, 0).charge_state.updated_at = new Date(JETZT - alter3).toISOString();
+  fz(a, 1).charge_state.updated_at = new Date(JETZT - alterY).toISOString();
+  return a;
+};
+
 const frisch = (vorlageEvcc, EUeberschreibung = {}) => ({
-  roh: {
-    evcc: vorlageEvcc,
-    wpapp,
-    proxyAutos: {
-      'Model 3': proxy.auto('Model 3', { status: 200, json: vorlage('proxy_fahrzeug_a.json') }),
-      'Model Y': proxy.auto('Model Y', { status: 200, json: vorlage('proxy_fahrzeug_b.json') }),
-    },
-  },
-  zeiten: { evcc: JETZT, wpapp: JETZT, proxy: JETZT },
+  roh: { evcc: vorlageEvcc, wpapp, teslable: tbAntwort() },
+  zeiten: { evcc: JETZT, wpapp: JETZT, teslable: JETZT },
   jetzt: JETZT,
   E: { ...E, ...EUeberschreibung },
 });
@@ -46,15 +47,15 @@ test('Mittag: alle frisch, Form und Werte, keine Kennungen', () => {
   assert.equal(s.ringe.pv.w, 6200); assert.equal(s.ringe.akku.w, -1900); assert.equal(s.ringe.akku.soc, 68);
   assert.equal(s.ringe.wp.w, 1100); assert.equal(s.ringe.haus.w, 900);
   assert.deepEqual(s.autos.map((a) => a.name), ['Model 3', 'Model Y']);
-  assert.deepEqual(s.autos.map((a) => a.bild), ['model3', 'modely-2025-base']);
+  assert.deepEqual(s.autos.map((a) => a.bild), ['model3-2024-base', 'modely-2025-base']);
   assert.ok(s.plan && typeof s.plan.satz === 'string');
   assert.deepEqual(s.temperaturen.map((t) => t.name), ['Außen', 'Wohnen', 'Schlafen', 'Kind oben', 'Kind unten']);
   const txt = JSON.stringify(s);
-  assert.ok(!/TESTVIN|http|192\.0\.2|vin/i.test(txt));
+  assert.ok(!/TESTVIN|http|192\.0\.2|vin\b/i.test(txt));
 });
 
 test('evcc veraltet: Werte null, Plan null, Meldung mit Uhrzeit', () => {
-  const alt = baue({ ...frisch(abend), zeiten: { evcc: JETZT - 31000, wpapp: JETZT, proxy: JETZT } });
+  const alt = baue({ ...frisch(abend), zeiten: { evcc: JETZT - 31000, wpapp: JETZT, teslable: JETZT } });
   assert.equal(alt.ringe.pv.w, null); assert.equal(alt.plan, null); assert.match(alt.meldungen.join(), /^evcc antwortet nicht seit \d\d:\d\d/);
   assert.equal(alt.meldungen[0], `evcc antwortet nicht seit ${hhmm(JETZT - 31000)}`);
   assert.equal(alt.ringe.akku.soc, null); assert.equal(alt.preis_ct, null);
@@ -62,27 +63,27 @@ test('evcc veraltet: Werte null, Plan null, Meldung mit Uhrzeit', () => {
 });
 
 test('Grenze genau 30 000 ms gilt noch', () => {
-  const s = baue({ ...frisch(abend), zeiten: { evcc: JETZT - 30000, wpapp: JETZT, proxy: JETZT } });
+  const s = baue({ ...frisch(abend), zeiten: { evcc: JETZT - 30000, wpapp: JETZT, teslable: JETZT } });
   assert.notEqual(s.ringe.pv.w, null); assert.deepEqual(s.meldungen, []);
-  const p = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 120000, proxy: JETZT - 900000 } });
+  const p = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 120000, teslable: JETZT - 300000 } });
   assert.deepEqual(p.meldungen, []);
-  const q = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 120001, proxy: JETZT - 900001 } });
-  assert.deepEqual(q.meldungen.filter((m) => /antwortet nicht/.test(m)).map((m) => m.split(" antwortet")[0]), ["WP-App", "EV-Proxy"]);
+  const q = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 120001, teslable: JETZT - 300001 } });
+  assert.deepEqual(q.meldungen.filter((m) => /antwortet nicht/.test(m)).map((m) => m.split(" antwortet")[0]), ["WP-App", "TeslaBtle"]);
 });
 
 test('WP-App 119 s: noch gültig; veraltet: volle Liste mit null/alt und Meldung', () => {
-  assert.equal(baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 119000, proxy: JETZT } }).temperaturen[0].c, abendAussen);
-  const s = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 121000, proxy: JETZT } });
+  assert.equal(baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 119000, teslable: JETZT } }).temperaturen[0].c, abendAussen);
+  const s = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 121000, teslable: JETZT } });
   assert.equal(s.temperaturen.length, 5);
   assert.ok(s.temperaturen.every((t) => t.c === null && t.alt === true));
   assert.deepEqual(s.temperaturen.map((t) => t.name), ['Außen', 'Wohnen', 'Schlafen', 'Kind oben', 'Kind unten']);
   assert.deepEqual(s.meldungen, [`WP-App antwortet nicht seit ${hhmm(JETZT - 121000)}`]);
 });
 
-test('Quelle ohne je gute Antwort: Meldung ohne Uhrzeit, Reihenfolge evcc, WP-App, EV-Proxy', () => {
-  const s = baue({ roh: { evcc: null, wpapp: null, proxyAutos: {} }, zeiten: { evcc: null, wpapp: null, proxy: null }, jetzt: JETZT, E });
+test('Quelle ohne je gute Antwort: Meldung ohne Uhrzeit, Reihenfolge evcc, WP-App, TeslaBtle', () => {
+  const s = baue({ roh: { evcc: null, wpapp: null, teslable: null }, zeiten: { evcc: null, wpapp: null, teslable: null }, jetzt: JETZT, E });
   assert.equal(s.ringe.haus.w, null);
-  assert.deepEqual(s.meldungen.slice(0, 3), ['evcc antwortet nicht', 'WP-App antwortet nicht', 'EV-Proxy antwortet nicht']);
+  assert.deepEqual(s.meldungen.slice(0, 3), ['evcc antwortet nicht', 'WP-App antwortet nicht', 'TeslaBtle antwortet nicht']);
   assert.deepEqual(s.meldungen.slice(3), ['Model 3: keine Werte', 'Model Y: keine Werte']);
   assert.equal(s.plan, null); assert.equal(s.temperaturen.length, 5);
   assert.ok(s.autos.every((a) => a.soc === null && a.km === null && a.laedt === false));
@@ -91,50 +92,50 @@ test('Quelle ohne je gute Antwort: Meldung ohne Uhrzeit, Reihenfolge evcc, WP-Ap
 test('Meldungsreihenfolge: Quellen, dann evcc-Meldungen, dann Autos', () => {
   const ohne = { ...mittag, loadpoints: mittag.loadpoints.filter((l) => l.title !== 'Garage') };
   const eingabe = frisch(ohne);
-  eingabe.zeiten.wpapp = JETZT - 200000; eingabe.zeiten.proxy = null;
-  eingabe.roh.proxyAutos = {};
+  eingabe.zeiten.wpapp = JETZT - 200000; eingabe.zeiten.teslable = null;
+  eingabe.roh.teslable = null;
   const m = baue(eingabe).meldungen;
   assert.equal(m.length, 4);
   assert.match(m[0], /^WP-App antwortet nicht seit/);
-  assert.equal(m[1], 'EV-Proxy antwortet nicht');
+  assert.equal(m[1], 'TeslaBtle antwortet nicht');
   assert.match(m[2], /Ladepunkt .Garage. nicht gefunden/);
   assert.equal(m[3], 'Model Y: keine Werte');
 });
 
-test('EV-Proxy fehlt: Ersatz von evcc nur bei angestecktem Auto', () => {
-  const ohneProxy = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT, proxy: null } });
-  assert.equal(ohneProxy.autos.find((a) => a.name === 'Model 3').soc, Math.round(lp(abend, 'EV Charger').vehicleSoc));
-  assert.equal(ohneProxy.autos.find((a) => a.name === 'Model Y').soc, null);
-  assert.equal(ohneProxy.autos.find((a) => a.name === 'Model Y').km, null);
-  assert.match(ohneProxy.meldungen.join(), /EV-Proxy antwortet nicht/);
-  assert.match(ohneProxy.meldungen.join(), /Model Y: keine Werte/);
+test('TeslaBtle fehlt: Ersatz von evcc nur bei angestecktem Auto', () => {
+  const ohneTb = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT, teslable: null } });
+  assert.equal(ohneTb.autos.find((a) => a.name === 'Model 3').soc, Math.round(lp(abend, 'EV Charger').vehicleSoc));
+  assert.equal(ohneTb.autos.find((a) => a.name === 'Model Y').soc, null);
+  assert.equal(ohneTb.autos.find((a) => a.name === 'Model Y').km, null);
+  assert.match(ohneTb.meldungen.join(), /TeslaBtle antwortet nicht/);
+  assert.match(ohneTb.meldungen.join(), /Model Y: keine Werte/);
 });
 
-test('Proxy frisch, aber Eintrag mit soc null: Ersatz von evcc', () => {
+test('TeslaBtle frisch, aber Auto ohne Ladedaten: Ersatz von evcc', () => {
   const e = frisch(abend);
-  e.roh.proxyAutos['Model 3'] = { name: 'Model 3', soc: null, km: null, laedt: null };
+  delete fz(e.roh.teslable, 0).charge_state;
   const a = baue(e).autos.find((x) => x.name === 'Model 3');
   assert.equal(a.soc, Math.round(lp(abend, 'EV Charger').vehicleSoc));
   assert.equal(a.km, Math.round(lp(abend, 'EV Charger').vehicleRange));
 });
 
-test('Proxy hat Vorrang vor evcc, gerundet', () => {
+test('TeslaBtle (frisch) hat Vorrang vor evcc, gerundet', () => {
   const e = frisch(mittag);
-  e.roh.proxyAutos['Model 3'] = { name: 'Model 3', soc: 70.6, km: 301.4, laedt: false };
+  Object.assign(fz(e.roh.teslable, 0).charge_state.data, { battery_level: 70.6, battery_range: 187.3 });
   const a = baue(e).autos[0];
   assert.equal(a.soc, 71); assert.equal(a.km, 301);
   assert.equal(a.laedt, true);   // laedt kommt aus dem Ladepunkt
 });
 
 test('Namensvergleich klein geschrieben und ohne Leerzeichen am Rand', () => {
-  const e = frisch(mittag, { autos: [{ name: ' model 3 ', bild: 'model3' }] });
-  e.roh.proxyAutos = {};
+  const e = frisch(mittag, { autos: [{ name: ' model 3 ', bild: 'model3', modell: '3' }] });
+  e.roh.teslable = null;
   const a = baue(e).autos[0];
   assert.equal(a.soc, 52); assert.equal(a.km, 210); assert.equal(a.laedt, true);
 });
 
 test('Unbekanntes Auto: keine Werte', () => {
-  const falsch = baue(frisch(abend, { autos: [{ name: 'Modell Drei', bild: 'model3' }] }));
+  const falsch = baue(frisch(abend, { autos: [{ name: 'Modell Drei', bild: 'model3', modell: 'S' }] }));
   assert.equal(falsch.autos[0].soc, null); assert.match(falsch.meldungen.join(), /Modell Drei: keine Werte/);
 });
 
@@ -171,11 +172,11 @@ test('W3: veraltete Außentemperatur der WP-App ist alt, frische nicht', () => {
 
 test('K6: „antwortet nicht seit“ mit Wochentag, wenn nicht am Tag von jetzt', () => {
   const gestern = JETZT - 24 * 3600000; // Sa 28.11.
-  const s = baue({ ...frisch(abend), zeiten: { evcc: gestern, wpapp: JETZT, proxy: JETZT } });
+  const s = baue({ ...frisch(abend), zeiten: { evcc: gestern, wpapp: JETZT, teslable: JETZT } });
   assert.equal(s.meldungen[0], `evcc antwortet nicht seit Sa ${hhmm(gestern)}`);
-  const heute = baue({ ...frisch(abend), zeiten: { evcc: JETZT - 31000, wpapp: JETZT, proxy: JETZT } });
+  const heute = baue({ ...frisch(abend), zeiten: { evcc: JETZT - 31000, wpapp: JETZT, teslable: JETZT } });
   assert.equal(heute.meldungen[0], `evcc antwortet nicht seit ${hhmm(JETZT - 31000)}`);
-  const woche = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 3 * 86400000, proxy: JETZT } });
+  const woche = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 3 * 86400000, teslable: JETZT } });
   assert.equal(woche.meldungen[0], `WP-App antwortet nicht seit Do ${hhmm(JETZT - 3 * 86400000)}`);
 });
 
@@ -183,7 +184,7 @@ test('K9: Ersatz von evcc nicht bei soc 0 und km 0 zugleich', () => {
   const mit = (soc, km) => {
     const k = JSON.parse(JSON.stringify(mittag));
     Object.assign(lp(k, 'EV Charger'), { vehicleSoc: soc, vehicleRange: km });
-    return { ...frisch(k), zeiten: { evcc: JETZT, wpapp: JETZT, proxy: null } };
+    return { ...frisch(k), zeiten: { evcc: JETZT, wpapp: JETZT, teslable: null } };
   };
   const leer = baue(mit(0, 0));
   assert.equal(leer.autos[0].soc, null); assert.equal(leer.autos[0].km, null);
@@ -193,4 +194,89 @@ test('K9: Ersatz von evcc nicht bei soc 0 und km 0 zugleich', () => {
   const nurKm = baue(mit(10, 0));
   assert.equal(nurKm.autos[0].soc, 10);
   assert.ok(!nurKm.meldungen.includes('Model 3: keine Werte'));
+});
+
+const AUTO_FELDER = ['alt', 'bild', 'km', 'laedt', 'name', 'soc', 'stand_t'];
+const auto = (s, n) => s.autos.find((a) => a.name === n);
+const MIN = 60000;
+
+test('Rang 1: frischer Stand von TeslaBtle, nicht alt, ohne Standzeit', () => {
+  const s = baue(frisch(abend));
+  assert.deepEqual(auto(s, 'Model 3'), { name: 'Model 3', bild: 'model3-2024-base', soc: 34, km: 138, laedt: auto(s, 'Model 3').laedt, alt: false, stand_t: null });
+  assert.deepEqual([auto(s, 'Model Y').soc, auto(s, 'Model Y').km, auto(s, 'Model Y').alt, auto(s, 'Model Y').stand_t], [64, 283, false, null]);
+  assert.deepEqual(s.meldungen, []);
+});
+
+test('Rang 1 vor Rang 2: frisch von TeslaBtle schlägt evcc, laedt kommt trotzdem aus evcc', () => {
+  const s = baue(frisch(mittag)); // Model 3 steckt und lädt mit 52 % bei evcc
+  assert.equal(auto(s, 'Model 3').soc, 34);
+  assert.equal(auto(s, 'Model 3').laedt, true);
+});
+
+test('Grenze: genau 1 800 000 ms alt gilt noch als frisch, eine Millisekunde mehr nicht', () => {
+  const e = frisch(abend); e.roh.teslable = tbAntwort(1800000, 1800001);
+  const s = baue(e);
+  assert.equal(auto(s, 'Model 3').alt, false);
+  assert.equal(auto(s, 'Model 3').stand_t, null);
+  // Model Y: nicht mehr frisch, nicht angesteckt → Rang 3
+  assert.equal(auto(s, 'Model Y').alt, true);
+  assert.equal(auto(s, 'Model Y').stand_t, JETZT - 1800001);
+  assert.equal(auto(s, 'Model Y').soc, 64);
+});
+
+test('Rang 2: Stand von TeslaBtle alt, Auto aber angesteckt → evcc, nicht alt', () => {
+  const e = frisch(abend); e.roh.teslable = tbAntwort(40 * MIN, 40 * MIN);
+  const a = auto(baue(e), 'Model 3');
+  assert.equal(a.soc, Math.round(lp(abend, 'EV Charger').vehicleSoc));
+  assert.equal(a.km, Math.round(lp(abend, 'EV Charger').vehicleRange));
+  assert.equal(a.alt, false); assert.equal(a.stand_t, null);
+});
+
+test('Rang 3: Stand von TeslaBtle alt und Auto nicht angesteckt → alt mit Standzeit', () => {
+  const e = frisch(abend); e.roh.teslable = tbAntwort(40 * MIN, 3 * 86400000);
+  const s = baue(e);
+  const y = auto(s, 'Model Y');
+  assert.deepEqual([y.soc, y.km, y.alt, y.stand_t], [64, 283, true, JETZT - 3 * 86400000]);
+  assert.deepEqual(s.meldungen, []);
+});
+
+test('Rang 3 ohne lesbare Zeit: alt, stand_t null', () => {
+  const e = frisch(abend);
+  fz(e.roh.teslable, 1).charge_state.updated_at = 'unlesbar';
+  const y = auto(baue(e), 'Model Y');
+  assert.deepEqual([y.soc, y.alt, y.stand_t], [64, true, null]);
+});
+
+test('Rang 4: weder TeslaBtle noch evcc → keine Werte mit Meldung', () => {
+  const e = frisch(abend); delete fz(e.roh.teslable, 1).charge_state;
+  const s = baue(e);
+  assert.deepEqual(auto(s, 'Model Y'), { name: 'Model Y', bild: 'modely-2025-base', soc: null, km: null, laedt: false, alt: false, stand_t: null });
+  assert.deepEqual(s.meldungen, ['Model Y: keine Werte']);
+});
+
+test('TeslaBtle 300 000 ms alt gilt noch; 300 001 ms: veraltet mit Meldung, dann Rang 2 oder 4', () => {
+  const ok = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT, teslable: JETZT - 300000 } });
+  assert.deepEqual(ok.meldungen, []);
+  const alt = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT, teslable: JETZT - 300001 } });
+  assert.deepEqual(alt.meldungen, [`TeslaBtle antwortet nicht seit ${hhmm(JETZT - 300001)}`, 'Model Y: keine Werte']);
+  assert.equal(auto(alt, 'Model 3').soc, Math.round(lp(abend, 'EV Charger').vehicleSoc)); // Rang 2
+  assert.equal(auto(alt, 'Model 3').alt, false);
+  assert.equal(auto(alt, 'Model Y').soc, null); // Rang 4, auch kein „alt“ aus veralteter Quelle
+  assert.equal(auto(alt, 'Model Y').alt, false);
+});
+
+test('TeslaBtle frisch, aber Antwort unlesbar: eigene Meldung, Autos wie ohne TeslaBtle', () => {
+  const e = frisch(abend); e.roh.teslable = { response: {} };
+  const s = baue(e);
+  assert.deepEqual(s.meldungen, ['TeslaBtle liefert keine lesbaren Werte', 'Model Y: keine Werte']);
+});
+
+test('Jedes Auto hat genau die sieben Felder; keine Fahrgestellnummer, keine Adresse im Stand', () => {
+  for (const eingabe of [frisch(abend), frisch(mittag), { ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT, teslable: null } }]) {
+    const s = baue(eingabe);
+    for (const a of s.autos) assert.deepEqual(Object.keys(a).sort(), AUTO_FELDER);
+    assert.ok(!/TESTVIN|XXX|192\.|http/i.test(JSON.stringify(s)));
+  }
+  const e = frisch(abend); e.E.quellen = { teslable: 'http://192.0.2.99:8080' };
+  assert.ok(!JSON.stringify(baue(e)).includes('192.0.2.99'));
 });

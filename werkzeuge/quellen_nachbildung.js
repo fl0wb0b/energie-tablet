@@ -9,9 +9,7 @@ const V = path.join(__dirname, '..', 'test', 'vorlagen');
 const WEGE = {
   '/api/state': 'evcc_mittag.json',
   '/api/v1/zustand': 'wpapp.json',
-  '/api/full_charge': 'proxy_full_charge.json',
-  '/api/1/vehicles/TESTVIN0000000001/vehicle_data': 'proxy_fahrzeug_a.json',
-  '/api/1/vehicles/TESTVIN0000000002/vehicle_data': 'proxy_fahrzeug_b.json',
+  '/api/proxy/1/status': 'teslable_status.json',
 };
 
 const port = Number(process.argv[2]);

@@ -4,10 +4,12 @@
 
 const evcc = require('./quellen/evcc.js');
 const plan = require('./plan.js');
+const teslable = require('./quellen/teslable.js');
 const wpapp = require('./quellen/wpapp.js');
 
-const GRENZE_MS = { evcc: 30000, wpapp: 120000, proxy: 900000 };
-const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', proxy: 'EV-Proxy' };
+const GRENZE_MS = { evcc: 30000, wpapp: 120000, teslable: 300000 };
+const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
+const FRISCH_AUTO_MS = 1800000; // so alt darf der Stand eines Autos höchstens sein, um als aktuell zu gelten
 
 const norm = (s) => String(s == null ? '' : s).trim().toLowerCase();
 const WOCHENTAGE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -33,10 +35,11 @@ function baue({ roh, zeiten, jetzt, E }) {
 
   const frischEvcc = istFrisch(z.evcc, jetzt, GRENZE_MS.evcc);
   const frischWp = istFrisch(z.wpapp, jetzt, GRENZE_MS.wpapp);
-  const frischProxy = istFrisch(z.proxy, jetzt, GRENZE_MS.proxy);
+  const frischTb = istFrisch(z.teslable, jetzt, GRENZE_MS.teslable);
   const ev = frischEvcc ? evcc.lese(r.evcc, E) : null;
   const tempLesen = frischWp ? wpapp.lese(r.wpapp, E, jetzt) : null;
-  const quellen = [['evcc', frischEvcc, ev], ['wpapp', frischWp, tempLesen], ['proxy', frischProxy, true]];
+  const tb = frischTb ? teslable.lese(r.teslable, E) : null;
+  const quellen = [['evcc', frischEvcc, ev], ['wpapp', frischWp, tempLesen], ['teslable', frischTb, tb]];
   for (const [q, frisch, gelesen] of quellen) {
     if (!frisch) meldungen.push(meldungQuelle(q, z[q], jetzt));
     else if (!gelesen) meldungen.push(`${NAMEN[q]} liefert keine lesbaren Werte`);
@@ -52,19 +55,24 @@ function baue({ roh, zeiten, jetzt, E }) {
     for (const id of Object.keys((E && E.raeume) || {})) temperaturen.push({ name: E.raeume[id], c: null, alt: true });
   }
 
-  // Autos
-  const proxyAutos = frischProxy && r.proxyAutos ? Object.values(r.proxyAutos) : [];
+  // Autos: Rangfolge TeslaBtle (frisch), evcc (angesteckt), TeslaBtle (alt), nichts
   const autos = autosE.map((a) => {
     const name = norm(a.name);
     const lpAuto = ev ? ev.ladepunkte.find((l) => l.auto && norm(l.fahrzeug) === name && name !== '') : null;
     const laedt = !!(lpAuto && lpAuto.laedt);
-    const p = proxyAutos.find((x) => x && norm(x.name) === name && x.soc !== null && x.soc !== undefined);
-    if (p) return { name: a.name, bild: a.bild, soc: rund(p.soc), km: rund(p.km), laedt };
+    const eintrag = (soc, km, alt, standT) => ({ name: a.name, bild: a.bild, soc: rund(soc), km: rund(km), laedt, alt, stand_t: standT });
+    const b = tb && tb[a.name] && tb[a.name].soc !== null && tb[a.name].soc !== undefined ? tb[a.name] : null;
+    // 1. frischer Stand von TeslaBtle
+    if (b && typeof b.t === 'number' && jetzt - b.t <= FRISCH_AUTO_MS) return eintrag(b.soc, b.km, false, null);
+    // 2. evcc, wenn das Auto angesteckt ist
     if (lpAuto && lpAuto.verbunden && lpAuto.soc !== null && !(lpAuto.soc === 0 && lpAuto.km === 0)) {
-      return { name: a.name, bild: a.bild, soc: rund(lpAuto.soc), km: rund(lpAuto.km), laedt };
+      return eintrag(lpAuto.soc, lpAuto.km, false, null);
     }
+    // 3. alter Stand von TeslaBtle, als alt gekennzeichnet
+    if (b) return eintrag(b.soc, b.km, true, typeof b.t === 'number' ? b.t : null);
+    // 4. nichts
     meldungen.push(`${a.name}: keine Werte`);
-    return { name: a.name, bild: a.bild, soc: null, km: null, laedt };
+    return eintrag(null, null, false, null);
   });
 
   const w = (x) => (ev ? rund(x) : null);

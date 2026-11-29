@@ -8,21 +8,18 @@ const sammler = require('../src/sammler.js');
 const lies = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', n), 'utf8'));
 const abend = lies('evcc_abend.json');
 const wpapp = lies('wpapp.json');
-const fullCharge = lies('proxy_full_charge.json');
-const fzA = lies('proxy_fahrzeug_a.json');
-const fzB = lies('proxy_fahrzeug_b.json');
+const status = lies('teslable_status.json');
 
-const E = { quellen: { evcc: 'http://192.0.2.1:7070/', wpapp: 'http://192.0.2.2:8090', proxy: 'http://192.0.2.3:5350' } };
+const E = { quellen: { evcc: 'http://192.0.2.1:7070/', wpapp: 'http://192.0.2.2:8090', teslable: 'http://192.0.2.3:8080' } };
 const nieFertig = () => new Promise(() => {});
 
 // Nachgebildeter Abruf: zählt je Adresse, Antwort einstellbar (Wert oder Funktion)
 function werkstatt() {
-  const zaehler = { evcc: 0, wpapp: 0, proxyListe: 0, fahrzeug: 0 };
+  const zaehler = { evcc: 0, wpapp: 0, teslable: 0 };
   const antwort = {
     evcc: { status: 200, json: abend },
     wpapp: { status: 200, json: wpapp },
-    proxyListe: { status: 200, json: fullCharge },
-    fahrzeuge: { TESTVIN0000000001: { status: 200, json: fzA }, TESTVIN0000000002: { status: 200, json: fzB } },
+    teslable: { status: 200, json: status },
   };
   const adressen = [];
   const hole = (url, grenze) => {
@@ -30,11 +27,10 @@ function werkstatt() {
     let a;
     if (url === 'http://192.0.2.1:7070/api/state') { zaehler.evcc++; a = antwort.evcc; }
     else if (url === 'http://192.0.2.2:8090/api/v1/zustand') { zaehler.wpapp++; a = antwort.wpapp; }
-    else if (url === 'http://192.0.2.3:5350/api/full_charge') { zaehler.proxyListe++; a = antwort.proxyListe; }
     else {
-      const m = /^http:\/\/192\.0\.2\.3:5350\/api\/1\/vehicles\/([A-Z0-9]+)\/vehicle_data$/.exec(url);
-      assert.ok(m, `unerwartete Adresse ${url}`);
-      zaehler.fahrzeug++; a = antwort.fahrzeuge[m[1]];
+      // Bei TeslaBtle ist genau ein Weg erlaubt: alles andere ginge per Bluetooth ans Auto
+      assert.equal(url, 'http://192.0.2.3:8080/api/proxy/1/status', `unerlaubte Adresse ${url}`);
+      zaehler.teslable++; a = antwort.teslable;
     }
     if (a instanceof Promise) return a;
     if (a === 'wirft') throw new Error('kaputt');
@@ -60,8 +56,8 @@ test('Sammler', async (t) => {
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
-    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, proxyAutos: {} });
-    assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, proxy: null });
+    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null });
+    assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null });
     assert.equal(s.tick(), 1_000_000);
     assert.equal(w.zaehler.evcc, 1);
     await leeren();
@@ -69,24 +65,29 @@ test('Sammler', async (t) => {
     assert.equal(s.zeiten().evcc, 1_000_000);
   });
 
-  await t.test('Abstände: nach 59,9 s zwölf evcc, zwei WP-App, eine Proxy-Liste; Zeitgrenze 4000 ms', async () => {
+  await t.test('Abstände: nach 59,9 s zwölf evcc, zwei WP-App, ein TeslaBtle; Zeitgrenze 4000 ms', async () => {
     await weiter(59_900);
     assert.equal(w.zaehler.evcc, 12);
     assert.equal(w.zaehler.wpapp, 2);
-    assert.equal(w.zaehler.proxyListe, 1);
+    assert.equal(w.zaehler.teslable, 1);
     assert.ok(w.adressen.every(([, g]) => g === 4000));
     assert.equal(s.tick(), 1_000_000 + 55_000);
   });
 
-  await t.test('EV-Proxy: je Nummer ein Abruf, Ergebnis nach Namen, nichts Geheimes im Protokoll', () => {
-    assert.equal(w.zaehler.fahrzeug, 2);
-    assert.deepEqual(Object.keys(s.roh().proxyAutos).sort(), ['Model 3', 'Model Y']);
-    assert.equal(s.roh().proxyAutos['Model 3'].name, 'Model 3');
-    assert.ok(Number.isFinite(s.roh().proxyAutos['Model Y'].soc));
-    assert.ok(s.zeiten().proxy === 1_000_000);
+  await t.test('TeslaBtle: ein Abruf, rohe Antwort, nichts Geheimes im Protokoll', () => {
+    assert.equal(w.zaehler.teslable, 1);
+    assert.deepEqual(s.roh().teslable, status);
+    assert.equal(s.zeiten().teslable, 1_000_000);
     const text = w.log.zeilen.join('\n');
     assert.ok(!text.includes('TESTVIN') && !text.includes('192.0.2') && !text.includes('FEHLER'));
     assert.deepEqual(w.log.zeilen, []); // alles gelang beim ersten Mal: nichts zu melden
+  });
+
+  await t.test('TeslaBtle: nur /api/proxy/1/status, nie ein Weg zum Auto', () => {
+    const tb = w.adressen.map(([u]) => u).filter((u) => u.includes('192.0.2.3'));
+    assert.ok(tb.length >= 1);
+    assert.ok(tb.every((u) => u === 'http://192.0.2.3:8080/api/proxy/1/status'));
+    assert.ok(!w.adressen.some(([u]) => /vehicle_data|wakeup|body_controller|command|vehicles\//.test(u)));
   });
 
   await t.test('Fehlschlag hält die letzte gute Antwort und ihre Zeit; Wechsel wird einmal gemeldet', async () => {
@@ -118,18 +119,19 @@ test('Sammler', async (t) => {
     assert.ok(w.zaehler.evcc - evccVorher >= 24);
   });
 
-  await t.test('EV-Proxy: Liste nicht gut lässt alles stehen; Wechsel gemeldet', async () => {
-    const vorher = s.roh().proxyAutos;
-    const zeitVorher = s.zeiten().proxy;
-    w.antwort.proxyListe = { status: 502, json: null };
+  await t.test('TeslaBtle: Fehlschlag hält die letzte gute Antwort; Wechsel gemeldet', async () => {
+    const vorher = s.roh().teslable;
+    const zeitVorher = s.zeiten().teslable;
+    w.antwort.teslable = { status: 502, json: null };
     await weiter(60_000);
-    assert.equal(s.roh().proxyAutos, vorher);
-    assert.equal(s.zeiten().proxy, zeitVorher);
-    assert.ok(w.log.zeilen.includes('EV-Proxy: Abruf ohne Ergebnis (Status 502)'));
-    w.antwort.proxyListe = { status: 200, json: fullCharge };
+    assert.equal(s.roh().teslable, vorher);
+    assert.equal(s.zeiten().teslable, zeitVorher);
+    assert.ok(w.log.zeilen.includes('TeslaBtle: Abruf ohne Ergebnis (Status 502)'));
+    w.antwort.teslable = { status: 200, json: status };
     await weiter(60_000);
-    assert.ok(s.zeiten().proxy > zeitVorher);
-    assert.ok(w.log.zeilen.includes('EV-Proxy: antwortet wieder'));
+    assert.ok(s.zeiten().teslable > zeitVorher);
+    assert.ok(w.log.zeilen.includes('TeslaBtle: antwortet wieder'));
+    assert.ok(!w.log.zeilen.join('\n').includes('EV-Proxy'));
   });
 
   await t.test('stopp beendet alle Takte', async () => {
@@ -158,14 +160,41 @@ test('Sammler: wirft hole, läuft er weiter; erster misslungener Abruf wird einm
   assert.equal(s.roh().evcc.pvPower, abend.pvPower);
 });
 
-test('Sammler: Antwort ohne passenden Aufbau wirft das Lesen nicht aus der Bahn', async (t) => {
+test('Sammler: TeslaBtle mit beliebigem JSON wirft nicht und wird roh gehalten', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1000 });
   uhr = t.mock.timers;
   const w = werkstatt();
-  w.antwort.fahrzeuge.TESTVIN0000000001 = { status: 200, json: 'unsinn' };
+  w.antwort.teslable = { status: 200, json: 'unsinn' };
   const s = sammler.starte({ E, hole: w.hole, log: w.log.fn });
   t.after(() => s.stopp());
   await leeren();
-  assert.deepEqual(Object.keys(s.roh().proxyAutos).sort(), ['Model 3', 'Model Y']);
-  assert.equal(s.roh().proxyAutos['Model 3'].soc, null);
+  assert.equal(s.roh().teslable, 'unsinn');
+  assert.equal(s.zeiten().teslable, 1000);
+});
+
+test('Sammler mit echtem Abruf: bei TeslaBtle nur GET /api/proxy/1/status (nichts, was per Bluetooth ans Auto ginge)', async (t) => {
+  const http = require('node:http');
+  const { hole } = require('../src/abruf.js');
+  const gesehen = { evcc: [], wpapp: [], teslable: [] };
+  const server = {};
+  const starteServer = (name, json) => new Promise((resolve) => {
+    server[name] = http.createServer((req, res) => {
+      gesehen[name].push(`${req.method} ${req.url}`);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(json));
+    }).listen(0, '127.0.0.1', resolve);
+  });
+  await starteServer('evcc', abend);
+  await starteServer('wpapp', wpapp);
+  await starteServer('teslable', status);
+  t.after(() => { for (const x of Object.values(server)) x.close(); });
+  const basis = (n) => `http://127.0.0.1:${server[n].address().port}`;
+  const s = sammler.starte({ E: { quellen: { evcc: basis('evcc'), wpapp: basis('wpapp'), teslable: basis('teslable') } }, hole, log: () => {} });
+  for (let i = 0; i < 100 && !(s.zeiten().evcc && s.zeiten().wpapp && s.zeiten().teslable); i++) await new Promise((r) => setTimeout(r, 20));
+  s.stopp();
+  assert.ok(s.zeiten().teslable, 'TeslaBtle hat geantwortet');
+  assert.deepEqual(gesehen.teslable, ['GET /api/proxy/1/status']);
+  assert.deepEqual(gesehen.evcc, ['GET /api/state']);
+  assert.deepEqual(gesehen.wpapp, ['GET /api/v1/zustand']);
+  assert.equal(s.roh().teslable.response.response.vehicles.length, 2);
 });
