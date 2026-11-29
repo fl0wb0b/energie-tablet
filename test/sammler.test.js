@@ -56,8 +56,8 @@ test('Sammler', async (t) => {
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
-    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null });
-    assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null });
+    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null }, 'ohne mqtt keine Werte der Wärmepumpe');
+    assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null });
     assert.equal(s.tick(), 1_000_000);
     assert.equal(w.zaehler.evcc, 1);
     await leeren();
@@ -222,7 +222,13 @@ test('Sammler mit mqtt: kein HTTP-Abruf bei evcc, Werte aus dem Themenbaum, Alte
   assert.equal(f.o.port, 1883);
   assert.equal(f.o.benutzer, 'tablet');
   assert.equal(f.o.passwort, 'pw-geheim');
-  assert.deepEqual(f.o.themen, ['evcc/updated', 'evcc/status', 'evcc/site/#', 'evcc/loadpoints/#', 'evcc/vehicles/#']);
+  assert.deepEqual(f.o.themen.slice(0, 5), ['evcc/updated', 'evcc/status', 'evcc/site/#', 'evcc/loadpoints/#', 'evcc/vehicles/#']);
+  // Wärmepumpe über dieselbe Verbindung: genau neun Themen unter panasonic_heat_pump/main/ und die Arbeitszahl, keine Platzhalter
+  assert.equal(f.o.themen.length, 15);
+  assert.ok(f.o.themen.slice(5, 14).every((t) => /^panasonic_heat_pump\/main\/[A-Za-z_]+$/.test(t)));
+  assert.equal(f.o.themen[14], 'panasonic/cop');
+  assert.equal(s.roh().wp.cop, null);
+  assert.equal(s.zeiten().wp, null);
   assert.equal(w.zaehler.evcc, 0);
   assert.ok(!w.adressen.some(([u]) => u.includes('/api/state')));
   assert.equal(s.roh().evcc, null);
@@ -239,6 +245,12 @@ test('Sammler mit mqtt: kein HTTP-Abruf bei evcc, Werte aus dem Themenbaum, Alte
   await weiter(10_000);
   f.o.beiNachricht('evcc/updated', String(Math.floor(Date.now() / 1000)), false);
   assert.equal(s.zeiten().evcc, 2_013_000);
+  f.o.beiNachricht('panasonic_heat_pump/main/Compressor_Freq', '38', false);
+  f.o.beiNachricht('panasonic/cop', '3.8', true);
+  assert.equal(s.roh().wp.Compressor_Freq, 38);
+  assert.equal(s.roh().wp.cop, 3.8);
+  assert.equal(s.zeiten().wp, 2_013_000);
+  assert.equal(s.zeiten().evcc, 2_013_000, 'Nachrichten der Wärmepumpe zählen nicht für evcc');
 
   await weiter(60_000);
   assert.equal(w.zaehler.evcc, 0, 'auch später kein Abruf bei evcc');
@@ -270,4 +282,8 @@ test('Sammler mit mqtt: Vorgaben (Wurzel evcc, ohne Benutzer kein Passwort), ers
   t.after(() => s2.stopp());
   assert.equal(f.o.themen[0], 'haus/evcc/updated');
   assert.equal(f.o.passwort, '');
+  const s3 = sammler.starte({ E: { ...EM, mqtt: { host: '192.0.2.9', port: 1884, wp: 'haus/wp', cop: 'haus/cop' } }, hole: w.hole, log: () => {}, verbinde: f.verbinde, umgebung: {} });
+  t.after(() => s3.stopp());
+  assert.ok(f.o.themen.includes('haus/wp/main/Outside_Temp') && f.o.themen.includes('haus/cop'));
+  assert.ok(!f.o.themen.some((x) => x.startsWith('panasonic')));
 });

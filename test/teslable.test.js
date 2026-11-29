@@ -12,7 +12,7 @@ const fahrzeuge = (a) => a.response.response.vehicles;
 test('Vorlage: beide Autos mit Ladestand, Reichweite in km, Zeit aus updated_at', () => {
   const r = teslable.lese(antwort(), E);
   assert.deepEqual(Object.keys(r), ['Model 3', 'Model Y']);
-  assert.deepEqual(r['Model 3'], { name: 'Model 3', soc: 34, km: 138, laedt: false, t: Date.parse('2026-11-29T13:49:04.484+01:00') });
+  assert.deepEqual(r['Model 3'], { name: 'Model 3', soc: 34, km: 138, laedt: false, t: Date.parse('2026-11-29T13:49:04.484+01:00'), schlaeft: true });
   assert.equal(r['Model Y'].soc, 64);
   assert.equal(r['Model Y'].km, 283);
   assert.equal(r['Model Y'].laedt, false);
@@ -44,13 +44,13 @@ test('Fahrzeug ohne charge_state oder ohne data → alles null', () => {
   delete fahrzeuge(a)[0].charge_state;
   delete fahrzeuge(a)[1].charge_state.data;
   const r = teslable.lese(a, E);
-  assert.deepEqual(r['Model 3'], { name: 'Model 3', soc: null, km: null, laedt: null, t: null });
-  assert.deepEqual(r['Model Y'], { name: 'Model Y', soc: null, km: null, laedt: null, t: null });
+  assert.deepEqual(r['Model 3'], { name: 'Model 3', soc: null, km: null, laedt: null, t: null, schlaeft: true });
+  assert.deepEqual(r['Model Y'], { name: 'Model Y', soc: null, km: null, laedt: null, t: null, schlaeft: true });
 });
 
 test('modell ohne passendes Fahrzeug → alles null', () => {
   const E2 = { autos: [{ name: 'Model S', bild: 'a', modell: 'S' }] };
-  assert.deepEqual(teslable.lese(antwort(), E2), { 'Model S': { name: 'Model S', soc: null, km: null, laedt: null, t: null } });
+  assert.deepEqual(teslable.lese(antwort(), E2), { 'Model S': { name: 'Model S', soc: null, km: null, laedt: null, t: null, schlaeft: null } });
 });
 
 test('vin kein Text oder nicht 17 Zeichen → Fahrzeug gilt nicht', () => {
@@ -91,4 +91,12 @@ test('updated_at unlesbar oder fehlt → t null', () => {
 
 test('E ohne autos → leeres Ergebnis', () => {
   assert.deepEqual(teslable.lese(antwort(), {}), {});
+});
+
+test('sleep_status: asleep → schläft, awake → wach, sonst unbekannt', () => {
+  for (const [w, erwartet] of [['asleep', true], ['ASLEEP', true], ['awake', false], ['Awake', false], ['offline', null], [null, null], [5, null], [undefined, null]]) {
+    const a = antwort();
+    if (w === undefined) delete fahrzeuge(a)[0].sleep_status; else fahrzeuge(a)[0].sleep_status = w;
+    assert.equal(teslable.lese(a, E)['Model 3'].schlaeft, erwartet, String(w));
+  }
 });

@@ -5,6 +5,7 @@
 // Steht mqtt in den Einstellungen, kommt evcc lesend über MQTT (Zeit = Empfang der letzten zählenden Nachricht)
 // und der HTTP-Abruf von evcc entfällt; sonst wie bisher GET /api/state alle 5 s.
 const evccmqtt = require('./quellen/evccmqtt.js');
+const wpmqtt = require('./quellen/wpmqtt.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
@@ -65,10 +66,16 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   const funktionen = { evcc: abrufEvcc, wpapp: abrufWpapp, teslable: abrufTeslable };
 
   // evcc über MQTT: nur abonnieren, nie veröffentlichen. Passwort nur aus der Umgebung, nie ins Protokoll.
+  // Die Wärmepumpe (HeishaMon, Arbeitszahl) kommt über dieselbe Verbindung, ebenfalls nur abonniert.
   let baum = null;
+  let wp = null;
   let broker = null;
   if (mq) {
     baum = evccmqtt.erstelle({ wurzel: typeof mq.evcc === 'string' && mq.evcc !== '' ? mq.evcc : 'evcc' });
+    wp = wpmqtt.erstelle({
+      wurzel: typeof mq.wp === 'string' && mq.wp !== '' ? mq.wp : 'panasonic_heat_pump',
+      cop: typeof mq.cop === 'string' && mq.cop !== '' ? mq.cop : 'panasonic/cop',
+    });
     const benutzer = typeof mq.benutzer === 'string' ? mq.benutzer : '';
     const passwort = benutzer !== '' && umgebung && typeof umgebung.MQTT_PASSWORT === 'string' ? umgebung.MQTT_PASSWORT : '';
     let vorher;
@@ -78,8 +85,13 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
         port: mq.port,
         benutzer,
         passwort,
-        themen: baum.themen,
-        beiNachricht: (thema, text, retain) => { if (!gestoppt) baum.nachricht(thema, text, retain, Date.now()); },
+        themen: [...baum.themen, ...wp.themen],
+        beiNachricht: (thema, text, retain) => {
+          if (gestoppt) return;
+          const jetzt = Date.now();
+          baum.nachricht(thema, text, retain, jetzt);
+          wp.nachricht(thema, text, retain, jetzt);
+        },
         beiZustand: (verbunden) => {
           if (gestoppt || verbunden === vorher) return;
           if (verbunden && vorher === false) melde('evcc: Broker wieder verbunden');
@@ -116,8 +128,8 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   }
 
   return {
-    roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh }),
-    zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}) }),
+    roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null }),
+    zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null }),
     tick: () => letzterTakt,
     stopp() {
       gestoppt = true;
