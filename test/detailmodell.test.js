@@ -157,3 +157,19 @@ test('Wärmepumpe: alt wechselt die Form (Pille und Fluss werden neu gebaut), W�
   const a = kopie(st); a.detail.wp.alt = true;
   assert.notEqual(form(baueDetail(a, 'wp')), form(baueDetail(st, 'wp')));
 });
+
+test('Wallbox ohne Verbindung: Ladepunkte bleiben stehen (Namen vom letzten Stand), Werte „–“', async () => {
+  const { baueDetail } = await M();
+  const { ohneVerbindung, wartend } = await import('../seite/modell.mjs');
+  for (const f of [ohneVerbindung, wartend]) {
+    const w = baueDetail(f(st), 'wallbox');
+    assert.deepEqual(w.punkte.map((x) => x.name), ['EV Charger', 'Garage']);
+    for (const p of w.punkte) {
+      assert.equal(p.zustand.text, '–');
+      for (const k of ['leistung', 'auto', 'modus', 'ladung', 'heute']) assert.equal(p.werte[k].zahl, '–', k);
+    }
+    assert.equal(w.werte.haupt.zahl, '–');
+  }
+  // ohne letzten Stand mit Ladepunkten gibt es nichts zu zeigen, aber nichts wirft
+  assert.deepEqual(baueDetail(ohneVerbindung(null), 'wallbox').punkte, []);
+});

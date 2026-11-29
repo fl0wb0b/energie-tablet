@@ -136,6 +136,11 @@ export function alter(stand, letzterEmpfangMs, jetztMs) {
 
 // Stand, in dem alle Werte fehlen; Zeit und Namen bleiben vom letzten Stand. Einträge, die keine Objekte sind, entfallen.
 const istObjekt = (x) => x !== null && typeof x === 'object';
+function namenWallbox(s) {
+  const liste = istObjekt(s.detail) && Array.isArray(s.detail.wallbox) ? s.detail.wallbox : [];
+  return liste.filter((x) => istObjekt(x) && typeof x.name === 'string').map((x) => x.name);
+}
+
 function ohneWerte(stand, meldung) {
   const s = stand || {};
   const ringe = {};
@@ -150,6 +155,8 @@ function ohneWerte(stand, meldung) {
     preis_ct: null,
     bewegung: s.bewegung || null,
     meldungen: [meldung],
+    // Die Wallbox-Ansicht behält ihre Ladepunkte (Namen vom letzten Stand), die Werte fehlen
+    detail: { wallbox: namenWallbox(s).map((name) => ({ name, zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null })) },
   };
 }
 
