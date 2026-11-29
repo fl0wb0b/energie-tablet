@@ -43,7 +43,7 @@ services:
     mem_limit: 128m
     memswap_limit: 128m
     cpus: 0.5
-    pids_limit: 32
+    pids_limit: 64
     stop_grace_period: 10s
     logging:
       driver: json-file
