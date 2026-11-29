@@ -6,6 +6,7 @@ const evcc = require('./quellen/evcc.js');
 const plan = require('./plan.js');
 const teslable = require('./quellen/teslable.js');
 const wpapp = require('./quellen/wpapp.js');
+const detail = require('./detail.js');
 
 const GRENZE_MS = { evcc: 30000, wpapp: 120000, teslable: 300000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
@@ -46,7 +47,8 @@ function istTag(antwortEvcc, jetzt) {
   return h >= TAG_VON_H && h < TAG_BIS_H;
 }
 
-function baue({ roh, zeiten, jetzt, E }) {
+// zaehler (optional): Tageszähler; jeder Lauf zählt Leistung × Zeit und liefert die Werte für „heute“ in detail
+function baue({ roh, zeiten, jetzt, E, zaehler }) {
   const r = roh || {};
   const z = zeiten || {};
   const meldungen = [];
@@ -73,7 +75,9 @@ function baue({ roh, zeiten, jetzt, E }) {
     for (const id of Object.keys((E && E.raeume) || {})) temperaturen.push({ name: E.raeume[id], c: null, alt: true });
   }
 
-  // Autos: Rangfolge TeslaBtle (frisch), evcc (angesteckt), TeslaBtle (alt), nichts
+  // Autos: Rangfolge TeslaBtle (frisch), evcc (angesteckt), TeslaBtle (alt), nichts.
+  // autoZeiten: Zeitpunkt des gezeigten Standes je Auto (für die Detailansicht)
+  const autoZeiten = [];
   const autos = autosE.map((a) => {
     const name = norm(a.name);
     const lpAuto = ev ? ev.ladepunkte.find((l) => l.auto && norm(l.fahrzeug) === name && name !== '') : null;
@@ -81,14 +85,22 @@ function baue({ roh, zeiten, jetzt, E }) {
     const eintrag = (soc, km, alt, standT) => ({ name: a.name, bild: a.bild, soc: rund(soc), km: rund(km), laedt, alt, stand_t: standT });
     const b = tb && tb[a.name] && tb[a.name].soc !== null && tb[a.name].soc !== undefined ? tb[a.name] : null;
     // 1. frischer Stand von TeslaBtle
-    if (b && typeof b.t === 'number' && jetzt - b.t <= FRISCH_AUTO_MS && b.t - jetzt <= ZUKUNFT_AUTO_MS) return eintrag(b.soc, b.km, false, null);
+    if (b && typeof b.t === 'number' && jetzt - b.t <= FRISCH_AUTO_MS && b.t - jetzt <= ZUKUNFT_AUTO_MS) {
+      autoZeiten.push(b.t);
+      return eintrag(b.soc, b.km, false, null);
+    }
     // 2. evcc, wenn das Auto angesteckt ist
     if (lpAuto && lpAuto.verbunden && lpAuto.soc !== null && !(lpAuto.soc === 0 && lpAuto.km === 0)) {
+      autoZeiten.push(z.evcc);
       return eintrag(lpAuto.soc, lpAuto.km, false, null);
     }
     // 3. alter Stand von TeslaBtle, als alt gekennzeichnet
-    if (b) return eintrag(b.soc, b.km, true, typeof b.t === 'number' ? b.t : null);
+    if (b) {
+      autoZeiten.push(typeof b.t === 'number' ? b.t : null);
+      return eintrag(b.soc, b.km, true, typeof b.t === 'number' ? b.t : null);
+    }
     // 4. nichts
+    autoZeiten.push(null);
     meldungen.push(`${a.name}: keine Werte`);
     return eintrag(null, null, false, null);
   });
@@ -103,23 +115,37 @@ function baue({ roh, zeiten, jetzt, E }) {
   } : null;
 
   const w = (x) => (ev ? rund(x) : null);
+  const ringe = {
+    pv: { w: w(ev && ev.pv) },
+    akku: { w: w(ev && ev.akku.w), soc: ev ? rund(ev.akku.soc) : null },
+    netz: { w: w(ev && ev.netz) },
+    wp: { w: w(ev && ev.wp) },
+    wall: { w: w(ev && ev.wall) },
+    haus: { w: w(ev && ev.haus) },
+  };
+  const derPlan = ev ? plan.baue(r.evcc, jetzt, autosE.map((a) => a.name)) : null;
+
+  // Tageszähler: Hausverbrauch wie der Ring
+  if (zaehler) {
+    try { zaehler.lauf({ pv: ringe.pv.w, haus: ringe.haus.w, akku: ringe.akku.w, netz: ringe.netz.w }, jetzt); } catch { /* nie stören */ }
+  }
+  let tag = null;
+  if (zaehler) { try { tag = zaehler.stand(jetzt); } catch { tag = null; } }
+  const evRoh = r.evcc && typeof r.evcc === 'object' ? (r.evcc.result || r.evcc) : null;
+
   return {
     t: jetzt,
-    ringe: {
-      pv: { w: w(ev && ev.pv) },
-      akku: { w: w(ev && ev.akku.w), soc: ev ? rund(ev.akku.soc) : null },
-      netz: { w: w(ev && ev.netz) },
-      wp: { w: w(ev && ev.wp) },
-      wall: { w: w(ev && ev.wall) },
-      haus: { w: w(ev && ev.haus) },
-    },
+    ringe,
     autos,
-    plan: ev ? plan.baue(r.evcc, jetzt, autosE.map((a) => a.name)) : null,
+    plan: derPlan,
     temperaturen,
     wetter,
     preis_ct: ev ? ev.preis_ct : null,
     bewegung: E ? E.bewegung : null,
     meldungen,
+    detail: detail.baue({
+      a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
+    }),
   };
 }
 

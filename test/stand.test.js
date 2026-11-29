@@ -42,7 +42,7 @@ const hhmm = (ms) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit',
 test('Mittag: alle frisch, Form und Werte, keine Kennungen', () => {
   const s = baue(frisch(mittag));
   assert.equal(s.ringe.wall.w, 2300); assert.equal(s.autos[0].laedt, true); assert.deepEqual(s.meldungen, []);
-  assert.deepEqual(Object.keys(s).sort(), ['autos', 'bewegung', 'meldungen', 'plan', 'preis_ct', 'ringe', 't', 'temperaturen', 'wetter']);
+  assert.deepEqual(Object.keys(s).sort(), ['autos', 'bewegung', 'detail', 'meldungen', 'plan', 'preis_ct', 'ringe', 't', 'temperaturen', 'wetter']);
   assert.equal(s.t, JETZT); assert.equal(s.bewegung, 'voll');
   assert.equal(s.ringe.pv.w, 6200); assert.equal(s.ringe.akku.w, -1900); assert.equal(s.ringe.akku.soc, 68);
   assert.equal(s.ringe.wp.w, 1100); assert.equal(s.ringe.haus.w, 900);

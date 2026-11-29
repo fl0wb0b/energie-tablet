@@ -1,0 +1,235 @@
+'use strict';
+// Werte der Detailansichten (Antippen eines Rings oder Autos). Reine Funktion wie stand.baue, kein Abruf.
+// Jeder Wert, den es gerade nicht gibt, ist null; der Aufbau (Schlüssel, Liste der Wallboxen) bleibt immer gleich.
+// Keine Fahrgestellnummern, keine Adressen, keine Einstellungen von evcc (nur die unten genannten Felder).
+// Vorzeichen wie in evcc: Netz positiv = Bezug, Akku positiv = Entladen. Leistung in W, Energie in Wh, Zeiten in ms,
+// Verläufe in Stunden ab jetzt.
+
+const plan = require('./plan.js');
+const { zahl, istObjekt } = require('./quellen/hilfen.js');
+
+const WP_ALT_MS = 120000;
+const PREIS_H = 24;
+const MODUS = { off: 'aus', pv: 'Sonne', minpv: 'Min + Sonne', now: 'schnell' };
+const ZEIT_AB = Date.UTC(2000, 0, 1); // ältere Zeiten (etwa die Nullzeit 0001-01-01 von evcc) gelten nicht
+
+const norm = (s) => String(s == null ? '' : s).trim().toLowerCase();
+const runde = (x, stellen = 0) => (x === null ? null : Math.round(x * 10 ** stellen) / 10 ** stellen);
+const titel = (x) => (typeof x === 'string' ? x.trim() : '');
+
+// Zeit aus evcc: über MQTT Unix-Sekunden, aus /api/state Text; Ergebnis ms oder null
+function zeitMs(x) {
+  let ms = null;
+  if (typeof x === 'number' && Number.isFinite(x)) ms = x > 1e12 ? x : x * 1000;
+  else if (typeof x === 'string' && x.trim() !== '') ms = Date.parse(x);
+  return Number.isFinite(ms) && ms >= ZEIT_AB ? ms : null;
+}
+
+function ladepunkte(a) {
+  return a && Array.isArray(a.loadpoints) ? a.loadpoints.filter(istObjekt) : [];
+}
+
+// ---------- Autos
+function baueAuto(eintrag, standT, a, tbAuto, mitEvcc) {
+  const name = norm(eintrag.name);
+  const lp = mitEvcc ? ladepunkte(a).find((l) => name !== '' && norm(l.vehicleTitle) === name && l.connected === true) : null;
+  const angesteckt = mitEvcc ? !!lp : null;
+  let zustand = null;
+  if (eintrag.laedt) zustand = 'lädt';
+  else if (lp) zustand = 'angesteckt';
+  else if (tbAuto && tbAuto.schlaeft === true) zustand = 'schläft';
+  else if (tbAuto && tbAuto.schlaeft === false) zustand = 'wach';
+
+  let ziel = null;
+  if (lp) ziel = zahl(lp.effectiveLimitSoc);
+  else if (mitEvcc && istObjekt(a.vehicles)) {
+    const fz = Object.values(a.vehicles).find((v) => istObjekt(v) && norm(v.title) === name && name !== '');
+    if (fz) ziel = zahl(fz.limitSoc);
+  }
+
+  let planStart = null;
+  let planEnde = null;
+  if (lp) {
+    planStart = zeitMs(lp.planProjectedStart);
+    planEnde = zeitMs(lp.planProjectedEnd);
+    if (planStart === null && planEnde === null) planEnde = zeitMs(lp.effectivePlanTime);
+  }
+
+  return {
+    soc: eintrag.soc,
+    km: eintrag.km,
+    laedt: eintrag.laedt,
+    alt: eintrag.alt,
+    stand_t: typeof standT === 'number' ? standT : null,
+    zustand,
+    angesteckt,
+    leistung_w: lp ? runde(zahl(lp.chargePower)) : null,
+    ziel: runde(ziel),
+    plan_start: planStart,
+    plan_ende: planEnde,
+    ladung: lp ? { wh: runde(zahl(lp.sessionEnergy)), eur: runde(zahl(lp.sessionPrice), 2), sonne: runde(zahl(lp.sessionSolarPercentage)) } : null,
+    km_stand: lp ? runde(zahl(lp.vehicleOdometer)) : null,
+  };
+}
+
+// ---------- Wärmepumpe
+function betriebsart(w) {
+  if (w.Heatpump_State === null && w.Compressor_Freq === null) return null;
+  if (w.Heatpump_State === 0) return 'Aus';
+  if (w.Defrosting_State === 1) return 'Abtauen';
+  if (w.ThreeWay_Valve_State === 1) return 'Warmwasser';
+  if (w.Compressor_Freq !== null && w.Compressor_Freq > 0) return w.Operating_Mode_State === 1 ? 'Kühlen' : 'Heizen';
+  return 'Bereit';
+}
+
+function baueWp(elektrisch, wp, wpZeit, jetzt) {
+  const w = {};
+  for (const k of ['Main_Outlet_Temp', 'Main_Inlet_Temp', 'Outside_Temp', 'Compressor_Freq', 'DHW_Temp', 'Defrosting_State',
+    'ThreeWay_Valve_State', 'Heatpump_State', 'Operating_Mode_State', 'cop']) w[k] = istObjekt(wp) ? zahl(wp[k]) : null;
+  const laeuft = w.Compressor_Freq !== null && w.Compressor_Freq > 0;
+  return {
+    w: elektrisch,
+    waerme_w: laeuft && elektrisch !== null && w.cop !== null ? Math.round(elektrisch * w.cop) : null,
+    cop: runde(w.cop, 2),
+    vorlauf: w.Main_Outlet_Temp,
+    ruecklauf: w.Main_Inlet_Temp,
+    aussen: w.Outside_Temp,
+    verdichter_hz: w.Compressor_Freq,
+    warmwasser: w.DHW_Temp,
+    abtauen: w.Defrosting_State === null ? null : w.Defrosting_State === 1,
+    betriebsart: betriebsart(w),
+    alt: istObjekt(wp) && typeof wpZeit === 'number' && jetzt - wpZeit > WP_ALT_MS,
+  };
+}
+
+// ---------- Netz: Preise der nächsten 24 Stunden in ct, günstigste und teuerste Zeit (erster Abschnitt mit dem Preis)
+function preise(a, jetzt) {
+  const roh = a && a.forecast && Array.isArray(a.forecast.grid) ? a.forecast.grid : null;
+  if (!roh) return null;
+  const aus = [];
+  for (const e of roh) {
+    if (!Array.isArray(e)) continue;
+    const von = (Number(e[0]) * 1000 - jetzt) / 3600000;
+    const bis = (Number(e[1]) * 1000 - jetzt) / 3600000;
+    const p = Number(e[2]);
+    if (![von, bis, p].every(Number.isFinite) || bis <= 0 || von >= PREIS_H || bis <= von) continue;
+    aus.push([runde(Math.max(0, von), 3), runde(Math.min(PREIS_H, bis), 3), runde(p * 100, 1)]);
+  }
+  aus.sort((x, y) => x[0] - y[0]);
+  return aus.length ? aus : null;
+}
+
+function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E, jetzt }) {
+  const mitEvcc = !!ev && istObjekt(a);
+  const t = tag || {};
+  const z = (k) => (typeof t[k] === 'number' ? t[k] : null);
+  const seit = typeof t.seit === 'number' ? t.seit : null;
+  const cfg = (E && E.ladepunkte) || {};
+  const lps = mitEvcc ? ladepunkte(a) : [];
+
+  // Autos
+  const detailAutos = {};
+  (autos || []).forEach((eintrag, i) => {
+    detailAutos[eintrag.name] = baueAuto(eintrag, autoZeiten && autoZeiten[i], a, tb && tb[eintrag.name], mitEvcc);
+  });
+
+  // Speicher
+  const akku = ringe.akku;
+  const kap = mitEvcc ? zahl(ev.akku.kap_kwh) : null;
+  const verlauf = p && Array.isArray(p.soc) && p.soc.length ? p.soc : null;
+  let hoch = null;
+  let tief = null;
+  if (verlauf) {
+    let iH = 0;
+    let iT = 0;
+    verlauf.forEach((q, i) => { if (q[1] > verlauf[iH][1]) iH = i; if (q[1] < verlauf[iT][1]) iT = i; });
+    hoch = { h: verlauf[iH][0], soc: verlauf[iH][1] };
+    tief = { h: verlauf[iT][0], soc: verlauf[iT][1] };
+  }
+  const speicher = {
+    soc: akku.soc,
+    w: akku.w,
+    kap_kwh: kap,
+    inhalt_kwh: kap !== null && akku.soc !== null ? runde((kap * akku.soc) / 100, 1) : null,
+    verlauf,
+    hoch,
+    tief,
+    heute_geladen_wh: z('akku_geladen_wh'),
+    heute_entladen_wh: z('akku_entladen_wh'),
+    seit,
+  };
+
+  // PV
+  const sol = mitEvcc && a.forecast && istObjekt(a.forecast.solar) ? a.forecast.solar : null;
+  const sonne = sol ? plan.baueSonne(a.forecast, jetzt) : [];
+  const pv = {
+    w: ringe.pv.w,
+    heute_wh: z('pv_wh'),
+    seit,
+    erwartet_heute_wh: sol && istObjekt(sol.today) ? runde(zahl(sol.today.energy)) : null,
+    erwartet_morgen_wh: sol && istObjekt(sol.tomorrow) ? runde(zahl(sol.tomorrow.energy)) : null,
+    verlauf: sonne.length ? sonne : null,
+  };
+
+  // Netz
+  const pr = mitEvcc ? preise(a, jetzt) : null;
+  let guenstig = null;
+  let teuer = null;
+  if (pr) {
+    for (const [von, , ct] of pr) {
+      if (!guenstig || ct < guenstig.ct) guenstig = { h: von, ct };
+      if (!teuer || ct > teuer.ct) teuer = { h: von, ct };
+    }
+  }
+  const str = mitEvcc && istObjekt(a.grid) && Array.isArray(a.grid.currents) ? a.grid.currents.map((x) => runde(zahl(x), 1)) : null;
+  const netz = {
+    w: ringe.netz.w,
+    preis_ct: mitEvcc ? ev.preis_ct : null,
+    preise: pr,
+    guenstig,
+    teuer,
+    stroeme: str && str.length ? str : null,
+    heute_bezug_wh: z('netz_bezug_wh'),
+    heute_eingespeist_wh: z('netz_eingespeist_wh'),
+    seit,
+  };
+
+  // Wallbox: je Ladepunkt aus der Konfiguration
+  const wallbox = (Array.isArray(cfg.wallbox) ? cfg.wallbox : []).map((name) => {
+    const l = lps.find((x) => titel(x.title) === titel(name));
+    if (!l) return { name: titel(name), zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null };
+    const w = runde(zahl(l.chargePower));
+    const verbunden = l.connected === true;
+    const fz = titel(l.vehicleTitle);
+    return {
+      name: titel(name),
+      zustand: w !== null && w > 100 ? 'lädt' : verbunden ? 'angesteckt' : 'frei',
+      auto: verbunden && fz !== '' ? fz : null,
+      w,
+      modus: typeof l.mode === 'string' && l.mode !== '' ? (Object.prototype.hasOwnProperty.call(MODUS, l.mode) ? MODUS[l.mode] : l.mode) : null,
+      ladung_wh: runde(zahl(l.sessionEnergy)),
+      heute_wh: runde(zahl(l.todayEnergy)),
+    };
+  });
+
+  // Haus: Verbrauch wie der Ring; Warmwasser ist darin enthalten, Wärmepumpe und Wallbox nicht
+  const wwTitel = titel(cfg.warmwasser);
+  const wwLp = wwTitel !== '' ? lps.find((x) => titel(x.title) === wwTitel) : null;
+  const ww = wwLp ? runde(zahl(wwLp.chargePower)) : null;
+  const hausW = ringe.haus.w;
+  const anteil = mitEvcc ? zahl(a.greenShareHome) : null;
+  const haus = {
+    w: hausW,
+    wp_w: ringe.wp.w,
+    warmwasser_w: ww,
+    wallbox_w: ringe.wall.w,
+    uebrig_w: hausW === null ? null : Math.max(0, hausW - (ww || 0)),
+    sonne_anteil: anteil === null ? null : runde(Math.max(0, Math.min(1, anteil)), 2),
+    heute_wh: z('haus_wh'),
+    seit,
+  };
+
+  return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt), pv, netz, wallbox, haus };
+}
+
+module.exports = { baue, zeitMs };

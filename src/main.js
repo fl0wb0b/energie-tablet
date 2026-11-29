@@ -5,6 +5,7 @@ const einstellungen = require('./einstellungen.js');
 const { hole } = require('./abruf.js');
 const sammler = require('./sammler.js');
 const stand = require('./stand.js');
+const tageszaehler = require('./tageszaehler.js');
 const server = require('./server.js');
 
 const log = (t) => console.log(`${new Date().toISOString()} ${t}`);
@@ -19,15 +20,21 @@ async function main() {
     return 1;
   }
   const s = sammler.starte({ E, hole, log });
+  const zaehler = tageszaehler.erstelle({ ordner: E.daten.ordner });
+  const baueStand = () => stand.baue({ roh: s.roh(), zeiten: s.zeiten(), jetzt: Date.now(), E, zaehler });
+  // Der Tageszähler zählt bei jedem Lauf von stand.baue; damit er auch ohne Anfragen (Tablet aus) weiterzählt,
+  // läuft der Stand zusätzlich alle 10 s (unter der Lückengrenze von 60 s)
+  const zaehlTakt = setInterval(() => { try { baueStand(); } catch { /* nächster Takt */ } }, 10000);
   let srv;
   try {
     srv = await server.starte({
       E,
-      stand: () => stand.baue({ roh: s.roh(), zeiten: s.zeiten(), jetzt: Date.now(), E }),
+      stand: baueStand,
       tick: s.tick,
       seitenOrdner: path.join(__dirname, '..', 'seite'),
     });
   } catch {
+    clearInterval(zaehlTakt);
     s.stopp();
     log('Server konnte nicht starten');
     return 1;
@@ -40,6 +47,7 @@ async function main() {
     process.on('SIGTERM', ende);
     process.on('SIGINT', ende);
   });
+  clearInterval(zaehlTakt);
   s.stopp();
   await srv.stopp();
   log('beendet');

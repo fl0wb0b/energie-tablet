@@ -174,4 +174,4 @@ function baue(antwortEvcc, jetztMs, autoNamen) {
   };
 }
 
-module.exports = { baue };
+module.exports = { baue, baueSonne, baueMarken };
