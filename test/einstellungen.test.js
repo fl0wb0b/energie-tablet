@@ -72,6 +72,10 @@ test('daten.ordner nicht leer', () => {
   assert.match(pruefe(mit({ daten: { ordner: '' } })).join(), /daten\.ordner/);
 });
 
+test('zusätzlicher Schlüssel unter quellen ist kein Mangel', () => {
+  assert.deepEqual(pruefe(mit({ quellen: { ...beispiel.quellen, mehr: 'x' } })), []);
+});
+
 test('unbekannter Schlüssel oben ist ein Mangel', () => {
   assert.match(pruefe(mit({ extra: 1 })).join(), /extra/);
 });
@@ -82,7 +86,9 @@ test('kein Objekt', () => {
 });
 
 test('lade: liest Datei, wirft bei Mängeln und kaputtem JSON', () => {
-  const dir = fs.mkdtempSync(path.join(__dirname, '..', '..', 'tablet_arbeit', 'et-'));
+  const tmp = path.join(__dirname, 'tmp');
+  fs.mkdirSync(tmp, { recursive: true });
+  const dir = fs.mkdtempSync(path.join(tmp, 'et-'));
   try {
     const ok = path.join(dir, 'ok.json');
     fs.writeFileSync(ok, JSON.stringify(beispiel));

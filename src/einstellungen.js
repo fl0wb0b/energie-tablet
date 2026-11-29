@@ -45,9 +45,6 @@ function pruefe(obj) {
       const fehler = pruefeQuelle(obj.quellen[q]);
       if (fehler) m.push(`quellen.${q}: ${fehler}`);
     }
-    for (const k of Object.keys(obj.quellen)) {
-      if (!QUELLEN.includes(k)) m.push(`quellen.${k}: unbekannter Schlüssel`);
-    }
   }
 
   if (!istObjekt(obj.ladepunkte)) {
