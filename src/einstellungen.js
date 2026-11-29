@@ -4,9 +4,10 @@
 const fs = require('node:fs');
 
 // bilder_holen gibt es nicht mehr; steht es noch in einer alten Datei, ist das kein Mangel
-const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'bilder_holen'];
+const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'venus', 'bilder_holen'];
 const QUELLEN = ['evcc', 'wpapp', 'teslable']; // evcc nur ohne mqtt Pflicht
 const MQTT = ['host', 'port', 'benutzer', 'evcc', 'wp', 'cop'];
+const VENUS = ['host', 'port', 'akku']; // Broker der Victron-Anlage: nur abonnieren; die Kennung der Anlage steht nie hier
 const OKTETT = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const IPV4 = new RegExp(`^${OKTETT}(\\.${OKTETT}){3}$`);
 const WURZEL = /^[^/#+\s]+(\/[^/#+\s]+)*$/; // Themenwurzel ohne Platzhalter, ohne / am Rand
@@ -63,6 +64,18 @@ function pruefe(obj) {
       if (mq.cop !== undefined && (typeof mq.cop !== 'string' || !WURZEL.test(mq.cop))) {
         m.push('mqtt.cop: muss ein Thema ohne #, + und / am Rand sein');
       }
+    }
+  }
+
+  // Zellspannungen vom Broker der Victron-Anlage (optional); akku ist die Instanz des Akkus
+  if (obj.venus !== undefined) {
+    const v = obj.venus;
+    if (!istObjekt(v)) m.push('venus: muss ein Objekt sein');
+    else {
+      for (const k of Object.keys(v)) if (!VENUS.includes(k)) m.push(`venus.${k}: unbekannter Schlüssel`);
+      if (typeof v.host !== 'string' || !IPV4.test(v.host)) m.push('venus.host: muss eine IPv4-Adresse sein');
+      if (!Number.isInteger(v.port) || v.port < 1 || v.port > 65535) m.push('venus.port: muss eine ganze Zahl von 1 bis 65535 sein');
+      if (!Number.isInteger(v.akku) || v.akku < 0 || v.akku > 999999) m.push('venus.akku: muss eine ganze Zahl von 0 bis 999999 sein');
     }
   }
 

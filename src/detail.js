@@ -7,12 +7,16 @@
 
 const plan = require('./plan.js');
 const { zahl, istObjekt } = require('./quellen/hilfen.js');
+const venusQuelle = require('./quellen/venus.js');
 
 // HeishaMon sendet alles etwa alle 300 s neu, dazwischen nur Änderungen: zwei Runden plus Luft
 const WP_ALT_MS = 660000;
 const PREIS_H = 24;
 const MODUS = { off: 'aus', pv: 'Sonne', minpv: 'Min + Sonne', now: 'schnell' };
 const ZEIT_AB = Date.UTC(2000, 0, 1); // ältere Zeiten (etwa die Nullzeit 0001-01-01 von evcc) gelten nicht
+const TAGE_MIN = 3; // heute, morgen, übermorgen immer
+const TAGE_MAX = 5; // weitere nur, wenn die Vorhersage den Tag ganz enthält
+const SONNE_TAGE = ['today', 'tomorrow', 'dayAfterTomorrow'];
 
 const norm = (s) => String(s == null ? '' : s).trim().toLowerCase();
 const runde = (x, stellen = 0) => (x === null ? null : Math.round(x * 10 ** stellen) / 10 ** stellen);
@@ -73,6 +77,14 @@ function baueAuto(eintrag, standT, a, tbAuto, mitEvcc) {
   };
 }
 
+// ---------- Zellspannungen; venus undefined = nicht konfiguriert (alles null)
+function zellen(venus, zeit, jetzt) {
+  if (venus === undefined) return { zelle_min_v: null, zelle_max_v: null, spannung_v: null, zellen_alt: null };
+  const v = istObjekt(venus) ? venus : {};
+  const werte = { zelle_min_v: runde(zahl(v.zelle_min_v), 3), zelle_max_v: runde(zahl(v.zelle_max_v), 3), spannung_v: runde(zahl(v.spannung_v), 2) };
+  return { ...werte, zellen_alt: venusQuelle.istAlt(werte, zeit, jetzt) };
+}
+
 // ---------- Wärmepumpe
 function betriebsart(w) {
   if (w.Heatpump_State === null && w.Compressor_Freq === null) return null;
@@ -122,7 +134,82 @@ function preise(a, jetzt) {
   return aus.length ? aus : null;
 }
 
-function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E, jetzt }) {
+// ---------- Wetter: Temperaturvorhersage von evcc ([beginn, ende, wert], Unix-Sekunden), sortiert und geprüft
+function vorhersage(a) {
+  const roh = a && a.forecast && Array.isArray(a.forecast.temperature) ? a.forecast.temperature : [];
+  const aus = [];
+  for (const e of roh) {
+    if (!Array.isArray(e) || e.length < 3) continue;
+    const [b, en, c] = e;
+    if (![b, en, c].every((x) => typeof x === 'number' && Number.isFinite(x)) || en <= b) continue;
+    aus.push([b * 1000, en * 1000, c]);
+  }
+  return aus.sort((x, y) => x[0] - y[0]);
+}
+
+// Mitternacht (Ortszeit) des Tages von ms, plus n Tage
+function mitternacht(ms, n = 0) {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + n);
+  return d.getTime();
+}
+
+function baueWetter(jetztWerte, tagHell, a, mitEvcc, jetzt) {
+  const j = istObjekt(jetztWerte) ? jetztWerte : {};
+  const w = (k, stellen) => runde(zahl(j[k]), stellen);
+  const reihe = mitEvcc ? vorhersage(a) : [];
+  // Verlauf: von jetzt bis zum Ende (Stunden ab jetzt); je Abschnitt sein Beginn, dazu das Ende des letzten
+  const zukunft = reihe.filter((e) => e[1] > jetzt);
+  let verlauf = zukunft.map((e) => [runde(Math.max(0, (e[0] - jetzt) / 3600000), 3), runde(e[2], 1)]);
+  if (verlauf.length) verlauf.push([runde((zukunft[zukunft.length - 1][1] - jetzt) / 3600000, 3), verlauf[verlauf.length - 1][1]]);
+  // gleiche Zeit doppelt (Abschnitte, die sich überdecken): der erste gilt
+  verlauf = verlauf.filter((q, i) => i === 0 || q[0] > verlauf[i - 1][0]);
+  if (verlauf.length < 2) verlauf = null;
+  let hoch = null;
+  let tief = null;
+  if (verlauf) {
+    let iH = 0;
+    let iT = 0;
+    verlauf.forEach((q, i) => { if (q[1] > verlauf[iH][1]) iH = i; if (q[1] < verlauf[iT][1]) iT = i; });
+    hoch = { h: verlauf[iH][0], c: verlauf[iH][1] };
+    tief = { h: verlauf[iT][0], c: verlauf[iT][1] };
+  }
+  // Je Tag (Ortszeit): tiefste und höchste Temperatur aller Abschnitte, die an diesem Tag beginnen; Sonnenertrag
+  const tage = [];
+  if (mitEvcc) {
+    const sol = a.forecast && istObjekt(a.forecast.solar) ? a.forecast.solar : null;
+    const ende = reihe.length ? Math.max(...reihe.map((e) => e[1])) : -Infinity;
+    for (let i = 0; i < TAGE_MAX; i++) {
+      const von = mitternacht(jetzt, i);
+      const bis = mitternacht(jetzt, i + 1);
+      if (i >= TAGE_MIN && ende < bis) break;
+      const werte = reihe.filter((e) => e[0] >= von && e[0] < bis).map((e) => e[2]);
+      const s = sol && i < SONNE_TAGE.length && istObjekt(sol[SONNE_TAGE[i]]) ? runde(zahl(sol[SONNE_TAGE[i]].energy)) : null;
+      tage.push({
+        beginn: von,
+        min_c: werte.length ? runde(Math.min(...werte), 1) : null,
+        max_c: werte.length ? runde(Math.max(...werte), 1) : null,
+        sonne_wh: s,
+      });
+    }
+  }
+  return {
+    temp: w('temp', 1),
+    wolken: w('wolken', 0),
+    rh: w('rh', 0),
+    wind: w('wind', 1),
+    taupunkt: w('taupunkt', 1),
+    alt: j.alt === true,
+    tag: tagHell !== false,
+    verlauf,
+    hoch,
+    tief,
+    tage,
+  };
+}
+
+function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E, jetzt, venus, venusZeit, wetterJetzt, tagHell }) {
   const mitEvcc = !!ev && istObjekt(a);
   const t = tag || {};
   const z = (k) => (typeof t[k] === 'number' ? t[k] : null);
@@ -160,6 +247,8 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     heute_geladen_wh: z('akku_geladen_wh'),
     heute_entladen_wh: z('akku_entladen_wh'),
     seit,
+    // Zellspannungen vom Broker der Victron-Anlage (nur mit venus in der Konfiguration; zellen_alt dann true/false)
+    ...zellen(E && E.venus ? venus : undefined, venusZeit, jetzt),
   };
 
   // PV
@@ -232,7 +321,8 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     seit,
   };
 
-  return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt), pv, netz, wallbox, haus };
+  return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt), pv, netz, wallbox, haus,
+    wetter: baueWetter(wetterJetzt, tagHell, a, mitEvcc, jetzt) };
 }
 
 // Block gleicher Form mit lauter null, falls baue() einmal wirft; /api/stand soll weiter antworten
@@ -247,12 +337,14 @@ function leer({ autos, E } = {}) {
   const namen = E && E.ladepunkte && Array.isArray(E.ladepunkte.wallbox) ? E.ladepunkte.wallbox : [];
   return {
     autos: detailAutos,
-    speicher: nur(['soc', 'w', 'kap_kwh', 'inhalt_kwh', 'verlauf', 'hoch', 'tief', 'heute_geladen_wh', 'heute_entladen_wh', 'seit']),
+    speicher: nur(['soc', 'w', 'kap_kwh', 'inhalt_kwh', 'verlauf', 'hoch', 'tief', 'heute_geladen_wh', 'heute_entladen_wh', 'seit',
+      'zelle_min_v', 'zelle_max_v', 'spannung_v', 'zellen_alt']),
     wp: nur(['w', 'waerme_w', 'cop', 'vorlauf', 'ruecklauf', 'aussen', 'verdichter_hz', 'warmwasser', 'abtauen', 'betriebsart', 'alt']),
     pv: nur(['w', 'heute_wh', 'seit', 'erwartet_heute_wh', 'erwartet_morgen_wh', 'verlauf']),
     netz: nur(['w', 'preis_ct', 'preise', 'guenstig', 'teuer', 'stroeme', 'heute_bezug_wh', 'heute_eingespeist_wh', 'seit']),
     wallbox: namen.map((name) => ({ name: titel(name), ...nur(['zustand', 'auto', 'w', 'modus', 'ladung_wh', 'heute_wh']) })),
     haus: nur(['w', 'wp_w', 'warmwasser_w', 'wallbox_w', 'uebrig_w', 'sonne_anteil', 'heute_wh', 'seit']),
+    wetter: nur(['temp', 'wolken', 'rh', 'wind', 'taupunkt', 'alt', 'tag', 'verlauf', 'hoch', 'tief', 'tage']),
   };
 }
 

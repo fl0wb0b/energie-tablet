@@ -153,7 +153,10 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     preis_ct: ev ? ev.preis_ct : null,
     bewegung: E ? E.bewegung : null,
     meldungen,
-    detail: baueDetail({ a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt }),
+    detail: baueDetail({
+      a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
+      venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: istTag(ev ? r.evcc : null, jetzt),
+    }),
   };
 }
 

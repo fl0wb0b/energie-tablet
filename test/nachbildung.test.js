@@ -79,3 +79,24 @@ test('Nachbildung: Broker spielt auch die Themen der Wärmepumpe ab; der Sammler
     await bis(() => s.zeiten().wp > t0, 2000);
   } finally { s.stopp(); await b.stopp(); web.close(); }
 });
+
+test('Nachbildung: Zellspannungen über eine zweite Verbindung; nur die drei Themen, nie ein PUBLISH an den Broker', async () => {
+  const b = await starteBroker({ taktMs: 150 });
+  const web = await starteHttp(0);
+  const q = `http://127.0.0.1:${web.address().port}`;
+  const log = [];
+  const s = sammler.starte({ E: { mqtt: { host: '127.0.0.1', port: b.port }, venus: { host: '127.0.0.1', port: b.port, akku: 512 }, quellen: { wpapp: q, teslable: q } },
+    hole, log: (t) => log.push(t), umgebung: {} });
+  try {
+    await bis(() => s.roh().venus && s.roh().venus.spannung_v !== null && s.roh().venus.zelle_max_v !== null && s.roh().venus.zelle_min_v !== null);
+    assert.deepEqual(s.roh().venus, { zelle_min_v: 3.312, zelle_max_v: 3.341, spannung_v: 53.14 }, 'Instanz 513 und Soc zählen nicht');
+    const t0 = s.zeiten().venus;
+    await bis(() => s.zeiten().venus > t0, 2000);
+    assert.equal(b.verbindungen(), 2);
+    const e = b.empfangen();
+    assert.equal(e[3] || 0, 0, 'kein PUBLISH, also auch kein Wachhalte-Befehl');
+    assert.equal(e[8], 2, 'je Verbindung ein SUBSCRIBE');
+    assert.ok(!JSON.stringify(s.roh()).includes('c0ffee'));
+  } finally { s.stopp(); await b.stopp(); web.close(); }
+  assert.ok(!/127\.0\.0\.1|c0ffee|FEHLER/.test(log.join('\n')));
+});

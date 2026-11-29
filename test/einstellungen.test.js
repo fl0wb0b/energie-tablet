@@ -131,6 +131,22 @@ test('mqtt: Meldungen nennen nie den Wert', () => {
   assert.doesNotMatch(t, /geheim|p0rt|77|qxz/);
 });
 
+test('venus: optional; host IPv4, port und akku (ganze Zahl) Pflicht, sonst nichts; Meldungen nur mit Schlüsselpfad', () => {
+  const m = (x) => pruefe(mit({ venus: x })).join('\n');
+  assert.deepEqual(pruefe(mit({ venus: { host: '192.0.2.11', port: 1883, akku: 512 } })), []);
+  assert.deepEqual(pruefe(mit({ venus: { host: '192.0.2.11', port: 1, akku: 0 } })), []);
+  assert.ok(beispiel.venus === undefined || pruefe(beispiel).length === 0);
+  for (const x of ['x', [], null, 5]) assert.match(m(x), /^venus: muss ein Objekt sein/, String(x));
+  for (const h of [undefined, '', 'venus.local', '256.1.1.1', '10.0.0', ' 10.0.0.1', 10]) {
+    assert.match(m({ host: h, port: 1883, akku: 512 }), /^venus\.host: /m, String(h));
+  }
+  for (const p of [undefined, 0, 65536, 1.5, '1883']) assert.match(m({ host: '10.0.0.1', port: p, akku: 512 }), /^venus\.port: /m, String(p));
+  for (const a of [undefined, -1, 1.5, '512', null, 1e7]) assert.match(m({ host: '10.0.0.1', port: 1883, akku: a }), /^venus\.akku: /m, String(a));
+  assert.match(m({ host: '10.0.0.1', port: 1883, akku: 512, kennung: 'x' }), /^venus\.kennung: unbekannter Schlüssel/m);
+  const t = pruefe(mit({ venus: { host: 'geheim.invalid', port: 'p0rt', akku: 'a77x' } })).join('\n');
+  assert.doesNotMatch(t, /geheim|p0rt|a77x/);
+});
+
 test('bewegung: voll, ruhig oder aus', () => {
   assert.match(pruefe(mit({ bewegung: 'wild' })).join(), /bewegung/);
   for (const b of ['voll', 'ruhig', 'aus']) assert.deepEqual(pruefe(mit({ bewegung: b })), []);

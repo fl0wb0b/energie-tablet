@@ -49,10 +49,10 @@ const eingabe = (ueber = {}) => ({
   ...ueber,
 });
 
-test('Stand hat detail mit allen sieben Ansichten; keine Kennungen, keine Adressen', () => {
+test('Stand hat detail mit allen acht Ansichten; keine Kennungen, keine Adressen', () => {
   const s = stand.baue(eingabe());
   assert.deepEqual(Object.keys(s).sort(), ['autos', 'bewegung', 'detail', 'meldungen', 'plan', 'preis_ct', 'ringe', 't', 'temperaturen', 'wetter']);
-  assert.deepEqual(Object.keys(s.detail), ['autos', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus']);
+  assert.deepEqual(Object.keys(s.detail), ['autos', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter']);
   assert.deepEqual(Object.keys(s.detail.autos), ['Model 3', 'Model Y']);
   const t = JSON.stringify(s.detail);
   assert.ok(!/TESTVIN|XXX|vin|db:\d|192\.0\.2|http|limitSoc|mode"/i.test(t), t);
@@ -260,7 +260,7 @@ test('Wirft detail.baue, antwortet stand.baue trotzdem: Block detail gleicher Fo
   assert.deepEqual(Object.keys(d.detail), Object.keys(normal));
   assert.deepEqual(Object.keys(d.detail.autos), Object.keys(normal.autos));
   assert.deepEqual(Object.keys(d.detail.autos['Model 3']), Object.keys(normal.autos['Model 3']));
-  for (const k of ['speicher', 'wp', 'pv', 'netz', 'haus']) {
+  for (const k of ['speicher', 'wp', 'pv', 'netz', 'haus', 'wetter']) {
     assert.deepEqual(Object.keys(d.detail[k]), Object.keys(normal[k]), k);
     assert.ok(Object.values(d.detail[k]).every((x) => x === null), `${k} lauter null`);
   }
@@ -268,4 +268,132 @@ test('Wirft detail.baue, antwortet stand.baue trotzdem: Block detail gleicher Fo
   assert.deepEqual(d.detail.wallbox.map((x) => x.name), normal.wallbox.map((x) => x.name));
   assert.ok(d.detail.wallbox.every((x) => Object.entries(x).every(([k, v]) => k === 'name' || v === null)));
   assert.equal(d.ringe.pv.w, 6200, 'der übrige Stand bleibt');
+});
+
+// ---------- Zellspannungen (Broker der Victron-Anlage)
+const VENUS = { zelle_min_v: 3.312, zelle_max_v: 3.341, spannung_v: 53.14 };
+const mitVenus = (ueber = {}) => {
+  const e = eingabe();
+  e.E = { ...E, venus: { host: '192.0.2.11', port: 1883, akku: 512 } };
+  e.roh.venus = { ...VENUS };
+  e.zeiten.venus = JETZT - 5000;
+  return Object.assign(e, ueber);
+};
+
+test('Speicher: Zellspannungen aus dem Broker der Anlage, alt nach 120 s, ohne venus null', () => {
+  const sp = stand.baue(mitVenus()).detail.speicher;
+  assert.equal(sp.zelle_min_v, 3.312); assert.equal(sp.zelle_max_v, 3.341); assert.equal(sp.spannung_v, 53.14);
+  assert.equal(sp.zellen_alt, false);
+  const e = mitVenus(); e.zeiten.venus = JETZT - 120001;
+  const a = stand.baue(e).detail.speicher;
+  assert.equal(a.zellen_alt, true); assert.equal(a.zelle_min_v, 3.312, 'Wert bleibt, nur alt');
+  // ohne venus in der Konfiguration: alles null, auch wenn roh etwas hätte
+  const o = stand.baue(eingabe()).detail.speicher;
+  assert.deepEqual([o.zelle_min_v, o.zelle_max_v, o.spannung_v, o.zellen_alt], [null, null, null, null]);
+  // konfiguriert, Verbindung steht nicht (Sammler liefert lauter null): null, nicht alt
+  const n = mitVenus(); n.roh.venus = { zelle_min_v: null, zelle_max_v: null, spannung_v: null }; n.zeiten.venus = null;
+  const b = stand.baue(n).detail.speicher;
+  assert.deepEqual([b.zelle_min_v, b.zelle_max_v, b.spannung_v, b.zellen_alt], [null, null, null, false]);
+  // evcc veraltet: die Zellspannungen hängen nicht an evcc
+  const ev = mitVenus(); ev.zeiten.evcc = JETZT - 31000;
+  const c = stand.baue(ev).detail.speicher;
+  assert.equal(c.soc, null); assert.equal(c.zelle_max_v, 3.341);
+  // keine Meldung in der Fußzeile, ob mit oder ohne Anlage
+  assert.deepEqual(stand.baue(n).meldungen, stand.baue(eingabe()).meldungen);
+  assert.ok(!stand.baue(n).meldungen.some((m) => /venus|zell/i.test(m)));
+});
+
+// ---------- Wetter
+// Temperaturvorhersage wie bei evcc: [beginn, ende, wert] in Unix-Sekunden, 15-Minuten-Schritte, ab 20 h vor jetzt
+// bis 100 h danach; Werte erdacht (Tagesgang um eine Grundlinie, die je Tag um 1 K steigt)
+const TAG_MS = 86400000;
+function temperaturen(vonH = -20, bisH = 100) {
+  const a = Math.floor((JETZT + vonH * 3600e3) / 900e3) * 900;
+  const aus = [];
+  for (let s = a; s < S(JETZT + bisH * 3600e3); s += 900) {
+    const d = new Date(s * 1000);
+    const h = d.getHours() + d.getMinutes() / 60;
+    const tag = Math.floor((s * 1000 - JETZT) / TAG_MS);
+    aus.push([s, s + 900, Math.round((tag - 2 + 4 * Math.sin(((h - 9) / 24) * 2 * Math.PI)) * 10) / 10]);
+  }
+  return aus;
+}
+const mitWetter = (wetter, vorhersage = temperaturen()) => {
+  const e = eingabe();
+  e.roh.evcc.forecast.temperature = vorhersage;
+  e.roh.evcc.forecast.solar.dayAfterTomorrow = { energy: 4100 };
+  if (wetter) e.roh.wpapp = { ...wpapp, wetter };
+  return e;
+};
+const mitternacht = (ms, plus = 0) => { const d = new Date(ms); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + plus); return d.getTime(); };
+
+test('Wetter jetzt: aus der WP-App (Temperatur, Bewölkung, Luftfeuchte, Wind, Taupunkt), Tag/Nacht wie im Kopf', () => {
+  const t = JETZT - 60000;
+  const s = stand.baue(mitWetter({ temp: { wert: 0.65, t }, wolken: { wert: 55, t }, rh: { wert: 81.4, t }, wind: { wert: 3.44, t }, taupunkt: { wert: -2.26, t } }));
+  const w = s.detail.wetter;
+  assert.deepEqual([w.temp, w.wolken, w.rh, w.wind, w.taupunkt, w.alt], [0.7, 55, 81, 3.4, -2.3, false]);
+  assert.equal(w.tag, s.wetter.tag);
+  const alt = stand.baue(mitWetter({ temp: { wert: 0.65, t }, rh: { wert: 80, t: JETZT - 3600001 } })).detail.wetter;
+  assert.equal(alt.alt, true);
+  assert.equal(alt.wind, null);
+  // WP-App veraltet: jetzt ohne Werte
+  const e = mitWetter(null); e.zeiten.wpapp = JETZT - 120001;
+  const o = stand.baue(e).detail.wetter;
+  assert.deepEqual([o.temp, o.wolken, o.rh, o.wind, o.taupunkt], [null, null, null, null, null]);
+  assert.ok(o.verlauf, 'der Verlauf kommt von evcc, nicht von der WP-App');
+});
+
+test('Wetter Verlauf: von jetzt bis zum Ende der Vorhersage in Stunden, höchster und tiefster Wert mit Zeit', () => {
+  const roh = temperaturen();
+  const w = stand.baue(mitWetter()).detail.wetter;
+  assert.ok(Array.isArray(w.verlauf) && w.verlauf.length > 300);
+  assert.equal(w.verlauf[0][0], 0, 'beginnt jetzt');
+  const ende = (roh[roh.length - 1][1] * 1000 - JETZT) / 3600e3;
+  assert.ok(Math.abs(w.verlauf[w.verlauf.length - 1][0] - ende) < 0.01, 'reicht bis zum Ende der Vorhersage');
+  for (let i = 1; i < w.verlauf.length; i++) assert.ok(w.verlauf[i][0] > w.verlauf[i - 1][0], 'Zeit steigt');
+  // keine Werte aus der Vergangenheit
+  const zukunft = roh.filter((e) => e[1] * 1000 > JETZT).map((e) => e[2]);
+  assert.equal(w.hoch.c, Math.max(...zukunft));
+  assert.equal(w.tief.c, Math.min(...zukunft));
+  assert.equal(w.verlauf.find((p) => p[1] === w.hoch.c)[0], w.hoch.h);
+  assert.equal(w.verlauf.find((p) => p[1] === w.tief.c)[0], w.tief.h);
+  // unsortiert, mit Unsinn: gleiche Kurve
+  const kaputt = [...roh].reverse();
+  kaputt.push(['x', 1, 2], [1, 2], null, [S(JETZT), S(JETZT) + 900, 'warm'], [S(JETZT), S(JETZT) - 900, 3]);
+  assert.deepEqual(stand.baue(mitWetter(null, kaputt)).detail.wetter.verlauf, w.verlauf);
+  // Vorhersage ganz in der Vergangenheit oder leer: kein Verlauf
+  for (const v of [temperaturen(-30, -1), [], 'x', null]) {
+    const o = stand.baue(mitWetter(null, v)).detail.wetter;
+    assert.equal(o.verlauf, null, JSON.stringify(v).slice(0, 30)); assert.equal(o.hoch, null); assert.equal(o.tief, null);
+  }
+});
+
+test('Wetter je Tag: heute, morgen, übermorgen und weitere ganze Tage; tiefste/höchste aus der Vorhersage, Sonnenertrag', () => {
+  const roh = temperaturen();
+  const w = stand.baue(mitWetter()).detail.wetter;
+  const endeMs = roh[roh.length - 1][1] * 1000;
+  // erwartete Tage: die ersten drei immer, danach nur ganz enthaltene
+  let n = 3;
+  while (n < 5 && mitternacht(JETZT, n + 1) <= endeMs) n++;
+  assert.equal(w.tage.length, n);
+  w.tage.forEach((t, i) => {
+    assert.equal(t.beginn, mitternacht(JETZT, i));
+    const werte = roh.filter((e) => e[0] * 1000 >= mitternacht(JETZT, i) && e[0] * 1000 < mitternacht(JETZT, i + 1)).map((e) => e[2]);
+    assert.equal(t.min_c, Math.min(...werte), `Tag ${i} tiefste`);
+    assert.equal(t.max_c, Math.max(...werte), `Tag ${i} höchste`);
+  });
+  assert.deepEqual(w.tage.map((t) => t.sonne_wh), [18400, 9200, 4100, ...Array(n - 3).fill(null)]);
+  // kurze Vorhersage: drei Tage, ohne Werte, wo nichts ist
+  const kurz = stand.baue(mitWetter(null, temperaturen(-1, 20))).detail.wetter;
+  assert.equal(kurz.tage.length, 3);
+  assert.equal(kurz.tage[2].min_c, null); assert.equal(kurz.tage[2].max_c, null);
+  assert.equal(kurz.tage[2].sonne_wh, 4100);
+});
+
+test('Wetter ohne evcc: kein Verlauf, keine Tage; jetzt bleibt', () => {
+  const e = mitWetter(); e.zeiten.evcc = JETZT - 31000;
+  const w = stand.baue(e).detail.wetter;
+  assert.equal(w.verlauf, null); assert.equal(w.hoch, null); assert.equal(w.tief, null);
+  assert.deepEqual(w.tage, []);
+  assert.equal(w.temp, 0.7);
 });

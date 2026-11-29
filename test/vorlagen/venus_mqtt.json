@@ -1,0 +1,7 @@
+[
+{"topic": "N/c0ffee000000/battery/512/System/MinCellVoltage", "retain": false, "payload": "{\"value\": 3.312}"},
+{"topic": "N/c0ffee000000/battery/512/System/MaxCellVoltage", "retain": false, "payload": "{\"value\": 3.341}"},
+{"topic": "N/c0ffee000000/battery/512/Dc/0/Voltage", "retain": false, "payload": "{\"value\": 53.14}"},
+{"topic": "N/c0ffee000000/battery/512/Soc", "retain": false, "payload": "{\"value\": 68}"},
+{"topic": "N/c0ffee000000/battery/513/System/MinCellVoltage", "retain": false, "payload": "{\"value\": 2.9}"}
+]

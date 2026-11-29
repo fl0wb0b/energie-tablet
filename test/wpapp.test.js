@@ -61,8 +61,23 @@ test('W3: Außentemperatur hat ein Alter: frisch false, über 60 min und ohne t 
   assert.equal(T(mitT(JETZT - 61 * 60000), E, JETZT)[0].c, 0.65); // Wert bleibt, nur alt
 });
 
-test('lese: Ergebnis hat temperaturen und wetter', () => {
-  assert.deepEqual(Object.keys(lese(wp, E, JETZT)).sort(), ['temperaturen', 'wetter']);
+test('lese: Ergebnis hat temperaturen, wetter und jetzt', () => {
+  assert.deepEqual(Object.keys(lese(wp, E, JETZT)).sort(), ['jetzt', 'temperaturen', 'wetter']);
+});
+
+test('Jetzt (Wetter-Ansicht): Temperatur, Bewölkung, Luftfeuchte, Wind, Taupunkt; alt, sobald ein vorhandener Wert alt ist', () => {
+  const t = JETZT - 60000;
+  const mit = (wetter) => lese({ ...wp, wetter }, E, JETZT).jetzt;
+  assert.deepEqual(mit({ temp: { wert: -3.2, t }, wolken: { wert: 12, t }, rh: { wert: 81, t }, wind: { wert: 3.4, t }, taupunkt: { wert: -5.9, t } }),
+    { temp: -3.2, wolken: 12, rh: 81, wind: 3.4, taupunkt: -5.9, alt: false });
+  assert.deepEqual(lese(wp, E, JETZT).jetzt, { temp: 0.65, wolken: 55, rh: null, wind: null, taupunkt: null, alt: false }, 'Vorlage ohne die neuen Felder');
+  assert.equal(mit({ temp: { wert: 1, t }, rh: { wert: 80, t: JETZT - 3600001 } }).alt, true, 'Luftfeuchte alt');
+  assert.equal(mit({ temp: { wert: 1, t }, wind: { wert: 2 } }).alt, true, 'Wind ohne Zeit');
+  assert.equal(mit({ temp: { wert: 1, t }, taupunkt: { wert: 'x', t: 0 } }).alt, false, 'kein Wert zählt nicht');
+  assert.deepEqual(mit({ wind: { wert: 0, t } }), { temp: null, wolken: null, rh: null, wind: 0, taupunkt: null, alt: false });
+  assert.equal(mit({}), null);
+  assert.equal(mit({ prognose: { f1: 2 } }), null, 'sonst nichts aus der WP-App');
+  assert.equal(lese({ raeume: wp.raeume }, E, JETZT).jetzt, null);
 });
 
 test('Wetter: Temperatur und Bewölkung mit Alter wie die Außentemperatur', () => {

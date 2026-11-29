@@ -2,8 +2,10 @@
 // Nachbildung der Quellen für Probeläufe und Tests: node quellen_nachbildung.js <http-port> [<mqtt-port>]
 // Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc, WP-App, TeslaBtle).
 // Mit <mqtt-port> läuft dazu ein kleiner MQTT-Broker (nur für Proben und Tests; er sendet als Server PUBLISH):
-// er spielt test/vorlagen/evcc_mqtt.json und wp_mqtt.json (Wärmepumpe, erdacht) ab, sobald abonniert wird, schickt
-// danach im Takt die Momentwerte erneut und zählt <wurzel>/updated (Unix-Sekunden) weiter.
+// er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
+// Victron-Anlage, erdachte Kennung) ab, sobald abonniert wird, schickt danach im Takt die Momentwerte erneut und zählt
+// <wurzel>/updated (Unix-Sekunden) weiter. Derselbe Broker dient für die NAS und die Anlage (zweite Verbindung).
+// empfangen() zählt die Pakete der Klienten je Art (3 = PUBLISH: ein Klient, der nur liest, sendet keines).
 const http = require('node:http');
 const net = require('node:net');
 const fs = require('node:fs');
@@ -45,9 +47,12 @@ function passt(filter, thema) {
   return f.length === t.length;
 }
 
-// starteBroker({port, vorlage, wp, taktMs, wurzel}) → Promise<{port, stopp(), verbindungen()}>
-function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp = path.join(V, 'wp_mqtt.json'), taktMs = 10000, wurzel = 'evcc' } = {}) {
-  const themen = [...JSON.parse(fs.readFileSync(vorlage, 'utf8')), ...(wp ? JSON.parse(fs.readFileSync(wp, 'utf8')) : [])];
+// starteBroker({port, vorlage, wp, venus, taktMs, wurzel}) → Promise<{port, stopp(), verbindungen(), empfangen()}>
+function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp = path.join(V, 'wp_mqtt.json'), venus = path.join(V, 'venus_mqtt.json'),
+  taktMs = 10000, wurzel = 'evcc' } = {}) {
+  const lies = (p) => (p ? JSON.parse(fs.readFileSync(p, 'utf8')) : []);
+  const themen = [...lies(vorlage), ...lies(wp), ...lies(venus)];
+  const arten = {};
   const klienten = new Set();
   let anzahl = 0;
   const updated = () => [`${wurzel}/updated`, String(Math.floor(Date.now() / 1000)), false];
@@ -66,6 +71,7 @@ function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp =
         do { if (i >= puffer.length) return; b = puffer[i++]; len += (b & 127) * mul; mul *= 128; } while (b & 128 && i < 5);
         if (puffer.length < i + len) return;
         const typ = puffer[0] >> 4;
+        arten[typ] = (arten[typ] || 0) + 1;
         const rumpf = puffer.subarray(i, i + len);
         puffer = puffer.subarray(i + len);
         if (typ === 1) sock.write(Buffer.from([0x20, 2, 0, 0]));
@@ -96,6 +102,7 @@ function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp =
   return new Promise((r) => srv.listen(port, '127.0.0.1', () => r({
     port: srv.address().port,
     verbindungen: () => anzahl,
+    empfangen: () => ({ ...arten }),
     stopp: () => new Promise((fertig) => {
       clearInterval(takt);
       for (const k of klienten) k.sock.destroy();

@@ -4,8 +4,11 @@
 // (die Tests stellen die Uhr mit mock.timers).
 // Steht mqtt in den Einstellungen, kommt evcc lesend über MQTT (Zeit = Empfang der letzten zählenden Nachricht)
 // und der HTTP-Abruf von evcc entfällt; sonst wie bisher GET /api/state alle 5 s.
+// Steht venus in den Einstellungen, kommen die Zellspannungen über eine zweite Verbindung zum Broker der
+// Victron-Anlage (nur abonnieren, ohne Anmeldung, kein Wachhalte-Befehl). Davon hängt sonst nichts ab.
 const evccmqtt = require('./quellen/evccmqtt.js');
 const wpmqtt = require('./quellen/wpmqtt.js');
+const venusQuelle = require('./quellen/venus.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
@@ -103,6 +106,32 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     } catch { broker = null; melde('evcc: Broker nicht verbunden'); }
   }
 
+  // Zellspannungen: eigener Broker; ohne stehende Verbindung keine Werte. Keine Meldung für die Fußzeile.
+  const ve = E && E.venus && typeof E.venus === 'object' ? E.venus : null;
+  let venus = null;
+  let venusVerbunden = false;
+  let venusBroker = null;
+  if (ve) {
+    venus = venusQuelle.erstelle({ akku: ve.akku });
+    try {
+      venusBroker = (verbinde || require('./mqtt.js').verbinde)({
+        host: ve.host,
+        port: ve.port,
+        benutzer: '',
+        passwort: '',
+        themen: venus.themen,
+        beiNachricht: (thema, text, retain) => { if (!gestoppt) venus.nachricht(thema, text, retain, Date.now()); },
+        beiZustand: (verbunden) => {
+          if (gestoppt || verbunden === venusVerbunden) return;
+          venusVerbunden = verbunden;
+          if (!verbunden) venus.leere();
+          melde(verbunden ? 'Venus: Broker verbunden' : 'Venus: Broker nicht verbunden');
+        },
+        log: (t) => melde(String(t).replace(/^MQTT:/, 'Venus:')),
+      });
+    } catch { venusBroker = null; }
+  }
+
   // Je Quelle höchstens ein Abruf zugleich; ein Takt bei laufendem Abruf entfällt.
   function lauf(quelle) {
     if (gestoppt || laeuft[quelle]) return;
@@ -128,13 +157,14 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   }
 
   return {
-    roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null }),
-    zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null }),
+    roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null }),
+    zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,
     stopp() {
       gestoppt = true;
       for (const t of takte) clearInterval(t);
       if (broker) { try { broker.ende(); } catch { /* ignorieren */ } }
+      if (venusBroker) { try { venusBroker.ende(); } catch { /* ignorieren */ } }
     },
   };
 }

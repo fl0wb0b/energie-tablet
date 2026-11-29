@@ -56,8 +56,8 @@ test('Sammler', async (t) => {
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
-    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null }, 'ohne mqtt keine Werte der Wärmepumpe');
-    assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null });
+    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null }, 'ohne mqtt keine Werte der Wärmepumpe');
+    assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null });
     assert.equal(s.tick(), 1_000_000);
     assert.equal(w.zaehler.evcc, 1);
     await leeren();
@@ -286,4 +286,63 @@ test('Sammler mit mqtt: Vorgaben (Wurzel evcc, ohne Benutzer kein Passwort), ers
   t.after(() => s3.stopp());
   assert.ok(f.o.themen.includes('haus/wp/main/Outside_Temp') && f.o.themen.includes('haus/cop'));
   assert.ok(!f.o.themen.some((x) => x.startsWith('panasonic')));
+});
+
+// ---------- Zellspannungen vom Broker der Victron-Anlage (zweite Verbindung, nur abonnieren)
+test('Sammler mit venus: zweite Verbindung ohne Anmeldung, genau drei Themen mit +, Werte nur bei stehender Verbindung', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 5_000_000 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const f = { aufrufe: [], beendet: 0 };
+  f.verbinde = (o) => { f.aufrufe.push(o); return { ende: () => { f.beendet++; } }; };
+  const s = sammler.starte({ E: { ...EM, venus: { host: '192.0.2.11', port: 1883, akku: 512 } }, hole: w.hole, log: w.log.fn, verbinde: f.verbinde, umgebung: { MQTT_PASSWORT: 'pw-geheim' } });
+  t.after(() => s.stopp());
+  assert.equal(f.aufrufe.length, 2);
+  const v = f.aufrufe[1];
+  assert.equal(v.host, '192.0.2.11');
+  assert.equal(v.port, 1883);
+  assert.equal(v.benutzer, '');
+  assert.equal(v.passwort, '', 'das Passwort des NAS-Brokers geht nie an die Anlage');
+  assert.deepEqual(v.themen, ['N/+/battery/512/System/MinCellVoltage', 'N/+/battery/512/System/MaxCellVoltage', 'N/+/battery/512/Dc/0/Voltage']);
+  assert.ok(!f.aufrufe[0].themen.some((x) => x.startsWith('N/')), 'die NAS-Verbindung abonniert nichts von der Anlage');
+  // vor dem Aufbau: konfiguriert, aber ohne Werte
+  assert.deepEqual(s.roh().venus, { zelle_min_v: null, zelle_max_v: null, spannung_v: null });
+  assert.equal(s.zeiten().venus, null);
+  v.beiZustand(true);
+  v.beiNachricht('N/c0ffee000000/battery/512/System/MinCellVoltage', '{"value": 3.312}', false);
+  await weiter(2000);
+  v.beiNachricht('N/c0ffee000000/battery/512/Dc/0/Voltage', '{"value": 53.1}', false);
+  assert.deepEqual(s.roh().venus, { zelle_min_v: 3.312, zelle_max_v: null, spannung_v: 53.1 });
+  assert.equal(s.zeiten().venus, 5_002_000);
+  // Nachrichten der Anlage gehen nicht in evcc oder die Wärmepumpe und umgekehrt
+  f.aufrufe[0].beiNachricht('N/c0ffee000000/battery/512/System/MaxCellVoltage', '{"value": 3.4}', false);
+  assert.equal(s.roh().venus.zelle_max_v, null);
+  assert.equal(s.roh().evcc, null);
+  assert.ok(!JSON.stringify(s.roh()).includes('c0ffee'));
+  // Verbindung weg: Werte null, keine Meldung zu evcc
+  v.beiZustand(false);
+  assert.deepEqual(s.roh().venus, { zelle_min_v: null, zelle_max_v: null, spannung_v: null });
+  assert.equal(s.zeiten().venus, null);
+  assert.ok(!w.log.zeilen.some((z) => /evcc/.test(z)), w.log.zeilen.join('\n'));
+  assert.ok(!/192\.0\.2\.11|c0ffee|FEHLER/.test(w.log.zeilen.join('\n')));
+  s.stopp();
+  assert.equal(f.beendet, 2);
+});
+
+test('Sammler ohne venus: keine zweite Verbindung, roh().venus ist null; venus geht auch ohne mqtt', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1000 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const f = { aufrufe: [] };
+  f.verbinde = (o) => { f.aufrufe.push(o); return { ende: () => {} }; };
+  const s = sammler.starte({ E: EM, hole: w.hole, log: () => {}, verbinde: f.verbinde, umgebung: {} });
+  t.after(() => s.stopp());
+  assert.equal(f.aufrufe.length, 1);
+  assert.equal(s.roh().venus, null);
+  assert.equal(s.zeiten().venus, null);
+  const s2 = sammler.starte({ E: { ...E, venus: { host: '192.0.2.11', port: 1883, akku: 7 } }, hole: w.hole, log: () => {}, verbinde: f.verbinde, umgebung: {} });
+  t.after(() => s2.stopp());
+  assert.equal(f.aufrufe.length, 2);
+  assert.equal(f.aufrufe[1].themen[0], 'N/+/battery/7/System/MinCellVoltage');
+  assert.ok(w.zaehler.evcc >= 1, 'ohne mqtt holt der Sammler evcc weiter per HTTP');
 });

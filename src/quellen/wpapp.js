@@ -15,7 +15,8 @@ function eintrag(wetter, name, jetztMs) {
   return { wert, alt };
 }
 
-// Rückgabe {temperaturen: [{name, c, alt}], wetter: {temp, wolken, alt} | null} oder null
+// Rückgabe {temperaturen: [{name, c, alt}], wetter: {temp, wolken, alt} | null,
+//   jetzt: {temp, wolken, rh, wind, taupunkt, alt} | null} oder null (jetzt: für die Wetter-Ansicht)
 function lese(antwort, E, jetztMs) {
   let a = antwort;
   if (istObjekt(a) && istObjekt(a.daten)) a = a.daten;
@@ -40,7 +41,14 @@ function lese(antwort, E, jetztMs) {
     wolken: wolken.wert,
     alt: (temp.wert !== null && temp.alt) || (wolken.wert !== null && wolken.alt),
   };
-  return { temperaturen: liste, wetter };
+  // Jetzt für die Wetter-Ansicht: dazu Luftfeuchte (%), Wind (m/s), Taupunkt (°C); alt wie oben
+  const mehr = ['rh', 'wind', 'taupunkt'].map((n) => [n, eintrag(a.wetter, n, jetztMs)]);
+  const alle = [['temp', temp], ['wolken', wolken], ...mehr];
+  const jetzt = alle.every(([, e]) => e.wert === null) ? null : {
+    ...Object.fromEntries(alle.map(([n, e]) => [n, e.wert])),
+    alt: alle.some(([, e]) => e.wert !== null && e.alt),
+  };
+  return { temperaturen: liste, wetter, jetzt };
 }
 
 module.exports = { lese };
