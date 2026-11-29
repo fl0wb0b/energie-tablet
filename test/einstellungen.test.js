@@ -1,0 +1,100 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pruefe, lade } = require('../src/einstellungen.js');
+
+const beispiel = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'einstellungen.beispiel.json'), 'utf8'));
+const mit = (extra) => ({ ...beispiel, ...extra });
+const quelle = (evcc) => mit({ quellen: { ...beispiel.quellen, evcc } });
+
+test('Beispieldatei ist gültig', () => {
+  assert.deepEqual(pruefe(beispiel), []);
+});
+
+test('Port: ganze Zahl 1 bis 65535', () => {
+  for (const p of [70000, 0, -1, 1.5, '80', null]) assert.match(pruefe(mit({ port: p })).join(), /port/, String(p));
+  assert.deepEqual(pruefe(mit({ port: 65535 })), []);
+  assert.deepEqual(pruefe(mit({ port: 1 })), []);
+});
+
+test('adresse nicht leer', () => {
+  assert.match(pruefe(mit({ adresse: '' })).join(), /adresse/);
+  assert.match(pruefe(mit({ adresse: 5 })).join(), /adresse/);
+});
+
+test('Quellen: keine Zugangsdaten, kein Pfad, kein ? oder #', () => {
+  for (const u of ['http://u:p@h:1', 'http://h:1/pfad', 'http://h:1/?a=b', 'http://h:1/#x', 'ftp://h', 'h:1', '', 7]) {
+    assert.match(pruefe(quelle(u)).join(), /quellen\.evcc/, String(u));
+  }
+  for (const u of ['http://h:1', 'https://h/', 'http://192.0.2.10:7070']) assert.deepEqual(pruefe(quelle(u)), [], u);
+});
+
+test('Meldungen nennen nie den Wert einer Adresse', () => {
+  const m = pruefe(quelle('http://geheim:pw@host.invalid:1/pfad')).join('\n');
+  assert.doesNotMatch(m, /geheim|host\.invalid|pw/);
+});
+
+test('fehlende Quelle wird gemeldet', () => {
+  const q = { ...beispiel.quellen };
+  delete q.proxy;
+  assert.match(pruefe(mit({ quellen: q })).join(), /quellen\.proxy/);
+});
+
+test('ladepunkte', () => {
+  assert.match(pruefe(mit({ ladepunkte: { wp: '', wallbox: [] } })).join(), /ladepunkte/);
+  assert.match(pruefe(mit({ ladepunkte: { wp: 'x', wallbox: [''] } })).join(), /ladepunkte\.wallbox/);
+  assert.match(pruefe(mit({ ladepunkte: { wp: 'x', wallbox: [] } })).join(), /ladepunkte\.wallbox/);
+  assert.match(pruefe(mit({ ladepunkte: { wp: '', wallbox: ['a'] } })).join(), /ladepunkte\.wp/);
+});
+
+test('autos: bild nur ^[a-z0-9-]{1,40}$, leere Liste erlaubt', () => {
+  assert.match(pruefe(mit({ autos: [{ name: 'A', bild: '../x' }] })).join(), /bild/);
+  assert.match(pruefe(mit({ autos: [{ name: 'A', bild: 'A' }] })).join(), /bild/);
+  assert.match(pruefe(mit({ autos: [{ name: 'A', bild: 'a'.repeat(41) }] })).join(), /bild/);
+  assert.match(pruefe(mit({ autos: [{ name: '', bild: 'a' }] })).join(), /autos\[0\]\.name/);
+  assert.match(pruefe(mit({ autos: 'x' })).join(), /autos/);
+  assert.deepEqual(pruefe(mit({ autos: [] })), []);
+});
+
+test('raeume: Text auf nicht leeren Text', () => {
+  assert.match(pruefe(mit({ raeume: { a: '' } })).join(), /raeume/);
+  assert.match(pruefe(mit({ raeume: [] })).join(), /raeume/);
+});
+
+test('bewegung: voll, ruhig oder aus', () => {
+  assert.match(pruefe(mit({ bewegung: 'wild' })).join(), /bewegung/);
+  for (const b of ['voll', 'ruhig', 'aus']) assert.deepEqual(pruefe(mit({ bewegung: b })), []);
+});
+
+test('daten.ordner nicht leer', () => {
+  assert.match(pruefe(mit({ daten: { ordner: '' } })).join(), /daten\.ordner/);
+});
+
+test('unbekannter Schlüssel oben ist ein Mangel', () => {
+  assert.match(pruefe(mit({ extra: 1 })).join(), /extra/);
+});
+
+test('kein Objekt', () => {
+  assert.ok(pruefe(null).length > 0);
+  assert.ok(pruefe([]).length > 0);
+});
+
+test('lade: liest Datei, wirft bei Mängeln und kaputtem JSON', () => {
+  const dir = fs.mkdtempSync(path.join(__dirname, '..', '..', 'tablet_arbeit', 'et-'));
+  try {
+    const ok = path.join(dir, 'ok.json');
+    fs.writeFileSync(ok, JSON.stringify(beispiel));
+    assert.deepEqual(lade(ok), beispiel);
+    const schlecht = path.join(dir, 'schlecht.json');
+    fs.writeFileSync(schlecht, JSON.stringify(mit({ port: 0, bewegung: 'x' })));
+    assert.throws(() => lade(schlecht), /port[\s\S]*bewegung/);
+    const kaputt = path.join(dir, 'kaputt.json');
+    fs.writeFileSync(kaputt, '{');
+    assert.throws(() => lade(kaputt), /JSON/);
+    assert.throws(() => lade(path.join(dir, 'gibtsnicht.json')), /gelesen/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

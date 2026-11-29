@@ -1,0 +1,112 @@
+'use strict';
+// Prüft und lädt die Einstellungen. Meldungen beginnen mit dem Pfad des Felds
+// und nennen nie den Wert einer Adresse.
+const fs = require('node:fs');
+
+const BEKANNT = ['port', 'adresse', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten'];
+const QUELLEN = ['evcc', 'wpapp', 'proxy'];
+const BEWEGUNG = ['voll', 'ruhig', 'aus'];
+const BILD = /^[a-z0-9-]{1,40}$/;
+
+const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const istText = (x) => typeof x === 'string' && x.trim() !== '';
+
+function pruefeQuelle(wert) {
+  if (typeof wert !== 'string' || wert === '') return 'muss eine Adresse mit http:// oder https:// sein';
+  if (/[?#@]/.test(wert)) return 'darf keine Zugangsdaten, kein ? und kein # enthalten';
+  let u;
+  try { u = new URL(wert); } catch { return 'ist keine gültige Adresse'; }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'muss mit http:// oder https:// beginnen';
+  if (!u.hostname) return 'braucht einen Rechner';
+  if (u.username || u.password) return 'darf keine Zugangsdaten enthalten';
+  if (u.pathname !== '/' || u.search || u.hash) return 'darf keinen Pfad enthalten';
+  // Der Wert muss genau Schema://Rechner[:Port][/] sein, nichts sonst.
+  if (!/^https?:\/\/[^/\s]+\/?$/.test(wert)) return 'ist keine gültige Adresse';
+  return null;
+}
+
+function pruefe(obj) {
+  const m = [];
+  if (!istObjekt(obj)) return ['Einstellungen: muss ein Objekt sein'];
+
+  for (const k of Object.keys(obj)) {
+    if (!BEKANNT.includes(k)) m.push(`${k}: unbekannter Schlüssel`);
+  }
+
+  if (!Number.isInteger(obj.port) || obj.port < 1 || obj.port > 65535) {
+    m.push('port: muss eine ganze Zahl von 1 bis 65535 sein');
+  }
+  if (!istText(obj.adresse)) m.push('adresse: muss ein nicht leerer Text sein');
+
+  if (!istObjekt(obj.quellen)) {
+    m.push('quellen: muss ein Objekt sein');
+  } else {
+    for (const q of QUELLEN) {
+      const fehler = pruefeQuelle(obj.quellen[q]);
+      if (fehler) m.push(`quellen.${q}: ${fehler}`);
+    }
+    for (const k of Object.keys(obj.quellen)) {
+      if (!QUELLEN.includes(k)) m.push(`quellen.${k}: unbekannter Schlüssel`);
+    }
+  }
+
+  if (!istObjekt(obj.ladepunkte)) {
+    m.push('ladepunkte: muss ein Objekt sein');
+  } else {
+    if (!istText(obj.ladepunkte.wp)) m.push('ladepunkte.wp: muss ein nicht leerer Text sein');
+    const w = obj.ladepunkte.wallbox;
+    if (!Array.isArray(w) || w.length === 0 || !w.every(istText)) {
+      m.push('ladepunkte.wallbox: muss eine nicht leere Liste nicht leerer Texte sein');
+    }
+  }
+
+  if (!Array.isArray(obj.autos)) {
+    m.push('autos: muss eine Liste sein');
+  } else {
+    obj.autos.forEach((a, i) => {
+      if (!istObjekt(a)) { m.push(`autos[${i}]: muss ein Objekt sein`); return; }
+      if (!istText(a.name)) m.push(`autos[${i}].name: muss ein nicht leerer Text sein`);
+      if (typeof a.bild !== 'string' || !BILD.test(a.bild)) {
+        m.push(`autos[${i}].bild: nur Kleinbuchstaben, Ziffern und Bindestrich, 1 bis 40 Zeichen`);
+      }
+    });
+  }
+
+  if (!istObjekt(obj.raeume)) {
+    m.push('raeume: muss ein Objekt sein');
+  } else {
+    for (const [k, v] of Object.entries(obj.raeume)) {
+      if (!istText(v)) m.push(`raeume.${k}: muss ein nicht leerer Text sein`);
+    }
+  }
+
+  if (!BEWEGUNG.includes(obj.bewegung)) m.push('bewegung: muss voll, ruhig oder aus sein');
+
+  if (!istObjekt(obj.daten)) {
+    m.push('daten: muss ein Objekt sein');
+  } else if (!istText(obj.daten.ordner)) {
+    m.push('daten.ordner: muss ein nicht leerer Text sein');
+  }
+
+  return m;
+}
+
+function lade(pfad) {
+  let text;
+  try {
+    text = fs.readFileSync(pfad, 'utf8');
+  } catch {
+    throw new Error('Einstellungen konnten nicht gelesen werden');
+  }
+  let obj;
+  try {
+    obj = JSON.parse(text);
+  } catch {
+    throw new Error('Einstellungen sind kein gültiges JSON');
+  }
+  const mangel = pruefe(obj);
+  if (mangel.length) throw new Error('Einstellungen ungültig:\n' + mangel.join('\n'));
+  return obj;
+}
+
+module.exports = { pruefe, lade };

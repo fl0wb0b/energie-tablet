@@ -1,0 +1,11 @@
+{
+  "name": "energie-tablet",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {"node": ">=22"},
+  "scripts": {
+    "test": "node --test --test-force-exit \"test/*.test.js\"",
+    "start": "node src/main.js"
+  },
+  "dependencies": {}
+}
