@@ -120,3 +120,9 @@ export function ohneVerbindung(stand) {
     meldungen: [KEINE_VERBINDUNG],
   };
 }
+
+// Ausfall ja/nein: wahr ab 20 s ohne Empfang. Vor dem ersten Empfang gilt der Ladezeitpunkt der Seite als Bezug.
+export const AUSFALL_S = 20;
+export function ausfall(letzterEmpfangMs, jetztMs) {
+  return alter(null, letzterEmpfangMs, jetztMs) >= AUSFALL_S;
+}

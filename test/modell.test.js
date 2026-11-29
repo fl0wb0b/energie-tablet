@@ -103,3 +103,11 @@ test('keinVerbindungStand: alles fehlt, Meldung, Zeit bleibt', async () => {
   assert.equal(m.kopf, baue(tag).kopf);
   assert.equal(baue(ohneVerbindung(null)).meldung, 'Anzeige ohne Verbindung');
 });
+
+test('ausfall: wahr ab 20 s ohne Empfang', async () => {
+  const { ausfall } = await import('../seite/modell.mjs');
+  assert.equal(ausfall(1000, 1000 + 19900), false);
+  assert.equal(ausfall(1000, 1000 + 20000), true);
+  assert.equal(ausfall(1000, 1000), false);
+  assert.equal(ausfall(null, 5000), true); // ohne Bezugszeit kein Vertrauen in die Anzeige
+});
