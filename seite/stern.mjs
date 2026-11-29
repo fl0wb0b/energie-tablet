@@ -93,6 +93,7 @@ export function aufbau(svg) {
   el('tspan', {}, preis).textContent = 'Strom ';
   S.preis = el('tspan', { fill: WEISS, 'font-weight': 700 }, preis);
   el('line', { x1: 0, y1: 84, x2: 1280, y2: 84, stroke: '#262626', 'stroke-width': 2 }, svg);
+  wetterAufbau(svg);
 
   // ---------- Stern
   const speichen = el('g', {}, svg);
@@ -138,6 +139,71 @@ export function aufbau(svg) {
 
   // ---------- Meldung
   S.meldung = txt(40, 784, '', { 'font-size': 15, fill: GRAU }, svg);
+}
+
+// Wetter im Kopf: rechts neben der Datumsfläche, links von „Strom“. Symbol im Linienstil der Ringsymbole
+// (Sonne, Mond, Wolke), daneben die Außentemperatur groß und ein Wort klein.
+const WOLKE = 'M-10,7 L9,7 A5.5,5.5 0 0 0 9.5,-3.9 A7.5,7.5 0 0 0 -4.5,-4.5 A5.8,5.8 0 0 0 -10,7 Z';
+const MOND = 'M6,-8 A10,10 0 1 0 6,8 A8.2,8.2 0 0 1 6,-8 Z';
+// Lage der Teile je Art: [x, y, Maßstab] oder null (unsichtbar)
+const WETTER_LAGE = {
+  klar: { himmel: [0, 0, 1], hinten: null, vorne: null },
+  wolkig: { himmel: [-6, -6, 0.75], hinten: null, vorne: [4, 5, 1] },
+  bedeckt: { himmel: null, hinten: [-6, -5, 0.8], vorne: [4, 5, 1] },
+};
+
+function wetterAufbau(svg) {
+  const g = el('g', { visibility: 'hidden' }, svg);
+  const sym = el('g', { transform: 'translate(842 42) scale(1.2)', fill: 'none', stroke: WEISS, 'stroke-width': 2.2,
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
+  const sonne = el('g', {}, sym);
+  const dreh = el('g', {}, sonne);
+  el('circle', { cx: 0, cy: 0, r: 6 }, dreh);
+  for (let i = 0; i < 8; i++) {
+    const w = i * Math.PI / 4;
+    el('line', { x1: rund(9.5 * Math.cos(w)), y1: rund(9.5 * Math.sin(w)), x2: rund(13 * Math.cos(w)), y2: rund(13 * Math.sin(w)) }, dreh);
+  }
+  const mond = el('g', {}, sym);
+  el('path', { d: MOND, transform: 'rotate(-20)' }, mond);
+  const hinten = el('g', {}, sym);
+  el('path', { d: WOLKE, fill: '#000' }, hinten);
+  const vorne = el('g', {}, sym);
+  el('path', { d: WOLKE, fill: '#000' }, vorne);
+  const t = el('text', { x: 878, y: 52, 'font-size': 30, 'font-weight': 700, fill: WEISS }, g);
+  const temp = el('tspan', {}, t);
+  const wort = el('tspan', { dx: 9, 'font-size': 17, 'font-weight': 400, fill: GRAU }, t);
+  S.wetter = { g, sym, sonne, dreh, mond, hinten, vorne, temp, wort, t, w: null };
+}
+
+const lage = (e, l, zug = 0) => {
+  setze(e, 'visibility', l ? 'visible' : 'hidden');
+  if (l) setze(e, 'transform', `translate(${rund(l[0] + zug)} ${l[1]}) scale(${l[2]})`);
+};
+
+function zeichneWetter(m) {
+  const W = S.wetter;
+  const w = m.wetter;
+  W.w = w;
+  setze(W.g, 'visibility', w ? 'visible' : 'hidden');
+  if (!w) return;
+  setze(W.sym, 'stroke', w.alt ? GRAU : WEISS);
+  setze(W.t, 'fill', w.alt ? GRAU : WEISS);
+  text(W.temp, w.temp);
+  text(W.wort, w.wort);
+}
+
+// Bewegung des Wetters: bei voll dreht die Sonne langsam und die Wolke zieht leicht; sonst still
+function bewegeWetter(T, voll) {
+  const W = S.wetter;
+  const w = W && W.w;
+  if (!w) return;
+  const l = WETTER_LAGE[w.art] || { himmel: null, hinten: null, vorne: null };
+  const zug = voll ? B.wolkeZug(T) : 0;
+  lage(W.sonne, w.tag ? l.himmel : null);
+  lage(W.mond, w.tag ? null : l.himmel);
+  lage(W.hinten, l.hinten, -0.6 * zug);
+  lage(W.vorne, l.vorne, zug);
+  setze(W.dreh, 'transform', `rotate(${rund(voll && w.tag ? B.sonneWinkel(T) : 0)})`);
 }
 
 // Symbole: weiß, im 48er-Feld um 0/0 (Zeichnung aus dem Prototyp)
@@ -243,6 +309,7 @@ export function zeichne(m) {
   zeichneAutos(m);
   zeichnePlan(m);
   zeichneTemperaturen(m);
+  zeichneWetter(m);
   text(S.meldung, m.meldung.length > MELDUNG_MAX ? `${m.meldung.slice(0, MELDUNG_MAX - 1)}…` : m.meldung);
   bewege(S.T, S.stufe);
 }
@@ -367,6 +434,7 @@ export function bewege(T, stufe) {
       setze(z.glanz, 'opacity', rund(l.deckkraft));
     } else setze(z.glanz, 'opacity', 0);
   });
+  bewegeWetter(T, voll);
   if (S.jetzt) {
     const j = voll ? B.jetzt(T) : { r: 6.6, deckkraft: 1 };
     setze(S.jetzt, 'r', rund(j.r));

@@ -178,3 +178,31 @@ test('wartend und ohneVerbindung zeigen kein stand und nicht alt', async () => {
     assert.ok(m.autos.every((a) => a.stand === '' && a.alt === false && a.fehlt));
   }
 });
+
+test('Wetter: Wort aus der Bewölkung, Temperatur mit Komma, Tag/Nacht, alt', async () => {
+  const { baue, wetter } = await import('../seite/modell.mjs');
+  assert.deepEqual(baue(tag).wetter, { temp: '0,7°', art: 'wolkig', wort: 'wolkig', tag: true, alt: false });
+  assert.deepEqual(baue(nacht).wetter, { temp: '0,7°', art: 'klar', wort: 'klar', tag: false, alt: false });
+  const w = (x) => wetter({ temp: -3.25, wolken: 50, tag: true, alt: false, ...x });
+  assert.equal(w({ wolken: 0 }).art, 'klar');
+  assert.equal(w({ wolken: 19.9 }).art, 'klar');
+  assert.equal(w({ wolken: 20 }).art, 'wolkig');
+  assert.equal(w({ wolken: 70 }).art, 'wolkig');
+  assert.equal(w({ wolken: 70.1 }).art, 'bedeckt');
+  assert.equal(w({ wolken: 100 }).wort, 'bedeckt');
+  assert.equal(w({}).temp, '-3,3°');
+  assert.deepEqual(w({ wolken: null }), { temp: w({}).temp, art: null, wort: '', tag: true, alt: false });
+  assert.deepEqual(w({ temp: null }).temp, '–');
+  assert.equal(w({ alt: true }).alt, true);
+  assert.equal(w({ tag: false }).tag, false);
+  assert.equal(wetter({ temp: null, wolken: null, tag: true }), null);
+  for (const x of [null, undefined, 'x', 5, []]) assert.equal(wetter(x), null);
+  const ohne = kopie(tag); delete ohne.wetter;
+  assert.equal(baue(ohne).wetter, null);
+});
+
+test('Wetter: wartend und ohne Verbindung ohne Wetter', async () => {
+  const { baue, wartend, ohneVerbindung } = await import('../seite/modell.mjs');
+  assert.equal(baue(wartend(tag)).wetter, null);
+  assert.equal(baue(ohneVerbindung(tag)).wetter, null);
+});

@@ -124,3 +124,13 @@ test('K5: Bild-Neuversuch höchstens alle 10 min; Adresse mit Zähler', async ()
   assert.equal(bildFaellig(0, 600000), true);
   assert.equal(bildAdresse('/bild/model3.png', 3), '/bild/model3.png?v=3');
 });
+
+test('Wetter: Sonne dreht langsam, Wolke zieht leicht hin und her', async () => {
+  const { sonneWinkel, wolkeZug } = await laden();
+  assert.equal(sonneWinkel(0), 0);
+  assert.ok(Math.abs(sonneWinkel(1) - 10) < 1e-9, '10° je Sekunde');
+  assert.ok(sonneWinkel(100) >= 0 && sonneWinkel(100) < 360);
+  assert.equal(wolkeZug(0), 0);
+  for (const t of [0.5, 1.7, 3, 10, 99]) assert.ok(Math.abs(wolkeZug(t)) <= 2.5);
+  assert.ok(Math.abs(wolkeZug(Math.PI / 2 / 0.9) - 2.5) < 1e-9);
+});

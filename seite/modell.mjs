@@ -94,6 +94,18 @@ export function kopf(t) {
   return `${WOCHENTAGE[d.getDay()]} ${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.${d.getFullYear()} · ${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
 }
 
+// Wetter im Kopf: Wort aus der Bewölkung (unter 20 % klar, 20 bis 70 % wolkig, darüber bedeckt); ohne Werte null
+export const WOLKEN_KLAR = 20;
+export const WOLKEN_BEDECKT = 70;
+export function wetter(w) {
+  if (!w || typeof w !== 'object' || Array.isArray(w)) return null;
+  const temp = istZahl(w.temp) ? w.temp : null;
+  const wolken = istZahl(w.wolken) ? w.wolken : null;
+  if (temp === null && wolken === null) return null;
+  const art = wolken === null ? null : wolken < WOLKEN_KLAR ? 'klar' : wolken <= WOLKEN_BEDECKT ? 'wolkig' : 'bedeckt';
+  return { temp: temp === null ? STRICH : `${zahl(temp, 1)}°`, art, wort: art || '', tag: w.tag !== false, alt: w.alt === true };
+}
+
 export function baue(stand) {
   const s = stand || {};
   const ringe = {};
@@ -107,6 +119,7 @@ export function baue(stand) {
       const c = t && istZahl(t.c) ? t.c : null;
       return { name: String((t && t.name) || ''), text: c === null ? STRICH : zahl(c, 1), alt: c === null || !!(t && t.alt) };
     }),
+    wetter: wetter(s.wetter),
     plan: s.plan || null,
     preis: istZahl(s.preis_ct) ? `${zahl(s.preis_ct, 1)} ct` : STRICH,
     meldung: typeof meldungen[0] === 'string' ? meldungen[0] : '',
@@ -131,6 +144,7 @@ function ohneWerte(stand, meldung) {
     autos: (Array.isArray(s.autos) ? s.autos : []).filter(istObjekt).map((a) => ({ name: a.name, bild: a.bild, soc: null, km: null, laedt: false })),
     plan: null,
     temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).filter(istObjekt).map((t) => ({ name: t.name, c: null, alt: true })),
+    wetter: null,
     preis_ct: null,
     bewegung: s.bewegung || null,
     meldungen: [meldung],

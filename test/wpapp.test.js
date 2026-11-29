@@ -4,6 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { lese } = require('../src/quellen/wpapp.js');
+const T = (...a) => { const r = lese(...a); return r && r.temperaturen; }; // nur die Temperaturliste
 
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', n), 'utf8'));
 const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.beispiel.json'), 'utf8'));
@@ -11,7 +12,7 @@ const wp = vorlage('wpapp.json');
 const JETZT = vorlage('zeit.json').evcc_abend_ms;
 
 test('lese: Außen zuerst, dann Räume in Reihenfolge von E.raeume', () => {
-  const t = lese(wp, E, JETZT);
+  const t = T(wp, E, JETZT);
   assert.equal(t[0].name, 'Außen');
   assert.equal(t[0].c, wp.wetter.temp.wert);
   assert.equal(t[0].alt, false);
@@ -22,40 +23,60 @@ test('lese: Außen zuerst, dann Räume in Reihenfolge von E.raeume', () => {
 });
 
 test('lese: Antwort unter daten, Unsinn ergibt null', () => {
-  assert.equal(lese({ daten: wp }, E, JETZT)[0].c, wp.wetter.temp.wert);
+  assert.equal(T({ daten: wp }, E, JETZT)[0].c, wp.wetter.temp.wert);
   for (const x of ['x', null, undefined, 5, [], {}, { daten: 'x' }, { foo: 1 }]) assert.equal(lese(x, E, JETZT), null);
 });
 
 test('lese: Raum fehlt in der Antwort oder ema keine Zahl', () => {
   const o = { ...wp, raeume: wp.raeume.filter((r) => r.id !== 'schlaf') };
-  const s = lese(o, E, JETZT).find((x) => x.name === 'Schlafen');
+  const s = T(o, E, JETZT).find((x) => x.name === 'Schlafen');
   assert.deepEqual(s, { name: 'Schlafen', c: null, alt: true });
   const o2 = { ...wp, raeume: wp.raeume.map((r) => (r.id === 'wohn' ? { ...r, ema: '24' } : r)) };
-  assert.deepEqual(lese(o2, E, JETZT).find((x) => x.name === 'Wohnen'), { name: 'Wohnen', c: null, alt: true });
+  assert.deepEqual(T(o2, E, JETZT).find((x) => x.name === 'Wohnen'), { name: 'Wohnen', c: null, alt: true });
 });
 
 test('lese: Außentemperatur fehlt oder ist keine Zahl', () => {
-  assert.equal(lese({ raeume: wp.raeume }, E, JETZT)[0].c, null);
-  assert.equal(lese({ ...wp, wetter: { temp: { wert: 'kalt' } } }, E, JETZT)[0].c, null);
-  assert.equal(lese({ ...wp, wetter: {} }, E, JETZT)[0].c, null);
+  assert.equal(T({ raeume: wp.raeume }, E, JETZT)[0].c, null);
+  assert.equal(T({ ...wp, wetter: { temp: { wert: 'kalt' } } }, E, JETZT)[0].c, null);
+  assert.equal(T({ ...wp, wetter: {} }, E, JETZT)[0].c, null);
 });
 
 test('lese: nur wetter oder nur raeume genügt; unbekannte Räume fehlen', () => {
-  assert.equal(lese({ wetter: wp.wetter }, E, JETZT).length, 5);
-  assert.equal(lese({ raeume: [{ id: 'keller', name: 'Keller', ema: 15, frisch: true }] }, { raeume: { wohn: 'Wohnen' } }, JETZT).length, 2);
-  const t = lese(wp, { raeume: { wohn: 'Wohnen' } }, JETZT);
+  assert.equal(T({ wetter: wp.wetter }, E, JETZT).length, 5);
+  assert.equal(T({ raeume: [{ id: 'keller', name: 'Keller', ema: 15, frisch: true }] }, { raeume: { wohn: 'Wohnen' } }, JETZT).length, 2);
+  const t = T(wp, { raeume: { wohn: 'Wohnen' } }, JETZT);
   assert.deepEqual(t.map((x) => x.name), ['Außen', 'Wohnen']);
 });
 
 test('W3: Außentemperatur hat ein Alter: frisch false, über 60 min und ohne t true', () => {
   const mitT = (t) => ({ ...wp, wetter: { temp: { wert: 0.65, ...(t === undefined ? {} : { t }) } } });
-  assert.equal(lese(wp, E, JETZT)[0].alt, false); // Vorlage: 9 min alt
-  assert.equal(lese(mitT(JETZT - 3600000), E, JETZT)[0].alt, false); // genau 60 min
-  assert.equal(lese(mitT(JETZT - 3600001), E, JETZT)[0].alt, true);
-  assert.equal(lese(mitT(JETZT - 61 * 60000), E, JETZT)[0].alt, true);
-  assert.equal(lese(mitT(undefined), E, JETZT)[0].alt, true);
-  assert.equal(lese(mitT('heute'), E, JETZT)[0].alt, true);
-  assert.equal(lese(mitT(null), E, JETZT)[0].alt, true);
-  assert.equal(lese(wp, E)[0].alt, true); // ohne jetzt kein Alter bekannt
-  assert.equal(lese(mitT(JETZT - 61 * 60000), E, JETZT)[0].c, 0.65); // Wert bleibt, nur alt
+  assert.equal(T(wp, E, JETZT)[0].alt, false); // Vorlage: 9 min alt
+  assert.equal(T(mitT(JETZT - 3600000), E, JETZT)[0].alt, false); // genau 60 min
+  assert.equal(T(mitT(JETZT - 3600001), E, JETZT)[0].alt, true);
+  assert.equal(T(mitT(JETZT - 61 * 60000), E, JETZT)[0].alt, true);
+  assert.equal(T(mitT(undefined), E, JETZT)[0].alt, true);
+  assert.equal(T(mitT('heute'), E, JETZT)[0].alt, true);
+  assert.equal(T(mitT(null), E, JETZT)[0].alt, true);
+  assert.equal(T(wp, E)[0].alt, true); // ohne jetzt kein Alter bekannt
+  assert.equal(T(mitT(JETZT - 61 * 60000), E, JETZT)[0].c, 0.65); // Wert bleibt, nur alt
+});
+
+test('lese: Ergebnis hat temperaturen und wetter', () => {
+  assert.deepEqual(Object.keys(lese(wp, E, JETZT)).sort(), ['temperaturen', 'wetter']);
+});
+
+test('Wetter: Temperatur und Bewölkung mit Alter wie die Außentemperatur', () => {
+  assert.deepEqual(lese(wp, E, JETZT).wetter, { temp: 0.65, wolken: 55, alt: false });
+  const mit = (wetter) => lese({ ...wp, wetter }, E, JETZT).wetter;
+  const t = JETZT - 60000;
+  assert.deepEqual(mit({ temp: { wert: -3.2, t }, wolken: { wert: 12, t }, wind: { wert: 3 }, rh: { wert: 80 }, prognose: { f1: -3 } }), { temp: -3.2, wolken: 12, alt: false });
+  assert.deepEqual(mit({ temp: { wert: 1, t: JETZT - 3600000 }, wolken: { wert: 1, t: JETZT - 3600000 } }).alt, false, 'genau 60 min');
+  assert.equal(mit({ temp: { wert: 1, t: JETZT - 3600001 }, wolken: { wert: 1, t } }).alt, true, 'Temperatur alt');
+  assert.equal(mit({ temp: { wert: 1, t }, wolken: { wert: 1, t: JETZT - 3600001 } }).alt, true, 'Bewölkung alt');
+  assert.equal(mit({ temp: { wert: 1, t }, wolken: { wert: 1 } }).alt, true, 'ohne Zeit alt');
+  assert.deepEqual(mit({ temp: { wert: 1, t } }), { temp: 1, wolken: null, alt: false }, 'ohne Bewölkung');
+  assert.deepEqual(mit({ wolken: { wert: 90, t } }), { temp: null, wolken: 90, alt: false }, 'ohne Temperatur');
+  assert.equal(mit({ temp: { wert: 'kalt', t }, wolken: { wert: '9' } }), null, 'ohne Werte: null');
+  assert.equal(mit({}), null);
+  assert.equal(lese({ raeume: wp.raeume }, E, JETZT).wetter, null);
 });

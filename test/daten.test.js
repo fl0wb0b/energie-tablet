@@ -96,6 +96,7 @@ test('Seite: Start, Ruhen, Aufwachen, Takt, Drossel und Bilder', async () => {
 
   // ---- Start: erster Stand sofort, Aufbau der Ringe beginnt mit ihm
   assert.ok(ringeMitWerten(), 'erster Stand ist da');
+  assert.ok(hat(/^wolkig$/) && hat(/^0,7°$/), 'Wetter im Kopf');
   assert.equal(abrufe.length, 1);
   assert.equal(diagnose(), 'voll');
 

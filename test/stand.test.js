@@ -42,7 +42,7 @@ const hhmm = (ms) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit',
 test('Mittag: alle frisch, Form und Werte, keine Kennungen', () => {
   const s = baue(frisch(mittag));
   assert.equal(s.ringe.wall.w, 2300); assert.equal(s.autos[0].laedt, true); assert.deepEqual(s.meldungen, []);
-  assert.deepEqual(Object.keys(s).sort(), ['autos', 'bewegung', 'meldungen', 'plan', 'preis_ct', 'ringe', 't', 'temperaturen']);
+  assert.deepEqual(Object.keys(s).sort(), ['autos', 'bewegung', 'meldungen', 'plan', 'preis_ct', 'ringe', 't', 'temperaturen', 'wetter']);
   assert.equal(s.t, JETZT); assert.equal(s.bewegung, 'voll');
   assert.equal(s.ringe.pv.w, 6200); assert.equal(s.ringe.akku.w, -1900); assert.equal(s.ringe.akku.soc, 68);
   assert.equal(s.ringe.wp.w, 1100); assert.equal(s.ringe.haus.w, 900);
@@ -279,4 +279,56 @@ test('Jedes Auto hat genau die sieben Felder; keine Fahrgestellnummer, keine Adr
   }
   const e = frisch(abend); e.E.quellen = { teslable: 'http://192.0.2.99:8080' };
   assert.ok(!JSON.stringify(baue(e)).includes('192.0.2.99'));
+});
+
+// ---------- Wetter im Kopf
+const mitSonne = (vorlageEvcc, w) => {
+  const k = JSON.parse(JSON.stringify(vorlageEvcc));
+  // Fenster von 15 min um JETZT mit Leistung w, davor und danach 0
+  const t0 = Math.floor(JETZT / 1000) - 300;
+  k.forecast.solar.timeseries = [[t0 - 900, 0], [t0, w], [t0 + 900, 0]];
+  return k;
+};
+const uhr = (h, m = 0) => { const d = new Date(JETZT); d.setHours(h, m, 0, 0); return d.getTime(); };
+
+test('Wetter: Temperatur, Bewölkung, alt; Tag aus der Solarprognose von evcc', () => {
+  const s = baue(frisch(abend)); // 17:23, Prognose im laufenden Fenster 0 W
+  assert.deepEqual(s.wetter, { temp: 0.7, wolken: 55, tag: false, alt: false });
+  assert.equal(baue(frisch(mitSonne(abend, 120))).wetter.tag, true);
+  assert.equal(baue(frisch(mitSonne(abend, 0))).wetter.tag, false);
+  // Ende der Reihe: das letzte Fenster ist so lang wie das vorletzte
+  const k = JSON.parse(JSON.stringify(abend));
+  const t0 = Math.floor(JETZT / 1000);
+  k.forecast.solar.timeseries = [[t0 - 1800, 0], [t0 - 900, 50]];
+  assert.equal(baue(frisch(k)).wetter.tag, true);
+  k.forecast.solar.timeseries = [[t0 - 2700, 0], [t0 - 1800, 50]];
+  assert.equal(baue(frisch(k)).wetter.tag, true, 'nach dem Ende der Reihe gilt die Uhr (17:23: Tag)');
+});
+
+test('Wetter: ohne Prognose gilt 7 bis 18 Uhr als Tag', () => {
+  const ohne = JSON.parse(JSON.stringify(abend));
+  delete ohne.forecast;
+  const bei = (ms, evccRoh = ohne) => baue({ ...frisch(evccRoh), jetzt: ms, zeiten: { evcc: ms, wpapp: ms, teslable: ms } }).wetter.tag;
+  assert.equal(bei(uhr(6, 59)), false);
+  assert.equal(bei(uhr(7, 0)), true);
+  assert.equal(bei(uhr(17, 59)), true);
+  assert.equal(bei(uhr(18, 0)), false);
+  assert.equal(bei(uhr(23, 0)), false);
+  // evcc veraltet: auch dann die Uhr
+  const e = frisch(mitSonne(abend, 500));
+  e.zeiten.evcc = JETZT - 31000;
+  assert.equal(baue(e).wetter.tag, true, 'evcc veraltet: 17:23 gilt als Tag');
+});
+
+test('Wetter: alt wie die Außentemperatur, ohne Werte oder WP-App veraltet null, keine Meldung zusätzlich', () => {
+  const e = frisch(abend);
+  e.roh.wpapp = { ...wpapp, wetter: { temp: { wert: 0.65, t: JETZT - 61 * MIN }, wolken: { wert: 80, t: JETZT } } };
+  assert.deepEqual(baue(e).wetter, { temp: 0.7, wolken: 80, tag: false, alt: true });
+  e.roh.wpapp = { raeume: wpapp.raeume };
+  assert.equal(baue(e).wetter, null);
+  assert.deepEqual(baue(e).meldungen, []);
+  const v = frisch(abend);
+  v.zeiten.wpapp = JETZT - 120001;
+  assert.equal(baue(v).wetter, null);
+  assert.equal(baue(v).meldungen.length, 1);
 });

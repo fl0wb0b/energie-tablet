@@ -84,6 +84,10 @@ export const atmen = (T, nr) => 5 + 0.8 * (1 + Math.sin(2.6 * T + nr));
 // Länge der PV-Strahlen (Zusatz zur Grundlänge)
 export const strahl = (T, i) => 3.2 + 2.2 * Math.sin(T * 3 - i * 0.9);
 
+// Wetter im Kopf: die Sonne dreht langsam (10° je Sekunde), die Wolke zieht leicht hin und her (±2,5)
+export const sonneWinkel = (T) => (T * 10) % 360;
+export const wolkeZug = (T) => 2.5 * Math.sin(T * 0.9);
+
 // Blitz an der Wallbox, solange geladen wird
 export const blitz = (T) => 0.55 + 0.45 * Math.sin(T * 6);
 
