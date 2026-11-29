@@ -14,7 +14,6 @@ const STAND = { t: 1234567, ringe: [] };
 let s;
 let tickWert;
 let standFn;
-let bildFn;
 
 function anfrage(methode, weg) {
   return new Promise((resolve, reject) => {
@@ -42,14 +41,15 @@ test.before(async () => {
   fs.writeFileSync(path.join(SEITE, 'modell.mjs'), 'export const a = 1;');
   fs.writeFileSync(path.join(SEITE, 'schrift', 'x.woff2'), Buffer.from([1, 2, 3, 4]));
   fs.writeFileSync(path.join(SEITE, 'geheim.txt'), 'nein');
-  fs.writeFileSync(path.join(TMP, 'model3.png'), PNG);
+  fs.mkdirSync(path.join(SEITE, 'bild'), { recursive: true });
+  fs.writeFileSync(path.join(SEITE, 'bild', 'model3.png'), PNG);
+  fs.writeFileSync(path.join(SEITE, 'bild', 'modely.png'), Buffer.concat([PNG, Buffer.from([9])]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'fremd.png'), PNG);
   tickWert = Date.now();
   standFn = () => STAND;
-  bildFn = (n) => (n === 'model3' ? path.join(TMP, 'model3.png') : null);
   s = await server.starte({
     E: { adresse: '127.0.0.1', port: 0 },
     stand: () => standFn(),
-    bild: (n) => bildFn(n),
     tick: () => tickWert,
     seitenOrdner: SEITE,
   });
@@ -127,16 +127,29 @@ test('HEAD wie GET, aber ohne Körper', async () => {
   assert.equal(a.roh.length, 0);
 });
 
-test('Bild: gültiger Name mit Datei', async () => {
+test('Bild: model3 und modely aus der festen Liste unter seite/bild', async () => {
   const r = await get('/bild/model3.png');
   assert.equal(r.status, 200);
   assert.equal(r.kopf['content-type'], 'image/png');
   assert.equal(r.kopf['cache-control'], 'public, max-age=86400');
   assert.deepEqual([...r.roh], [...PNG]);
+  assert.equal((await get('/bild/modely.png')).roh.length, PNG.length + 1);
 });
 
-test('Bild: gültiger Name, aber bild() gibt null: 404', async () => {
+test('Bild: Name nicht in der Liste: 404, auch wenn die Datei da ist', async () => {
   assert.equal((await get('/bild/unbekannt.png')).status, 404);
+  assert.equal((await get('/bild/fremd.png')).status, 404);
+  assert.equal((await get('/bild/model3-2024-base.png')).status, 404);
+});
+
+test('Bild: mitgelieferte Dateien sind PNG mit durchsichtigem Grund', () => {
+  for (const [name, b, h] of [['model3', 842, 510], ['modely', 868, 543]]) {
+    const d = fs.readFileSync(path.join(__dirname, '..', 'seite', 'bild', `${name}.png`));
+    assert.ok(d.subarray(0, 8).equals(PNG.subarray(0, 8)), name);
+    assert.equal(d.readUInt32BE(16), b);
+    assert.equal(d.readUInt32BE(20), h);
+    assert.equal(d[25], 6, `${name}: RGBA`);
+  }
 });
 
 test('Gesundheit: 200 bei frischem Tick, 503 bei altem', async () => {
@@ -172,7 +185,7 @@ test('stand() wirft: 500, Server läuft weiter', async () => {
 async function mitVorlagen(wert, fn) {
   const alt = process.env.VORLAGEN;
   if (wert === undefined) delete process.env.VORLAGEN; else process.env.VORLAGEN = wert;
-  const srv = await server.starte({ E: { adresse: '127.0.0.1', port: 0 }, stand: () => STAND, bild: () => null, tick: () => Date.now(), seitenOrdner: SEITE });
+  const srv = await server.starte({ E: { adresse: '127.0.0.1', port: 0 }, stand: () => STAND, tick: () => Date.now(), seitenOrdner: SEITE });
   const vorher = s;
   s = srv;
   try { await fn(); } finally {

@@ -1,7 +1,7 @@
 // Holt den Stand, baut das Modell, zeichnet und taktet die Bewegung. Kein Abruf in den anderen Modulen.
 import { baue, ausfall, ohneVerbindung, wartend } from './modell.mjs';
-import { aufbau, zeichne, zeigeZahlen, bewege, bilderNeu } from './stern.mjs';
-import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, bildFaellig, STUFEN, GLEIT_S } from './bewegung.mjs';
+import { aufbau, zeichne, zeigeZahlen, bewege } from './stern.mjs';
+import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from './bewegung.mjs';
 
 const ABRUF_MS = 4000;
 const LUECKE_MS = 5000; // länger zwischen zwei Bildern: Tablet war aus
@@ -27,8 +27,6 @@ let ausgefallen = false;
 let ruht = false;
 let T0 = jetztMs(); // Beginn der Zeit T des Aufbaus
 let wartet = true; // seit dem Laden/Aufwachen noch kein Stand empfangen: es werden keine alten Werte gezeigt
-let letzterBildVersuch = -Infinity;
-let bildZaehler = 0;
 let letztesBild = 0;
 let letzteWache = -Infinity;
 let raf = 0;
@@ -232,14 +230,7 @@ function messung() {
       }
     }
   } else aktuell = null;
-  if (bildFaellig(letzterBildVersuch, jetzt)) ladeBilderNeu(jetzt);
   zeigeDiagnose();
-}
-
-// Fahrzeugbilder, die gerade die Ersatzzeichnung zeigen, erneut laden (nach jedem Aufwachen, sonst alle 10 min)
-function ladeBilderNeu(jetzt) {
-  letzterBildVersuch = jetzt;
-  try { bilderNeu(++bildZaehler); } catch (e) { melde(e); }
 }
 
 // ---------- Aufwachen und Ruhen
@@ -275,7 +266,6 @@ function aufwachen() {
   messTimer = setInterval(messung, 1000);
   zeigeWartend();
   runde(true);
-  ladeBilderNeu(jetzt);
   zeigeDiagnose();
   return true;
 }

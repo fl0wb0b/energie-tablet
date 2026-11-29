@@ -109,9 +109,3 @@ export const zaehltMit = (jetztMs, taktStart, schonzeitMs) => typeof taktStart =
 
 // Abruftakt des Standes: bis zum ersten Empfang nach dem Aufwachen jede Sekunde, danach alle 5 s
 export const abrufTakt = (wartet) => (wartet ? 1000 : 5000);
-
-// Fehlende Fahrzeugbilder: nach jedem Aufwachen und sonst höchstens alle 10 min neu laden
-export const BILD_NEU_MS = 600000;
-export const bildFaellig = (letzterVersuchMs, jetztMs) => jetztMs - letzterVersuchMs >= BILD_NEU_MS;
-// Adresse mit Zähler, damit der Browser wirklich neu fragt
-export const bildAdresse = (adresse, zaehler) => `${adresse}?v=${zaehler}`;

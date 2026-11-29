@@ -117,14 +117,6 @@ test('K1: Abruftakt – 1 s bis zum ersten Empfang nach dem Aufwachen, danach 5 
   assert.equal(abrufTakt(false), 5000);
 });
 
-test('K5: Bild-Neuversuch höchstens alle 10 min; Adresse mit Zähler', async () => {
-  const { bildFaellig, bildAdresse } = await laden();
-  assert.equal(bildFaellig(-Infinity, 5), true);
-  assert.equal(bildFaellig(0, 599999), false);
-  assert.equal(bildFaellig(0, 600000), true);
-  assert.equal(bildAdresse('/bild/model3.png', 3), '/bild/model3.png?v=3');
-});
-
 test('Wetter: Sonne dreht langsam, Wolke zieht leicht hin und her', async () => {
   const { sonneWinkel, wolkeZug } = await laden();
   assert.equal(sonneWinkel(0), 0);

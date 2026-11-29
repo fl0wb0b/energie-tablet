@@ -65,22 +65,12 @@ let S = null; // Zustand des aufgebauten Bildes
 export function aufbau(svg) {
   leere(svg);
   S = { svg, knoten: {}, autos: [], planJson: null, m: null, T: 99, stufe: 'aus', wG: {}, bw: [0, 0], jetzt: null };
-  const defs = el('defs', {}, svg);
-  // Weiche Maske an den Rändern der Fahrzeugbilder (wie im Prototyp: Ellipse 62 % x 64 % um 50 % / 52 %)
-  const verlauf = el('radialGradient', { id: 'autoVerlauf', gradientUnits: 'userSpaceOnUse', cx: 0, cy: 0, r: 1,
-    gradientTransform: `translate(${AUTO_B * 0.5} ${AUTO_H * 0.52}) scale(${AUTO_B * 0.62} ${AUTO_H * 0.64})` }, defs);
-  el('stop', { offset: '0.58', 'stop-color': '#fff' }, verlauf);
-  el('stop', { offset: '1', 'stop-color': '#000' }, verlauf);
-  const maske = el('mask', { id: 'autoMaske', maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: AUTO_B, height: AUTO_H }, defs);
-  el('rect', { x: 0, y: 0, width: AUTO_B, height: AUTO_H, fill: 'url(#autoVerlauf)' }, maske);
-
-  // ---------- Fahrzeugbilder (unter allem anderen, wie im Prototyp)
+  // ---------- Fahrzeugbilder (unter allem anderen): freigestellt, ganz und unverzerrt im Feld
   for (let i = 0; i < 2; i++) {
     const g = el('g', { transform: `translate(778 ${AUTO_Y[i]})` }, svg);
-    const bild = el('image', { x: 0, y: 0, width: AUTO_B, height: AUTO_H, preserveAspectRatio: 'xMidYMid slice', mask: 'url(#autoMaske)' }, g);
-    bild.style.mixBlendMode = 'screen';
+    const bild = el('image', { x: 0, y: 0, width: AUTO_B, height: AUTO_H, preserveAspectRatio: 'xMidYMid meet' }, g);
     const ersatz = el('g', { visibility: 'hidden' }, g);
-    const a = { bild, ersatz, g, href: '', gezeichnet: '', ersatzAn: false };
+    const a = { bild, ersatz, g, href: '', gezeichnet: '' };
     bild.addEventListener('error', () => { zeigeErsatz(a, true); });
     bild.addEventListener('load', () => { zeigeErsatz(a, false); });
     S.autos.push(a);
@@ -267,7 +257,7 @@ function autoZeile(y) {
   return { g, name, stand, soc, zahl, km, ohne, balken, glanz };
 }
 
-// Ersatzbild: schlichte Seitenansicht in Grau (Limousine bei „3“, sonst höher gezeichnet)
+// Ersatzbild für einen unbekannten Bildnamen: schlichte Seitenansicht in Grau (Limousine bei „3“, sonst höher gezeichnet)
 function zeichneErsatz(a, hoch) {
   const g = a.ersatz;
   leere(g);
@@ -287,15 +277,8 @@ function zeichneErsatz(a, hoch) {
 }
 
 function zeigeErsatz(a, an) {
-  a.ersatzAn = an;
   a.ersatz.setAttribute('visibility', an ? 'visible' : 'hidden');
   a.bild.setAttribute('visibility', an ? 'hidden' : 'visible');
-}
-
-// Fahrzeugbilder, die gerade die Ersatzzeichnung zeigen, noch einmal laden (Adresse mit Zähler, damit der Browser fragt)
-export function bilderNeu(zaehler) {
-  if (!S) return;
-  for (const a of S.autos) if (a.ersatzAn && a.href) a.bild.setAttribute('href', B.bildAdresse(a.href, zaehler));
 }
 
 export function zeichne(m) {

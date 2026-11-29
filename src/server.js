@@ -1,5 +1,5 @@
 'use strict';
-// Kleiner HTTP-Server: Seite, Stand, Fahrzeugbilder, Gesundheitsauskunft.
+// Kleiner HTTP-Server: Seite, Stand, mitgelieferte Fahrzeugbilder, Gesundheitsauskunft.
 // Aus der Anfrage wird nie ein Dateipfad gebaut; Dateien kommen aus einer festen Liste
 // oder (Schrift) aus einem streng geprüften Namen.
 const http = require('node:http');
@@ -20,10 +20,11 @@ const TYPEN = {
 const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'daten.mjs']);
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
+const BILDER = new Set(['model3', 'modely']); // mitgelieferte Bilder in seite/bild
 const VORLAGE = /^\/vorlage\/([a-z0-9_]{1,40})\.json$/;
 const TICK_MAX_MS = 30000;
 
-function starte({ E, stand, bild, tick, seitenOrdner, vorlagenOrdner = path.join(__dirname, '..', 'test', 'vorlagen') }) {
+function starte({ E, stand, tick, seitenOrdner, vorlagenOrdner = path.join(__dirname, '..', 'test', 'vorlagen') }) {
   // Vorlagen für Standbilder nur, wenn die Umgebung beim Start VORLAGEN=1 setzt
   const vorlagenAn = process.env.VORLAGEN === '1';
   const sende = (req, res, status, typ, koerper, extra = {}) => {
@@ -75,11 +76,8 @@ function starte({ E, stand, bild, tick, seitenOrdner, vorlagenOrdner = path.join
     const vm = vorlagenAn ? VORLAGE.exec(weg) : null;
     if (vm) return datei(req, res, path.join(vorlagenOrdner, `${vm[1]}.json`), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
     const bm = BILD.exec(weg);
-    if (bm) {
-      let pfad = null;
-      try { pfad = bild(bm[1]); } catch { pfad = null; }
-      if (!pfad) return nichtDa(req, res);
-      return datei(req, res, pfad, 'image/png', { 'Cache-Control': 'public, max-age=86400' });
+    if (bm && BILDER.has(bm[1])) {
+      return datei(req, res, path.join(seitenOrdner, 'bild', `${bm[1]}.png`), 'image/png', { 'Cache-Control': 'public, max-age=86400' });
     }
     return nichtDa(req, res);
   };

@@ -62,7 +62,7 @@ test('Autos, Temperaturen, Preis, Meldung, Kopf', async () => {
   assert.equal(m.autos[0].soc, '52'); assert.equal(m.autos[0].km, '210 km'); assert.equal(m.autos[0].laedt, true);
   assert.equal(m.autos[0].fehlt, false); assert.equal(m.autos[0].socWert, 52);
   assert.equal(m.autos[1].soc, '71'); assert.equal(m.autos[1].km, '289 km'); assert.equal(m.autos[1].laedt, false);
-  assert.equal(m.autos[1].bild, 'modely-2025-base');
+  assert.equal(m.autos[1].bild, 'modely');
   assert.deepEqual(m.temperaturen.map((t) => [t.name, t.text, t.alt]),
     [['Außen', '0,7', false], ['Wohnen', '24,0', false], ['Schlafen', '20,5', false], ['Kind oben', '23,4', true], ['Kind unten', '21,0', false]]);
   assert.equal(m.preis, '31,8 ct'); assert.equal(m.meldung, '');

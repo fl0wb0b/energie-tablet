@@ -1,10 +1,9 @@
 'use strict';
-// Startprogramm: verdrahtet Einstellungen, Sammler, Bilder und Server.
+// Startprogramm: verdrahtet Einstellungen, Sammler und Server.
 const path = require('node:path');
 const einstellungen = require('./einstellungen.js');
 const { hole } = require('./abruf.js');
 const sammler = require('./sammler.js');
-const bilder = require('./bilder.js');
 const stand = require('./stand.js');
 const server = require('./server.js');
 
@@ -20,18 +19,16 @@ async function main() {
     return 1;
   }
   const s = sammler.starte({ E, hole, log });
-  const b = bilder.starte({ E, hole, ordner: E.daten.ordner, log });
   let srv;
   try {
     srv = await server.starte({
       E,
       stand: () => stand.baue({ roh: s.roh(), zeiten: s.zeiten(), jetzt: Date.now(), E }),
-      bild: b.pfad,
       tick: s.tick,
       seitenOrdner: path.join(__dirname, '..', 'seite'),
     });
   } catch {
-    s.stopp(); b.stopp();
+    s.stopp();
     log('Server konnte nicht starten');
     return 1;
   }
@@ -44,7 +41,6 @@ async function main() {
     process.on('SIGINT', ende);
   });
   s.stopp();
-  b.stopp();
   await srv.stopp();
   log('beendet');
   return 0;

@@ -1,6 +1,6 @@
 'use strict';
 // Ablauf der Seite (seite/daten.mjs) mit nachgebildetem Browser: virtuelle Uhr, Zeitgeber, Abruf und ein
-// Wegwerf-DOM. Geprüft werden Start, Ruhen, Aufwachen, Abruftakt, Drossel und Neuversuch der Fahrzeugbilder.
+// Wegwerf-DOM. Geprüft werden Start, Ruhen, Aufwachen, Abruftakt, Drossel und die Fahrzeugbilder (ohne Nachladen).
 // Die Szenarien bauen aufeinander auf (die Seite hat Zustand), daher läuft alles in EINEM Test.
 process.env.TZ = 'Europe/Berlin';
 const test = require('node:test');
@@ -177,24 +177,19 @@ test('Seite: Start, Ruhen, Aufwachen, Takt, Drossel und Bilder', async () => {
   await vor(10000);
   assert.equal(diagnose(), 'voll', 'und mit schnellen Bildern bleibt es dabei');
 
-  // ---- K5: fehlendes Fahrzeugbild wird neu versucht
+  // ---- Fahrzeugbilder: mitgeliefert unter /bild/<name>.png, unbekannter Name zeigt den Umriss, kein Nachladen
   const [b1, b2] = bilder();
-  assert.ok(b1.attr.href && !/\?v=/.test(b1.attr.href));
-  b1.ausloesen('error'); // b1 zeigt die Ersatzzeichnung, b2 lädt
-  b2.ausloesen('load');
-  const basis = b1.attr.href;
+  assert.equal(b1.attr.href, '/bild/model3.png');
+  assert.equal(b2.attr.href, '/bild/modely.png');
+  assert.equal(b1.attr.preserveAspectRatio, 'xMidYMid meet', 'ganz und unverzerrt');
+  assert.ok(!('mask' in b1.attr) && !b1.style.mixBlendMode, 'keine Maske, keine Mischung mit dem Grund');
+  const ersatz = (b) => alle.find((e) => e.name === 'g' && e.attr.visibility && e.kinder.length && alle.indexOf(e) === alle.indexOf(b) + 1);
+  b1.ausloesen('error');
+  assert.equal(b1.attr.visibility, 'hidden');
+  assert.equal(ersatz(b1).attr.visibility, 'visible', 'Umriss statt Bild');
   window.tabletAus(); await vor(1000); window.tabletAn();
-  await leerlauf();
-  assert.match(b1.attr.href, /\?v=\d+$/, 'beim Aufwachen neuer Versuch mit Zähler');
-  assert.ok(b1.attr.href.startsWith(basis));
-  assert.ok(!/\?v=/.test(b2.attr.href), 'geladenes Bild bleibt in Ruhe');
-  const v1 = b1.attr.href;
-  await vor(9 * 60000);
-  assert.equal(b1.attr.href, v1, 'vor 10 min kein weiterer Versuch');
-  await vor(2 * 60000);
-  assert.notEqual(b1.attr.href, v1, 'nach 10 min wieder ein Versuch');
-  const v2 = b1.attr.href;
-  b1.ausloesen('load'); // diesmal klappt es
-  await vor(25 * 60000);
-  assert.equal(b1.attr.href, v2, 'geladenes Bild wird nicht mehr neu geholt');
+  await vor(30 * 60000);
+  assert.equal(b1.attr.href, '/bild/model3.png', 'kein neuer Versuch mit Zähler');
+  b2.ausloesen('load');
+  assert.equal(b2.attr.visibility, 'visible');
 });
