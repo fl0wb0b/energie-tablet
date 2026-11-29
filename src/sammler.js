@@ -5,13 +5,18 @@
 // Steht mqtt in den Einstellungen, kommt evcc lesend über MQTT (Zeit = Empfang der letzten zählenden Nachricht)
 // und der HTTP-Abruf von evcc entfällt; sonst wie bisher GET /api/state alle 5 s.
 // Steht venus in den Einstellungen, kommen die Zellspannungen über eine zweite Verbindung zum Broker der
-// Victron-Anlage (nur abonnieren, ohne Anmeldung, kein Wachhalte-Befehl). Davon hängt sonst nichts ab.
+// Victron-Anlage (ohne Anmeldung). Davon hängt sonst nichts ab.
+// Steht dazu schalter (nicht leer) in den Einstellungen, ist diese Verbindung der einzige Schreibweg der App: nur sie
+// bekommt darfSenden (src/schalten.js), sie sendet den Wachhalte-Befehl (einmal leer, dann alle 30 s ruhig) und die
+// Befehle aus POST /api/schalte. Die Verbindung zum Broker der NAS bekommt nie darfSenden und kann nichts veröffentlichen.
 const evccmqtt = require('./quellen/evccmqtt.js');
 const wpmqtt = require('./quellen/wpmqtt.js');
 const venusQuelle = require('./quellen/venus.js');
+const schaltenModul = require('./schalten.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
+const WACH_MS = 30000; // Wachhalte-Befehl an die Venus in diesem Takt (die Venus hält 60 s)
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
 
 const gut = (a) => !!a && a.status === 200 && a.json !== null && a.json !== undefined;
@@ -108,28 +113,74 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
 
   // Zellspannungen: eigener Broker; ohne stehende Verbindung keine Werte. Keine Meldung für die Fußzeile.
   const ve = E && E.venus && typeof E.venus === 'object' ? E.venus : null;
+  const schalterE = ve && Array.isArray(E.schalter) && E.schalter.length > 0 ? E.schalter : null;
   let venus = null;
   let venusVerbunden = false;
   let venusBroker = null;
+  let schalt = null;
+  let wachErst = false; // nach dem Verbinden: einmal keepalive mit leerer Nutzlast gesendet
+  let wachTakt = null; // danach alle WACH_MS ruhig; läuft nur bei stehender Verbindung
+  const tasterTimer = new Set();
+  const sendeVenus = (thema, text) => !!(venusBroker && typeof venusBroker.sende === 'function' && venusBroker.sende(thema, text));
+  // Wachhalten: sobald die Kennung bekannt ist einmal leer (die Venus schickt dann alle Werte), danach im Takt ruhig
+  function wachhalten(erst) {
+    if (!schalt || !venusVerbunden || gestoppt) return;
+    const k = schalt.keepalive(erst);
+    if (k) sendeVenus(k[0], k[1]);
+  }
   if (ve) {
     venus = venusQuelle.erstelle({ akku: ve.akku });
+    if (schalterE) schalt = schaltenModul.erstelle({ schalter: schalterE });
     try {
       venusBroker = (verbinde || require('./mqtt.js').verbinde)({
         host: ve.host,
         port: ve.port,
         benutzer: '',
         passwort: '',
-        themen: venus.themen,
-        beiNachricht: (thema, text, retain) => { if (!gestoppt) venus.nachricht(thema, text, retain, Date.now()); },
+        themen: [...venus.themen, ...(schalt ? schalt.themen : [])],
+        beiNachricht: (thema, text, retain) => {
+          if (gestoppt) return;
+          const jetzt = Date.now();
+          venus.nachricht(thema, text, retain, jetzt);
+          if (!schalt) return;
+          schalt.nachricht(thema, text, retain, jetzt);
+          if (!wachErst && venusVerbunden && schalt.bereit()) {
+            wachErst = true;
+            wachhalten(true);
+            clearInterval(wachTakt);
+            wachTakt = setInterval(() => wachhalten(false), WACH_MS);
+          }
+        },
         beiZustand: (verbunden) => {
           if (gestoppt || verbunden === venusVerbunden) return;
           venusVerbunden = verbunden;
-          if (!verbunden) venus.leere();
+          if (!verbunden) { venus.leere(); if (schalt) schalt.leere(); wachErst = false; clearInterval(wachTakt); wachTakt = null; }
           melde(verbunden ? 'Venus: Broker verbunden' : 'Venus: Broker nicht verbunden');
         },
         log: (t) => melde(String(t).replace(/^MQTT:/, 'Venus:')),
+        // nur mit schalter: die einzige Verbindung, die veröffentlichen kann, und nur was schalten.js erlaubt
+        ...(schalt ? { darfSenden: schalt.darfSenden } : {}),
       });
     } catch { venusBroker = null; }
+  }
+
+  // Befehl aus POST /api/schalte: {status} (200, 400, 404, 429, 503); Name und Wert ins Protokoll, nie Kennung oder Adresse
+  const wertWort = (w) => (w === 1 ? 'an' : w === 0 ? 'aus' : w === 'druck' ? 'gedrückt' : `${String(w).replace('.', ',')} °C`);
+  function schalte(name, wert) {
+    if (!schalt) return { status: 404 };
+    if (gestoppt) return { status: 503 };
+    const b = schalt.befehl(name, wert, Date.now());
+    if (b.status !== 200) return { status: b.status };
+    for (const [t, x] of b.sofort) if (!sendeVenus(t, x)) return { status: 503 };
+    if (b.spaeter.length) {
+      const tm = setTimeout(() => {
+        tasterTimer.delete(tm);
+        if (!gestoppt) for (const [t, x] of b.spaeter) sendeVenus(t, x);
+      }, schaltenModul.TASTER_MS);
+      tasterTimer.add(tm);
+    }
+    melde(`Schalten: ${b.name} → ${wertWort(b.wert)}`);
+    return { status: 200 };
   }
 
   // Je Quelle höchstens ein Abruf zugleich; ein Takt bei laufendem Abruf entfällt.
@@ -157,12 +208,16 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   }
 
   return {
-    roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null }),
+    roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null,
+      schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null }),
     zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,
+    schalte,
     stopp() {
       gestoppt = true;
       for (const t of takte) clearInterval(t);
+      for (const t of tasterTimer) clearTimeout(t);
+      clearInterval(wachTakt);
       if (broker) { try { broker.ende(); } catch { /* ignorieren */ } }
       if (venusBroker) { try { venusBroker.ende(); } catch { /* ignorieren */ } }
     },

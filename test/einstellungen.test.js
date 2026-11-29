@@ -147,6 +147,49 @@ test('venus: optional; host IPv4, port und akku (ganze Zahl) Pflicht, sonst nich
   assert.doesNotMatch(t, /geheim|p0rt|a77x/);
 });
 
+// ---------- schalter (Zweig schalten)
+const VENUS = { host: '192.0.2.11', port: 1883, akku: 512 };
+const SCHALTER = [
+  { name: 'Klingel', instanz: 103, art: 'schalter', symbol: 'klingel' },
+  { name: 'Kindersicherung', instanz: 104, art: 'schalter', symbol: 'schloss' },
+  { name: 'Kinderzimmer Boost', instanz: 101, art: 'taster', symbol: 'boost' },
+  { name: 'Kinderzimmer', instanz: 100, art: 'temperatur', min: 20, max: 24, schritt: 0.5, symbol: 'temperatur' },
+];
+test('schalter: optional, braucht venus; die vier aus dem Auftrag sind gültig', () => {
+  assert.deepEqual(pruefe(mit({ venus: VENUS, schalter: SCHALTER })), []);
+  assert.deepEqual(pruefe(mit({ venus: VENUS, schalter: [] })), [], 'leer: gültig, dann wird nichts gesendet');
+  assert.match(pruefe(mit({ schalter: SCHALTER })).join('\n'), /^schalter: braucht venus/m);
+  for (const x of ['x', {}, null, 5]) assert.match(pruefe(mit({ venus: VENUS, schalter: x })).join('\n'), /^schalter: muss eine Liste sein/m, String(x));
+});
+
+test('schalter: höchstens 8, Namen eindeutig, instanz 0 bis 999 eindeutig, art aus drei, Grenzen bei temperatur, symbol', () => {
+  const m = (s) => pruefe(mit({ venus: VENUS, schalter: s })).join('\n');
+  const e = (ueber, i = 0) => { const l = SCHALTER.map((x) => ({ ...x })); l[i] = { ...l[i], ...ueber }; for (const k of Object.keys(ueber)) if (ueber[k] === undefined) delete l[i][k]; return l; };
+  assert.match(m(Array.from({ length: 9 }, (_, i) => ({ name: `S${i}`, instanz: i, art: 'schalter' }))), /^schalter: höchstens 8 Einträge/m);
+  assert.deepEqual(pruefe(mit({ venus: VENUS, schalter: Array.from({ length: 8 }, (_, i) => ({ name: `S${i}`, instanz: i, art: 'schalter' })) })), []);
+  assert.match(m(e({ name: 'Kindersicherung' })), /^schalter: Name doppelt \(schalter\[1\]\)/m);
+  assert.match(m(e({ instanz: 104 })), /^schalter: instanz doppelt \(schalter\[1\]\)/m);
+  for (const n of ['', '  ', 5, null, undefined, 'x'.repeat(31)]) assert.match(m(e({ name: n })), /^schalter\[0\]\.name: /m, String(n));
+  for (const i of [-1, 1000, 1.5, '103', null, undefined]) assert.match(m(e({ instanz: i })), /^schalter\[0\]\.instanz: muss eine ganze Zahl von 0 bis 999 sein/m, String(i));
+  for (const a of ['Schalter', 'dimmer', '', undefined]) assert.match(m(e({ art: a })), /^schalter\[0\]\.art: muss schalter, taster oder temperatur sein/m, String(a));
+  for (const s of [5, '', 'Klingel', 'a b', 'x'.repeat(21)]) assert.match(m(e({ symbol: s })), /^schalter\[0\]\.symbol: /m, String(s));
+  assert.deepEqual(pruefe(mit({ venus: VENUS, schalter: e({ symbol: undefined }) })), [], 'symbol optional');
+  assert.deepEqual(pruefe(mit({ venus: VENUS, schalter: e({ symbol: 'lampe' }) })), [], 'unbekanntes Symbol: allgemeines Schaltersymbol');
+  assert.match(m(e({ instanz: 103, foo: 1 })), /^schalter\[0\]\.foo: unbekannter Schlüssel/m);
+  assert.match(m(e({ min: 20 })), /^schalter\[0\]\.min: nur bei art temperatur/m);
+  // temperatur
+  const t = (ueber) => m(e(ueber, 3));
+  for (const k of ['min', 'max', 'schritt']) assert.match(t({ [k]: undefined }), new RegExp(`^schalter\\[3\\]\\.${k}: `, 'm'), k);
+  assert.match(t({ min: 24, max: 24 }), /^schalter\[3\]: min muss kleiner als max sein/m);
+  assert.match(t({ min: 25, max: 24 }), /^schalter\[3\]: min muss kleiner als max sein/m);
+  assert.match(t({ min: 5, max: 20.5 }), /^schalter\[3\]: Spanne höchstens 15 K/m);
+  assert.deepEqual(pruefe(mit({ venus: VENUS, schalter: e({ min: 5, max: 20 }, 3) })), [], '15 K genau');
+  for (const s of [0.05, 1.5, 0, -0.5, '0.5']) assert.match(t({ schritt: s }), /^schalter\[3\]\.schritt: muss eine Zahl von 0,1 bis 1 sein/m, String(s));
+  for (const s of [0.1, 1]) assert.deepEqual(pruefe(mit({ venus: VENUS, schalter: e({ schritt: s }, 3) })), [], String(s));
+  for (const x of ['20', NaN, null, 1e9, -1e9]) assert.match(t({ min: x }), /^schalter\[3\]\.min: /m, String(x));
+  assert.match(m([5]), /^schalter\[0\]: muss ein Objekt sein/m);
+});
+
 test('bewegung: voll, ruhig oder aus', () => {
   assert.match(pruefe(mit({ bewegung: 'wild' })).join(), /bewegung/);
   for (const b of ['voll', 'ruhig', 'aus']) assert.deepEqual(pruefe(mit({ bewegung: b })), []);

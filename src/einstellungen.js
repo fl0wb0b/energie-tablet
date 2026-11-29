@@ -4,7 +4,7 @@
 const fs = require('node:fs');
 
 // bilder_holen gibt es nicht mehr; steht es noch in einer alten Datei, ist das kein Mangel
-const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'venus', 'bilder_holen'];
+const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'venus', 'schalter', 'bilder_holen'];
 const QUELLEN = ['evcc', 'wpapp', 'teslable']; // evcc nur ohne mqtt Pflicht
 const MQTT = ['host', 'port', 'benutzer', 'evcc', 'wp', 'cop'];
 const VENUS = ['host', 'port', 'akku']; // Broker der Victron-Anlage: nur abonnieren; die Kennung der Anlage steht nie hier
@@ -12,6 +12,11 @@ const OKTETT = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const IPV4 = new RegExp(`^${OKTETT}(\\.${OKTETT}){3}$`);
 const WURZEL = /^[^/#+\s]+(\/[^/#+\s]+)*$/; // Themenwurzel ohne Platzhalter, ohne / am Rand
 const BEWEGUNG = ['voll', 'ruhig', 'aus'];
+// Virtuelle Schalter der Venus (einziger Schreibweg): Instanz der Anlage, Art, Name für die Seite; nie Kennung oder Thema
+const SCHALTER = ['name', 'instanz', 'art', 'symbol', 'min', 'max', 'schritt'];
+const SCHALTER_ARTEN = ['schalter', 'taster', 'temperatur'];
+const SCHALTER_MAX = 8;
+const SYMBOL = /^[a-z]{1,20}$/; // klingel, schloss, boost, temperatur; andere Wörter: allgemeines Schaltersymbol
 const BILD = /^[a-z0-9-]{1,40}$/;
 const MODELL = /^[A-Z0-9]$/; // 4. Stelle der Fahrgestellnummer (bei Tesla: 3, Y, S, X)
 
@@ -30,6 +35,40 @@ function pruefeQuelle(wert) {
   // Der Wert muss genau Schema://Rechner[:Port][/] sein, nichts sonst.
   if (!/^https?:\/\/[^/\s]+\/?$/.test(wert)) return 'ist keine gültige Adresse';
   return null;
+}
+
+function pruefeSchalter(obj, m) {
+  const l = obj.schalter;
+  if (!Array.isArray(l)) { m.push('schalter: muss eine Liste sein'); return; }
+  if (obj.venus === undefined) m.push('schalter: braucht venus (Broker der Victron-Anlage)');
+  if (l.length > SCHALTER_MAX) m.push(`schalter: höchstens ${SCHALTER_MAX} Einträge`);
+  const namen = new Set();
+  const instanzen = new Set();
+  const grad = (x) => typeof x === 'number' && Number.isFinite(x) && x >= -60 && x <= 60;
+  l.forEach((s, i) => {
+    const p = `schalter[${i}]`;
+    if (!istObjekt(s)) { m.push(`${p}: muss ein Objekt sein`); return; }
+    for (const k of Object.keys(s)) if (!SCHALTER.includes(k)) m.push(`${p}.${k}: unbekannter Schlüssel`);
+    if (!istText(s.name) || s.name.length > 30) m.push(`${p}.name: muss ein nicht leerer Text mit höchstens 30 Zeichen sein`);
+    else if (namen.has(s.name)) m.push(`schalter: Name doppelt (${p})`);
+    else namen.add(s.name);
+    if (!Number.isInteger(s.instanz) || s.instanz < 0 || s.instanz > 999) m.push(`${p}.instanz: muss eine ganze Zahl von 0 bis 999 sein`);
+    else if (instanzen.has(s.instanz)) m.push(`schalter: instanz doppelt (${p})`);
+    else instanzen.add(s.instanz);
+    if (!SCHALTER_ARTEN.includes(s.art)) m.push(`${p}.art: muss schalter, taster oder temperatur sein`);
+    if (s.symbol !== undefined && (typeof s.symbol !== 'string' || !SYMBOL.test(s.symbol))) m.push(`${p}.symbol: nur Kleinbuchstaben, 1 bis 20 Zeichen`);
+    if (s.art === 'temperatur') {
+      if (!grad(s.min)) m.push(`${p}.min: muss eine Zahl von −60 bis 60 sein`);
+      if (!grad(s.max)) m.push(`${p}.max: muss eine Zahl von −60 bis 60 sein`);
+      if (typeof s.schritt !== 'number' || !(s.schritt >= 0.1 && s.schritt <= 1)) m.push(`${p}.schritt: muss eine Zahl von 0,1 bis 1 sein`);
+      if (grad(s.min) && grad(s.max)) {
+        if (s.min >= s.max) m.push(`${p}: min muss kleiner als max sein`);
+        else if (s.max - s.min > 15) m.push(`${p}: Spanne höchstens 15 K`);
+      }
+    } else {
+      for (const k of ['min', 'max', 'schritt']) if (s[k] !== undefined) m.push(`${p}.${k}: nur bei art temperatur`);
+    }
+  });
 }
 
 function pruefe(obj) {
@@ -78,6 +117,8 @@ function pruefe(obj) {
       if (!Number.isInteger(v.akku) || v.akku < 0 || v.akku > 999999) m.push('venus.akku: muss eine ganze Zahl von 0 bis 999999 sein');
     }
   }
+
+  if (obj.schalter !== undefined) pruefeSchalter(obj, m);
 
   if (!istObjekt(obj.quellen)) {
     m.push('quellen: muss ein Objekt sein');

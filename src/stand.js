@@ -7,6 +7,7 @@ const plan = require('./plan.js');
 const teslable = require('./quellen/teslable.js');
 const wpapp = require('./quellen/wpapp.js');
 const detail = require('./detail.js');
+const schalten = require('./schalten.js');
 
 const GRENZE_MS = { evcc: 30000, wpapp: 120000, teslable: 300000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
@@ -153,6 +154,9 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     preis_ct: ev ? ev.preis_ct : null,
     bewegung: E ? E.bewegung : null,
     meldungen,
+    // Schalter der Venus nur mit venus und nicht leerer Liste; ohne Instanz, Kennung, Adresse
+    schalter: E && E.venus && Array.isArray(E.schalter) && E.schalter.length > 0
+      ? schalten.liste(E.schalter, r.schalter, !!(r.schalter && r.schalter.verbunden), jetzt) : null,
     detail: baueDetail({
       a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
       venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: istTag(ev ? r.evcc : null, jetzt),

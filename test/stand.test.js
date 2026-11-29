@@ -42,7 +42,7 @@ const hhmm = (ms) => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit',
 test('Mittag: alle frisch, Form und Werte, keine Kennungen', () => {
   const s = baue(frisch(mittag));
   assert.equal(s.ringe.wall.w, 2300); assert.equal(s.autos[0].laedt, true); assert.deepEqual(s.meldungen, []);
-  assert.deepEqual(Object.keys(s).sort(), ['autos', 'bewegung', 'detail', 'meldungen', 'plan', 'preis_ct', 'ringe', 't', 'temperaturen', 'wetter']);
+  assert.deepEqual(Object.keys(s).sort(), ['autos', 'bewegung', 'detail', 'meldungen', 'plan', 'preis_ct', 'ringe', 'schalter', 't', 'temperaturen', 'wetter']);
   assert.equal(s.t, JETZT); assert.equal(s.bewegung, 'voll');
   assert.equal(s.ringe.pv.w, 6200); assert.equal(s.ringe.akku.w, -1900); assert.equal(s.ringe.akku.soc, 68);
   assert.equal(s.ringe.wp.w, 1100); assert.equal(s.ringe.haus.w, 900);
@@ -341,4 +341,32 @@ test('Zeitstempel von TeslaBtle mehr als 60 s in der Zukunft: alt (Rang 3), bis 
   assert.equal(auto(s, 'Model Y').alt, true);
   assert.equal(auto(s, 'Model Y').stand_t, JETZT + 60001);
   assert.equal(auto(s, 'Model Y').soc, 64);
+});
+
+// ---------- Schalter (Zweig schalten)
+test('schalter: ohne Konfiguration null; mit: Liste in der Reihenfolge der Konfiguration, ohne Instanz, Kennung, Adresse; alt', () => {
+  assert.equal(baue(frisch(mittag)).schalter, null);
+  const venus = { host: '192.0.2.11', port: 1883, akku: 512 };
+  const schalter = [
+    { name: 'Klingel', instanz: 103, art: 'schalter', symbol: 'klingel' },
+    { name: 'Kinderzimmer', instanz: 100, art: 'temperatur', min: 20, max: 24, schritt: 0.5, symbol: 'temperatur' },
+  ];
+  assert.equal(baue(frisch(mittag, { schalter })).schalter, null, 'ohne venus keine Schalter');
+  assert.equal(baue(frisch(mittag, { venus, schalter: [] })).schalter, null, 'leer: keine Schalter');
+  const e = frisch(mittag, { venus, schalter });
+  e.roh.schalter = { werte: { 103: { an: true, wert: null, min: null, max: null }, 100: { an: null, wert: 21.5, min: 18, max: 23 } }, zeit: JETZT - 1000, verbunden: true };
+  const s = baue(e);
+  assert.deepEqual(s.schalter, [
+    { name: 'Klingel', art: 'schalter', symbol: 'klingel', an: true, wert: null, min: null, max: null, schritt: null, alt: false },
+    { name: 'Kinderzimmer', art: 'temperatur', symbol: 'temperatur', an: null, wert: 21.5, min: 20, max: 23, schritt: 0.5, alt: false },
+  ]);
+  const text = JSON.stringify(s);
+  assert.ok(!/192\.0\.2\.11|instanz|"103"|c0ffee/.test(text));
+  e.roh.schalter.verbunden = false;
+  assert.ok(baue(e).schalter.every((x) => x.alt));
+  e.roh.schalter.verbunden = true;
+  e.roh.schalter.zeit = JETZT - 120001;
+  assert.ok(baue(e).schalter.every((x) => x.alt));
+  delete e.roh.schalter;
+  assert.ok(baue(e).schalter.every((x) => x.alt && x.an === null), 'ohne Rohdaten: alt');
 });

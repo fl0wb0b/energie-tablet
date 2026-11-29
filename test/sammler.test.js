@@ -56,7 +56,7 @@ test('Sammler', async (t) => {
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
-    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null }, 'ohne mqtt keine Werte der Wärmepumpe');
+    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null }, 'ohne mqtt keine Werte der Wärmepumpe');
     assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null });
     assert.equal(s.tick(), 1_000_000);
     assert.equal(w.zaehler.evcc, 1);
@@ -345,4 +345,120 @@ test('Sammler ohne venus: keine zweite Verbindung, roh().venus ist null; venus g
   assert.equal(f.aufrufe.length, 2);
   assert.equal(f.aufrufe[1].themen[0], 'N/+/battery/7/System/MinCellVoltage');
   assert.ok(w.zaehler.evcc >= 1, 'ohne mqtt holt der Sammler evcc weiter per HTTP');
+});
+
+// ---------- Schalten (Zweig schalten): darfSenden nur an der Verbindung zur Venus, Wachhalten, Befehle
+const SCH = [
+  { name: 'Klingel', instanz: 103, art: 'schalter', symbol: 'klingel' },
+  { name: 'Kinderzimmer Boost', instanz: 101, art: 'taster', symbol: 'boost' },
+  { name: 'Kinderzimmer', instanz: 100, art: 'temperatur', min: 20, max: 24, schritt: 0.5 },
+];
+const KV = 'c0ffee000000';
+function zweiBroker() {
+  const f = { aufrufe: [], beendet: 0, gesendet: [], verbunden: [false, false] };
+  f.verbinde = (o) => {
+    const nr = f.aufrufe.length;
+    f.aufrufe.push(o);
+    const zustand = o.beiZustand;
+    o.beiZustand = (z) => { f.verbunden[nr] = z; zustand(z); };
+    const griff = { ende: () => { f.beendet++; } };
+    // wie src/mqtt.js: sende nur mit darfSenden, nur verbunden, nur was erlaubt ist
+    if (typeof o.darfSenden === 'function') griff.sende = (t, x) => { if (!f.verbunden[nr] || !o.darfSenden(t, x)) return false; f.gesendet.push([nr, t, x, Date.now()]); return true; };
+    return griff;
+  };
+  return f;
+}
+
+test('Sammler mit schalter: darfSenden nur an der Venus, nie am Broker der NAS; Wachhalten 1× leer, dann alle 30 s ruhig', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 7_000_000 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const f = zweiBroker();
+  const s = sammler.starte({ E: { ...EM, venus: { host: '192.0.2.11', port: 1883, akku: 512 }, schalter: SCH }, hole: w.hole, log: w.log.fn, verbinde: f.verbinde, umgebung: {} });
+  t.after(() => s.stopp());
+  assert.equal(f.aufrufe.length, 2);
+  assert.ok(!('darfSenden' in f.aufrufe[0]), 'Broker der NAS ohne darfSenden');
+  assert.equal(typeof f.aufrufe[1].darfSenden, 'function');
+  assert.equal(f.aufrufe[1].host, '192.0.2.11');
+  const v = f.aufrufe[1];
+  assert.deepEqual(v.themen.slice(3), ['N/+/system/0/Serial', 'N/+/switch/103/SwitchableOutput/output_1/State', 'N/+/switch/101/SwitchableOutput/output_1/State',
+    'N/+/switch/100/SwitchableOutput/output_1/State', 'N/+/switch/100/SwitchableOutput/output_1/Dimming', 'N/+/switch/100/SwitchableOutput/output_1/Settings/DimmingMin',
+    'N/+/switch/100/SwitchableOutput/output_1/Settings/DimmingMax']);
+  assert.ok(!f.aufrufe[0].themen.some((x) => x.startsWith('N/')));
+  // die Prüfung an der Venus-Verbindung: nichts für den Broker der NAS
+  assert.equal(v.darfSenden('evcc/site/x', '1'), false);
+  v.beiZustand(true);
+  await weiter(1000);
+  assert.deepEqual(f.gesendet, [], 'ohne Kennung kein keepalive');
+  assert.equal(s.schalte('Klingel', 1).status, 503);
+  v.beiNachricht(`N/${KV}/system/0/Serial`, `{"value":"${KV}"}`, true);
+  assert.deepEqual(f.gesendet.map((g) => g.slice(0, 3)), [[1, `R/${KV}/keepalive`, '']]);
+  await weiter(29_900);
+  assert.equal(f.gesendet.length, 1);
+  await weiter(30_200);
+  const ruhig = f.gesendet.slice(1).map((g) => g.slice(1, 3));
+  assert.ok(ruhig.length >= 1 && ruhig.length <= 2, `${ruhig.length}`);
+  for (const r of ruhig) assert.deepEqual(r, [`R/${KV}/keepalive`, '{"keepalive-options":["suppress-republish"]}']);
+  // Befehle: Schalter sofort, Taster 1 und nach 500 ms 0; Protokoll ohne Kennung und Adresse
+  const n0 = f.gesendet.length;
+  assert.deepEqual(s.schalte('Klingel', 1), { status: 200 });
+  assert.deepEqual(f.gesendet.slice(n0).map((g) => g.slice(1, 3)), [[`W/${KV}/switch/103/SwitchableOutput/output_1/State`, '{"value":1}']]);
+  assert.deepEqual(s.schalte('Kinderzimmer Boost', 'druck'), { status: 200 });
+  await weiter(400);
+  assert.equal(f.gesendet.length, n0 + 2);
+  await weiter(200);
+  assert.deepEqual(f.gesendet.slice(n0 + 1).map((g) => g.slice(1, 3)), [[`W/${KV}/switch/101/SwitchableOutput/output_1/State`, '{"value":1}'], [`W/${KV}/switch/101/SwitchableOutput/output_1/State`, '{"value":0}']]);
+  assert.equal(f.gesendet[n0 + 2][3] - f.gesendet[n0 + 1][3], 500);
+  assert.equal(s.schalte('Kinderzimmer', 22).status, 503, 'Grenzen der Venus fehlen noch');
+  v.beiNachricht(`N/${KV}/switch/100/SwitchableOutput/output_1/Settings/DimmingMin`, '{"value":18}', false);
+  v.beiNachricht(`N/${KV}/switch/100/SwitchableOutput/output_1/Settings/DimmingMax`, '{"value":30}', false);
+  assert.equal(s.schalte('Kinderzimmer', 22).status, 200);
+  assert.equal(s.schalte('Kinderzimmer', 25).status, 400);
+  assert.equal(s.schalte('Klingel', 0).status, 200);
+  assert.equal(s.schalte('Klingel', 1).status, 429);
+  assert.equal(s.schalte('Unbekannt', 1).status, 400);
+  assert.ok(f.gesendet.every((g) => g[0] === 1), 'alles nur über die Verbindung zur Venus');
+  assert.deepEqual(w.log.zeilen.filter((z) => z.startsWith('Schalten')), ['Schalten: Klingel → an', 'Schalten: Kinderzimmer Boost → gedrückt', 'Schalten: Kinderzimmer → 22 °C', 'Schalten: Klingel → aus']);
+  // Stand-Rohdaten: Werte ohne Kennung, Verbindung
+  v.beiNachricht(`N/${KV}/switch/103/SwitchableOutput/output_1/State`, '{"value":0}', false);
+  const r = s.roh().schalter;
+  assert.equal(r.verbunden, true);
+  assert.equal(r.werte[103].an, false);
+  assert.ok(!JSON.stringify(s.roh()).includes(KV));
+  assert.ok(!/c0ffee|192\.0\.2\.11|FEHLER/.test(w.log.zeilen.join('\n')));
+  // Verbindung weg: nichts mehr senden, Kennung vergessen
+  v.beiZustand(false);
+  const n1 = f.gesendet.length;
+  await weiter(61_000);
+  assert.equal(f.gesendet.length, n1);
+  assert.equal(s.schalte('Kindersicherung', 1).status, 400);
+  assert.equal(s.schalte('Klingel', 1).status, 503);
+  assert.equal(s.roh().schalter.verbunden, false);
+  // wieder da: erneut einmal leer, wenn die Kennung kommt
+  v.beiZustand(true);
+  v.beiNachricht(`N/${KV}/system/0/Serial`, `{"value":"${KV}"}`, true);
+  assert.deepEqual(f.gesendet.slice(n1).map((g) => g.slice(1, 3)), [[`R/${KV}/keepalive`, '']]);
+  s.stopp();
+  const n2 = f.gesendet.length;
+  await weiter(61_000);
+  assert.equal(f.gesendet.length, n2, 'nach stopp nichts mehr');
+});
+
+test('Sammler ohne schalter (oder leer): Venus-Verbindung ohne darfSenden, sendet nie; schalte → 404', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1000 });
+  uhr = t.mock.timers;
+  for (const extra of [{}, { schalter: [] }]) {
+    const w = werkstatt();
+    const f = zweiBroker();
+    const s = sammler.starte({ E: { ...EM, venus: { host: '192.0.2.11', port: 1883, akku: 512 }, ...extra }, hole: w.hole, log: () => {}, verbinde: f.verbinde, umgebung: {} });
+    assert.ok(f.aufrufe.every((o) => !('darfSenden' in o)));
+    assert.equal(f.aufrufe[1].themen.length, 3);
+    f.aufrufe[1].beiZustand(true);
+    f.aufrufe[1].beiNachricht(`N/${KV}/system/0/Serial`, '{"value":"x"}', true);
+    await weiter(61_000);
+    assert.deepEqual(f.gesendet, []);
+    assert.equal(s.schalte('Klingel', 1).status, 404);
+    assert.equal(s.roh().schalter, null);
+    s.stopp();
+  }
 });
