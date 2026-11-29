@@ -105,6 +105,27 @@ test('mqtt: optional; host IPv4 und port Pflicht, benutzer Text, evcc Themenwurz
   assert.match(m({ host: '10.0.0.1', port: 1883, passwort: 'x' }), /^mqtt\.passwort: unbekannter Schlüssel/m);
 });
 
+test('mqtt.wp und mqtt.cop: optional, Themenwurzel bzw. Thema ohne Platzhalter', () => {
+  const m = (x) => pruefe(mit({ mqtt: { host: '10.0.0.1', port: 1883, ...x } })).join('\n');
+  assert.equal(m({ wp: 'panasonic_heat_pump', cop: 'panasonic/cop' }), '');
+  assert.equal(m({ wp: 'haus/wp' }), '');
+  for (const e of ['', '/wp', 'wp/', 'w#p', 'w+p', 'a//b', 'a b', 7, null]) {
+    assert.match(m({ wp: e }), /^mqtt\.wp: /m, String(e));
+    assert.match(m({ cop: e }), /^mqtt\.cop: /m, String(e));
+  }
+  const t = m({ wp: '#geheimwp', cop: '+geheimcop' });
+  assert.doesNotMatch(t, /geheim/);
+});
+
+test('ladepunkte.warmwasser: optional, nicht leerer Text', () => {
+  const l = (w) => pruefe(mit({ ladepunkte: { ...beispiel.ladepunkte, warmwasser: w } })).join('\n');
+  assert.equal(l('BWWP'), '');
+  for (const w of ['', ' ', 5, null, []]) assert.match(l(w), /^ladepunkte\.warmwasser: /m, String(w));
+  assert.equal(beispiel.ladepunkte.warmwasser, 'BWWP');
+  assert.equal(beispiel.mqtt.wp, 'panasonic_heat_pump');
+  assert.equal(beispiel.mqtt.cop, 'panasonic/cop');
+});
+
 test('mqtt: Meldungen nennen nie den Wert', () => {
   const t = pruefe(mit({ mqtt: { host: 'geheim.invalid', port: 'p0rt', benutzer: 77, evcc: '#qxz' } })).join('\n');
   assert.doesNotMatch(t, /geheim|p0rt|77|qxz/);

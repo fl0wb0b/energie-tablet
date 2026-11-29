@@ -1,12 +1,12 @@
 {
   "port": 8091,
   "adresse": "0.0.0.0",
-  "mqtt": {"host": "192.0.2.10", "port": 1883, "benutzer": "", "evcc": "evcc"},
+  "mqtt": {"host": "192.0.2.10", "port": 1883, "benutzer": "", "evcc": "evcc", "wp": "panasonic_heat_pump", "cop": "panasonic/cop"},
   "quellen": {
     "wpapp": "http://192.0.2.10:8090",
     "teslable": "http://192.0.2.20:8080"
   },
-  "ladepunkte": {"wp": "Panasonic Leisha", "wallbox": ["EV Charger", "Garage"]},
+  "ladepunkte": {"wp": "Panasonic Leisha", "wallbox": ["EV Charger", "Garage"], "warmwasser": "BWWP"},
   "autos": [
     {"name": "Model 3", "bild": "model3", "modell": "3"},
     {"name": "Model Y", "bild": "modely", "modell": "Y"}

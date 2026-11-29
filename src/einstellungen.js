@@ -6,7 +6,7 @@ const fs = require('node:fs');
 // bilder_holen gibt es nicht mehr; steht es noch in einer alten Datei, ist das kein Mangel
 const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'bilder_holen'];
 const QUELLEN = ['evcc', 'wpapp', 'teslable']; // evcc nur ohne mqtt Pflicht
-const MQTT = ['host', 'port', 'benutzer', 'evcc'];
+const MQTT = ['host', 'port', 'benutzer', 'evcc', 'wp', 'cop'];
 const OKTETT = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const IPV4 = new RegExp(`^${OKTETT}(\\.${OKTETT}){3}$`);
 const WURZEL = /^[^/#+\s]+(\/[^/#+\s]+)*$/; // Themenwurzel ohne Platzhalter, ohne / am Rand
@@ -56,6 +56,13 @@ function pruefe(obj) {
       if (mq.evcc !== undefined && (typeof mq.evcc !== 'string' || !WURZEL.test(mq.evcc))) {
         m.push('mqtt.evcc: muss eine Themenwurzel ohne #, + und / am Rand sein');
       }
+      // Wärmepumpe (HeishaMon): Themenwurzel; Arbeitszahl: ein einzelnes Thema; beide optional
+      if (mq.wp !== undefined && (typeof mq.wp !== 'string' || !WURZEL.test(mq.wp))) {
+        m.push('mqtt.wp: muss eine Themenwurzel ohne #, + und / am Rand sein');
+      }
+      if (mq.cop !== undefined && (typeof mq.cop !== 'string' || !WURZEL.test(mq.cop))) {
+        m.push('mqtt.cop: muss ein Thema ohne #, + und / am Rand sein');
+      }
     }
   }
 
@@ -76,6 +83,9 @@ function pruefe(obj) {
     const w = obj.ladepunkte.wallbox;
     if (!Array.isArray(w) || w.length === 0 || !w.every(istText)) {
       m.push('ladepunkte.wallbox: muss eine nicht leere Liste nicht leerer Texte sein');
+    }
+    if (obj.ladepunkte.warmwasser !== undefined && !istText(obj.ladepunkte.warmwasser)) {
+      m.push('ladepunkte.warmwasser: muss ein nicht leerer Text sein');
     }
   }
 
