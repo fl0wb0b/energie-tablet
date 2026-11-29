@@ -2,7 +2,8 @@
 // Quelle Zellspannungen über MQTT am Broker der Victron-Anlage (Venus OS). Nur lesend: abonniert werden genau drei
 // Themen des Akkus <akku> (Instanz), die Kennung der Anlage steht als + im Abo und wird nie gespeichert.
 // Nutzlast ist JSON der Form {"value": 3.312}. Die Werte kommen nur bei Änderung und sind nicht gespeichert (kein
-// „retained“); ein Wachhalte-Befehl an die Anlage wird nie gesendet (der Klient kann nichts veröffentlichen).
+// „retained“). Dieses Modul sendet nichts; den Wachhalte-Befehl schickt nur der Sammler, wenn schalter eingerichtet ist
+// (src/schalten.js), sonst kommen die Werte nur, solange jemand anders die Anlage wach hält.
 
 const ENDEN = { 'System/MinCellVoltage': 'zelle_min_v', 'System/MaxCellVoltage': 'zelle_max_v', 'Dc/0/Voltage': 'spannung_v' };
 // erlaubter Bereich je Wert (V), außerhalb null
