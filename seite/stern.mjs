@@ -75,6 +75,14 @@ export function teile() {
   return { knoten, autos: S.autos.map((a) => ({ g: a.g, bild: a.bild })) };
 }
 
+// Für die Ansichten „Räume“ und „Abfall“ (detailzusatz.mjs): Temperaturzeile unten rechts (Gruppe, Anzahl der Einträge,
+// Lage des Eintrags i: Mitte x, Grundlinie y, Schriftgröße)
+export function zusatzTeile() {
+  if (!S) return null;
+  const n = S.m && Array.isArray(S.m.temperaturen) ? S.m.temperaturen.length : 0;
+  return { temp: { g: S.temp, n, ort: (i) => (i >= 0 && i < n ? { x: X0 + i * (PW / n) + PW / n / 2, y: 743, gr: 27 } : null) } };
+}
+
 export function aufbau(svg) {
   leere(svg);
   S = { svg, knoten: {}, autos: [], planJson: null, m: null, T: 99, stufe: 'aus', wG: {}, bw: [0, 0], jetzt: null };

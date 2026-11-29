@@ -1,0 +1,7 @@
+[
+{"topic": "N/c0ffee000000/temperature/103/Humidity", "retain": false, "payload": "{\"value\": 37.6}"},
+{"topic": "N/c0ffee000000/temperature/104/Humidity", "retain": false, "payload": "{\"value\": 41.2}"},
+{"topic": "N/c0ffee000000/temperature/106/Humidity", "retain": false, "payload": "{\"value\": 52.4}"},
+{"topic": "N/c0ffee000000/temperature/105/Humidity", "retain": false, "payload": "{\"value\": 99}"},
+{"topic": "ht-wohn/status/humidity:0", "retain": false, "payload": "{\"id\":0,\"rh\":45.2}"}
+]

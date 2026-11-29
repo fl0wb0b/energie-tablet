@@ -461,6 +461,7 @@ export function wunsch(text) {
     if (t === 'akku') return { art: 'speicher' };
     if (t === 'wall') return { art: 'wallbox' };
     if (t === 'schalten') return { art: 'schalten' }; // neunte Ansicht (Modell in schaltmodell.mjs)
+    if (t === 'raeume') return { art: t }; // Ansicht „Räume“ (Modell in raeumemodell.mjs)
     if (t.startsWith('auto:') && t.length > 5) return { art: 'auto', arg: t.slice(5) };
     return ARTEN.includes(t) && t !== 'auto' ? { art: t } : null;
   }).filter(Boolean);

@@ -52,6 +52,7 @@ cat > "$TMP/config.json" <<JSON
     {"name": "Model Y", "bild": "modely", "modell": "Y"}
   ],
   "raeume": {"wohn": "Wohnen", "schlaf": "Schlafen", "ki_oben": "Kind oben", "ki_unten": "Kind unten"},
+  "feuchte": {"ki_oben": {"venus": 103}, "ki_unten": {"venus": 104}, "schlaf": {"venus": 106}, "wohn": {"shelly": "ht-wohn"}},
   "bewegung": "voll",
   "daten": {"ordner": "$TMP/daten"}
 }

@@ -143,6 +143,11 @@ function namenWallbox(s) {
   return liste.filter((x) => istObjekt(x) && typeof x.name === 'string').map((x) => x.name);
 }
 
+function namenRaeume(s) {
+  const liste = istObjekt(s.detail) && Array.isArray(s.detail.raeume) ? s.detail.raeume : [];
+  return liste.filter((x) => istObjekt(x) && typeof x.name === 'string').map((x) => x.name);
+}
+
 function ohneWerte(stand, meldung) {
   const s = stand || {};
   const ringe = {};
@@ -161,7 +166,9 @@ function ohneWerte(stand, meldung) {
     schalter: Array.isArray(s.schalter) ? s.schalter.filter((x) => istObjekt(x) && typeof x.name === 'string')
       .map((x) => ({ name: x.name, art: x.art, symbol: x.symbol, an: null, wert: null, min: x.min, max: x.max, schritt: x.schritt, alt: true })) : null,
     // Die Wallbox-Ansicht behält ihre Ladepunkte (Namen vom letzten Stand), die Werte fehlen
-    detail: { wallbox: namenWallbox(s).map((name) => ({ name, zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null })) },
+    detail: { wallbox: namenWallbox(s).map((name) => ({ name, zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null })),
+      // Die Ansicht „Räume“ behält ihre Räume (Namen vom letzten Stand), die Werte fehlen
+      raeume: namenRaeume(s).map((name) => ({ name, temp: null, trend: null, min: null, max: null, feuchte: null, feuchte_alt: false, alt: true })) },
   };
 }
 

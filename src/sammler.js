@@ -13,6 +13,7 @@ const evccmqtt = require('./quellen/evccmqtt.js');
 const wpmqtt = require('./quellen/wpmqtt.js');
 const venusQuelle = require('./quellen/venus.js');
 const schaltenModul = require('./schalten.js');
+const feuchteQuelle = require('./quellen/feuchte.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
@@ -73,6 +74,9 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
 
   const funktionen = { evcc: abrufEvcc, wpapp: abrufWpapp, teslable: abrufTeslable };
 
+  // Luftfeuchte je Raum (optional): Venus-Fühler über die Verbindung zur Venus, Shelly über die zur NAS; nur abonniert
+  const fe = E && E.feuchte && typeof E.feuchte === 'object' ? feuchteQuelle.erstelle({ feuchte: E.feuchte, ordner: E.daten && E.daten.ordner }) : null;
+
   // evcc über MQTT: nur abonnieren, nie veröffentlichen. Passwort nur aus der Umgebung, nie ins Protokoll.
   // Die Wärmepumpe (HeishaMon, Arbeitszahl) kommt über dieselbe Verbindung, ebenfalls nur abonniert.
   let baum = null;
@@ -93,12 +97,13 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
         port: mq.port,
         benutzer,
         passwort,
-        themen: [...baum.themen, ...wp.themen],
+        themen: [...baum.themen, ...wp.themen, ...(fe ? fe.shellyThemen : [])],
         beiNachricht: (thema, text, retain) => {
           if (gestoppt) return;
           const jetzt = Date.now();
           baum.nachricht(thema, text, retain, jetzt);
           wp.nachricht(thema, text, retain, jetzt);
+          if (fe) fe.nachrichtShelly(thema, text, retain, jetzt);
         },
         beiZustand: (verbunden) => {
           if (gestoppt || verbunden === vorher) return;
@@ -145,11 +150,12 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
         port: ve.port,
         benutzer: '',
         passwort: '',
-        themen: [...venus.themen, ...(schalt ? schalt.themen : [])],
+        themen: [...venus.themen, ...(schalt ? schalt.themen : []), ...(fe ? fe.venusThemen : [])],
         beiNachricht: (thema, text, retain) => {
           if (gestoppt) return;
           const jetzt = Date.now();
           venus.nachricht(thema, text, retain, jetzt);
+          if (fe) fe.nachrichtVenus(thema, text, retain, jetzt);
           if (!schalt) return;
           schalt.nachricht(thema, text, retain, jetzt);
           if (!wachErst && venusVerbunden && schalt.bereit()) {
@@ -223,7 +229,8 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
 
   return {
     roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null,
-      schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null }),
+      schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null,
+      feuchte: fe ? fe.werte() : null }),
     zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,
     schalte,
@@ -236,6 +243,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
       for (const n of [...gedrueckt]) lasseLos(n); // gedrückte Taster noch vor dem Trennen loslassen
       if (broker) { try { broker.ende(); } catch { /* ignorieren */ } }
       if (venusBroker) { try { venusBroker.ende(); } catch { /* ignorieren */ } }
+      if (fe) fe.stopp();
     },
   };
 }

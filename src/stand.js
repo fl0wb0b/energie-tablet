@@ -8,6 +8,7 @@ const teslable = require('./quellen/teslable.js');
 const wpapp = require('./quellen/wpapp.js');
 const detail = require('./detail.js');
 const schalten = require('./schalten.js');
+const raeume = require('./raeume.js');
 
 const GRENZE_MS = { evcc: 30000, wpapp: 120000, teslable: 300000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
@@ -52,6 +53,13 @@ function istTag(antwortEvcc, jetzt) {
 // Ein Fehler in den Detailwerten darf /api/stand nie stören: dann ein Block gleicher Form mit lauter null
 function baueDetail(eingabe) {
   try { return detail.baue(eingabe); } catch { return detail.leer({ autos: eingabe.autos, E: eingabe.E }); }
+}
+
+// Ansicht „Räume“ (detail.raeume): eigener Teil, ein Fehler darin lässt den übrigen Stand unberührt
+function mitRaeume(d, eingabe) {
+  let liste;
+  try { liste = raeume.baue(eingabe); } catch { liste = []; }
+  return { ...d, raeume: liste };
 }
 
 function verbrauch(ringe) {
@@ -157,10 +165,10 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     // Schalter der Venus nur mit venus und nicht leerer Liste; ohne Instanz, Kennung, Adresse
     schalter: E && E.venus && Array.isArray(E.schalter) && E.schalter.length > 0
       ? schalten.liste(E.schalter, r.schalter, !!(r.schalter && r.schalter.verbunden), jetzt) : null,
-    detail: baueDetail({
+    detail: mitRaeume(baueDetail({
       a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
       venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: istTag(ev ? r.evcc : null, jetzt),
-    }),
+    }), { wpapp: r.wpapp, wpFrisch: frischWp, feuchte: r.feuchte, E, jetzt }),
   };
 }
 

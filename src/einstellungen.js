@@ -2,9 +2,10 @@
 // Prüft und lädt die Einstellungen. Meldungen beginnen mit dem Pfad des Felds
 // und nennen nie den Wert einer Adresse.
 const fs = require('node:fs');
+const feuchte = require('./quellen/feuchte.js');
 
 // bilder_holen gibt es nicht mehr; steht es noch in einer alten Datei, ist das kein Mangel
-const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'venus', 'schalter', 'bilder_holen'];
+const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'venus', 'schalter', 'bilder_holen', 'feuchte'];
 const QUELLEN = ['evcc', 'wpapp', 'teslable']; // evcc nur ohne mqtt Pflicht
 const MQTT = ['host', 'port', 'benutzer', 'evcc', 'wp', 'cop'];
 const VENUS = ['host', 'port', 'akku']; // Broker der Victron-Anlage (Schreiben nur mit schalter); die Kennung der Anlage steht nie hier
@@ -119,6 +120,7 @@ function pruefe(obj) {
   }
 
   if (obj.schalter !== undefined) pruefeSchalter(obj, m);
+  m.push(...feuchte.pruefe(obj)); // Luftfeuchte je Raum (optional), Prüfung in src/quellen/feuchte.js
 
   if (!istObjekt(obj.quellen)) {
     m.push('quellen: muss ein Objekt sein');
