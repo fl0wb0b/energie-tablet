@@ -58,3 +58,12 @@ test('Aufrufe an die Detailansicht stehen nur in geschützten Hüllen (try/catch
     assert.match(davor, /try\s*\{[^}]*$/, `${aufruf} steht in try`);
   }
 });
+
+test('Zahl im Ring: jede Leistung im Ring wird auf die Breite des Rings angepasst (Luft links und rechts), auch beim Auffrischen', () => {
+  const js = ohneKommentare(lies('detail.mjs'));
+  const ringZahlen = js.match(/wert\(o, ebene, [^\n]*schluessel: '(haupt|cop)'[^\n]*\)\);/g) || [];
+  assert.equal(ringZahlen.length, 6, 'Speicher, PV, Netz, Wallbox, Haus, Wärmepumpe');
+  for (const z of ringZahlen) assert.match(z, /passe: \d/, z);
+  assert.match(js, /function passeZahl\(/);
+  assert.match(js, /function setzeWert\(f, w\) \{[^}]*passeZahl\(/);
+});

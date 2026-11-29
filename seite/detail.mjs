@@ -186,7 +186,15 @@ function fuelleZahl(zl, w) {
   zl.appendChild(document.createTextNode(w.zahl));
   if (w.einheit) h('span', w.einheit === '°' ? 'e grad' : 'e', zl, w.einheit);
 }
-function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett, schluessel, ohneName } = {}) {
+// Zahl samt Einheit höchstens so breit wie „passe“ (Pixel): bei Bedarf kleinere Schrift, nie größere als gr
+function passeZahl(zl, gr, passe) {
+  zl.style.fontSize = `${gr}px`;
+  zl.style.display = 'inline-block'; // so ist offsetWidth die Breite des Inhalts, nicht des Kastens
+  const b = zl.offsetWidth;
+  zl.style.display = '';
+  if (b > passe) zl.style.fontSize = `${(gr * passe / b).toFixed(1)}px`;
+}
+function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett, schluessel, ohneName, passe } = {}) {
   const b = h('div', `d-wert inhalt${ausr !== 'links' ? ` ${ausr}` : ''}`, eltern);
   b.style.top = `${y}px`;
   if (ausr === 'mitte') { b.style.left = `${x - breite / 2}px`; b.style.width = `${breite}px`; } else if (ausr === 'rechts') { b.style.left = `${x - breite}px`; b.style.width = `${breite}px`; } else b.style.left = `${x}px`;
@@ -195,14 +203,16 @@ function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett,
   if (fett) zl.style.fontWeight = fett;
   fuelleZahl(zl, w);
   if (fett) zl.style.fontWeight = w.leicht ? '' : fett;
+  if (passe) passeZahl(zl, gr, passe);
   let name = null;
   if (!ohneName && w.name) name = h('div', 'd-name', b, w.name);
-  if (schluessel) o.felder[schluessel] = { zl, name, fett };
+  if (schluessel) o.felder[schluessel] = { zl, name, fett, gr, passe };
   return b;
 }
 function setzeWert(f, w) {
   fuelleZahl(f.zl, w);
   if (f.fett) f.zl.style.fontWeight = w.leicht ? '' : f.fett;
+  if (f.passe) passeZahl(f.zl, f.gr, f.passe);
   if (f.name && f.name.textContent !== w.name) f.name.textContent = w.name;
 }
 
@@ -502,7 +512,7 @@ BAU.speicher = (o, m, T) => {
   heldRing(o, 'akku', K, L.cx, L.cy, L.R, m.ring, { dy: -82, f: 0.62 }, true);
   if (m.bogen) bogen(o, L.cx, L.cy, L.R, 14, m.bogen.farbe, m.bogen.anteil, 420, 1150);
   const n = o.reihe;
-  n.push(wert(o, ebene, L.cx, L.cy - 38, m.werte.haupt, { gr: 104, ausr: 'mitte', breite: 260, fett: 800, schluessel: 'haupt' }));
+  n.push(wert(o, ebene, L.cx, L.cy - 38, m.werte.haupt, { gr: 104, ausr: 'mitte', breite: 260, fett: 800, schluessel: 'haupt', passe: 204 }));
   if (m.verlauf) {
     n.push(wert(o, ebene, 160, 636, m.werte.inhalt, { ausr: 'mitte', breite: 210, schluessel: 'inhalt' }));
     n.push(wert(o, ebene, 362, 636, m.werte.leistung, { ausr: 'mitte', breite: 180, schluessel: 'leistung' }));
@@ -522,7 +532,7 @@ BAU.pv = (o, m, T) => {
   const L = m.verlauf ? MIT : OHNE;
   heldRing(o, 'pv', K, L.cx, L.cy, L.R, m.ring, { dy: -82, f: 0.62 }, false);
   const n = o.reihe;
-  n.push(wert(o, ebene, L.cx, L.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt' }));
+  n.push(wert(o, ebene, L.cx, L.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 }));
   if (m.verlauf) {
     n.push(wert(o, ebene, L.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
     verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 338 });
@@ -541,7 +551,7 @@ BAU.netz = (o, m, T) => {
   const L = m.verlauf ? MIT : OHNE;
   heldRing(o, 'netz', K, L.cx, L.cy, L.R, m.ring, { dy: -84, f: 0.58 }, false);
   const n = o.reihe;
-  n.push(wert(o, ebene, L.cx, L.cy - 34, m.werte.haupt, { gr: 84, ausr: 'mitte', breite: 290, fett: 800, schluessel: 'haupt' }));
+  n.push(wert(o, ebene, L.cx, L.cy - 34, m.werte.haupt, { gr: 84, ausr: 'mitte', breite: 290, fett: 800, schluessel: 'haupt', passe: 204 }));
   const phasen = (y, mitte) => ['l1', 'l2', 'l3'].forEach((k, i) => {
     n.push(wert(o, ebene, mitte + (i - 1) * 104, y, m.werte[k], { gr: 34, ausr: 'mitte', breite: 100, schluessel: k }));
   });
@@ -564,7 +574,7 @@ BAU.wallbox = (o, m, T) => {
   const K = T.knoten.wall;
   heldRing(o, 'wall', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -82, f: 0.62 }, false);
   const n = o.reihe;
-  n.push(wert(o, ebene, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt' }));
+  n.push(wert(o, ebene, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 }));
   n.push(wert(o, ebene, MIT.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
   // Je Ladepunkt eine Zeile: Name und Zustand, darunter Leistung, Auto, Modus; dann diese Ladung und heute
   const X = 572; const Y0 = 112; const Hges = 600;
@@ -591,7 +601,7 @@ BAU.haus = (o, m, T) => {
   const K = T.knoten.haus;
   heldRing(o, 'haus', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -82, f: 0.62 }, false);
   const n = o.reihe;
-  n.push(wert(o, ebene, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 300, fett: 800, schluessel: 'haupt' }));
+  n.push(wert(o, ebene, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 300, fett: 800, schluessel: 'haupt', passe: 204 }));
   n.push(wert(o, ebene, MIT.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
   // Aufteilung des ganzen Verbrauchs: groß die Summe, darunter ein Balken aus vier Teilen und die Teile mit Farbmarke
   const X = 572; const BW = 650; const BY = 236; const BH = 20;
@@ -631,7 +641,7 @@ BAU.wp = (o, m, T) => {
   const cx = 640; const cy = 318; const R = 142;
   heldRing(o, 'wp', K, cx, cy, R, m.ring, { dy: -72, f: 0.66 }, false);
   const n = o.reihe;
-  n.push(wert(o, ebene, cx, cy - 30, m.werte.cop, { gr: 92, ausr: 'mitte', breite: 240, fett: 800, schluessel: 'cop' }));
+  n.push(wert(o, ebene, cx, cy - 30, m.werte.cop, { gr: 92, ausr: 'mitte', breite: 240, fett: 800, schluessel: 'cop', passe: 193 }));
   n.push(wert(o, ebene, 200, cy - 46, m.werte.strom, { gr: 60, ausr: 'mitte', breite: 260, schluessel: 'strom' }));
   n.push(wert(o, ebene, 1080, cy - 46, m.werte.waerme, { gr: 60, ausr: 'mitte', breite: 260, schluessel: 'waerme' }));
   if (m.stromFliesst) fluss(o, 336, cx - R - 18, cy, ORANGE, 3, 1500, 760);
