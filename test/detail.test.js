@@ -343,6 +343,18 @@ test('Wetter jetzt: aus der WP-App (Temperatur, Bewölkung, Luftfeuchte, Wind, T
   assert.ok(o.verlauf, 'der Verlauf kommt von evcc, nicht von der WP-App');
 });
 
+test('Wetter Vorhersage: Einträge, die mehr als einen Tag zurückliegen, entfallen vor dem Kürzen auf 2000 Punkte', () => {
+  const vorbei = []; // 2500 alte Einträge, alle enden vor mehr als einem Tag
+  for (let s = S(JETZT) - 3 * 86400 - 2500 * 900; vorbei.length < 2500; s += 900) vorbei.push([s, s + 900, 3]);
+  const jetzige = temperaturen(-1, 30);
+  const w = stand.baue(mitWetter(null, [...vorbei, ...jetzige])).detail.wetter;
+  assert.ok(w.verlauf && w.verlauf.length > 100, 'die aktuellen Einträge überleben');
+  assert.equal(w.verlauf[0][0], 0);
+  // ein Eintrag, der vor knapp einem Tag endete, bleibt erlaubt (wird nur nicht angezeigt)
+  const w2 = stand.baue(mitWetter(null, [[S(JETZT) - 86400 + 60 - 900, S(JETZT) - 86400 + 60, 5], ...jetzige])).detail.wetter;
+  assert.ok(w2.verlauf);
+});
+
 test('Wetter Verlauf: von jetzt bis zum Ende der Vorhersage in Stunden, höchster und tiefster Wert mit Zeit', () => {
   const roh = temperaturen();
   const w = stand.baue(mitWetter()).detail.wetter;

@@ -55,9 +55,10 @@ const imRand = (f, w, richtung) => istZahl(w) && istZahl(f.min) && istZahl(f.max
 
 // Anzeige einer Fläche. a: gewünscht {ziel, seit} oder null; fehlBis: bis dahin „nicht geschaltet“; jetzt in ms
 export function anzeige(f, a, fehlBis, jetzt) {
-  const unterwegs = !f.alt && !!a && !bestaetigt(f, a) && istZahl(a.seit) && jetzt - a.seit < UNTERWEGS_MS;
+  // Zustand noch nicht gemeldet (Schalter ohne an, Solltemperatur ohne Wert): gesperrt und grau wie bei alt
+  const bedienbar = !f.alt && (f.art === 'schalter' ? typeof f.an === 'boolean' : f.art === 'temperatur' ? istZahl(f.wert) : true);
+  const unterwegs = bedienbar && !!a && !bestaetigt(f, a) && istZahl(a.seit) && jetzt - a.seit < UNTERWEGS_MS;
   const fehl = !f.alt && !unterwegs && istZahl(fehlBis) && jetzt < fehlBis;
-  const bedienbar = !f.alt;
   let hell = false;
   let wort = STRICH;
   let wertText = null;
@@ -66,7 +67,7 @@ export function anzeige(f, a, fehlBis, jetzt) {
   if (f.art === 'schalter') {
     const an = unterwegs ? a.ziel === 1 : f.an;
     hell = an === true;
-    wort = an === true ? 'an' : an === false ? 'aus' : STRICH;
+    wort = unterwegs ? 'schaltet …' : an === true ? 'an' : an === false ? 'aus' : STRICH;
   } else if (f.art === 'taster') {
     wort = 'Taster';
   } else {

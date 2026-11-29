@@ -341,9 +341,9 @@ export function tagMarken(t, hMax) {
   d.setHours(0, 0, 0, 0);
   const h = (ms) => Math.round(((ms - t) / 3600e3) * 1000) / 1000;
   for (let beginn = d.getTime(), n = 0; h(beginn) < hMax && n < MAX_SCHRITTE; n++) {
-    const n = new Date(beginn);
-    n.setDate(n.getDate() + 1);
-    const ende = n.getTime();
+    const morgen = new Date(beginn);
+    morgen.setDate(morgen.getDate() + 1);
+    const ende = morgen.getTime();
     const von = Math.max(0, h(beginn));
     const bis = Math.min(hMax, h(ende));
     if (h(beginn) > 0) aus.push([h(beginn), '', true]);

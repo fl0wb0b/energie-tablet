@@ -65,6 +65,12 @@ test('anzeige: an hell, aus grau, Taster und Solltemperatur; alt nicht bedienbar
   assert.deepEqual([anzeige({ ...tz, wert: 24 }, null, 0, 0).minus, anzeige({ ...tz, wert: 24 }, null, 0, 0).plus], [true, false], 'am oberen Rand gesperrt');
   assert.equal(anzeige({ ...tz, wert: null }, null, 0, 0).wertText, '–');
   assert.equal(anzeige({ ...kl, an: null }, null, 0, 0).wort, '–');
+  // Zustand noch nicht gemeldet: gesperrt und grau wie bei alt (Schalter ohne an, Solltemperatur ohne Wert)
+  const u = anzeige({ ...kl, an: null }, null, 0, 0);
+  assert.deepEqual([u.bedienbar, u.hell], [false, false]);
+  const tn = anzeige({ ...tz, wert: null }, null, 0, 0);
+  assert.deepEqual([tn.bedienbar, tn.hell, tn.minus, tn.plus], [false, false, false, false]);
+  assert.equal(anzeige(bo, null, 0, 0).bedienbar, true, 'Taster hat keinen Zustand und bleibt bedienbar');
   for (const f of modell(vorlage('stand_schalten_alt.json')).flaechen) {
     const a = anzeige(f, null, 0, 0);
     assert.equal(a.bedienbar, false, f.name);
@@ -81,7 +87,10 @@ test('anzeige: unterwegs bis bestätigt (5 s), dann zurück mit „nicht geschal
   const [kl, ks, , tz] = modell(st).flaechen;
   const a = { ziel: 1, seit: 1000 };
   const u = anzeige(ks, a, 0, 1500);
-  assert.deepEqual([u.hell, u.unterwegs, u.wort], [true, true, 'an'], 'sofort der gewünschte Zustand als unterwegs');
+  assert.deepEqual([u.hell, u.unterwegs, u.wort], [true, true, 'schaltet …'], 'unterwegs: kein Zustandswort, sondern „schaltet …“');
+  assert.equal(anzeige(kl, { ziel: 0, seit: 1000 }, 0, 1500).wort, 'schaltet …');
+  assert.equal(anzeige(ks, a, 0, 1000 + UNTERWEGS_MS).wort, 'aus', 'nach 5 s ohne Bestätigung wieder der gemeldete Zustand');
+  assert.equal(anzeige(ks, null, 0, 1500).wort, 'aus');
   assert.equal(bestaetigt(ks, a), false);
   assert.equal(bestaetigt({ ...ks, an: true }, a), true);
   assert.equal(bestaetigt(kl, { ziel: 0 }), false);
@@ -159,4 +168,7 @@ test('Seite: Schaltbefehle nur über den Sender aus daten.mjs (POST /api/schalte
   assert.match(d, /fetch\('\/api\/schalte', \{ method: 'POST'/);
   assert.match(d, /try \{ Detail\.setzeSender\(schalte\); \}/);
   assert.doesNotMatch(d, /innerHTML/);
+  // der Tipp prüft die Bedienbarkeit (auch: Zustand unbekannt), bevor etwas gesendet wird
+  const det = ohne(lies('detail.mjs'));
+  assert.match(det, /if \(!SM\.anzeige\(f, a, null, jetzt\)\.bedienbar\) return;/);
 });

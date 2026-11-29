@@ -143,12 +143,13 @@ function preise(a, jetzt) {
 function vorhersage(a, jetzt) {
   const roh = a && a.forecast && Array.isArray(a.forecast.temperature) ? a.forecast.temperature : [];
   const bisMs = jetzt + VORHERSAGE_MAX_MS;
+  const abMs = jetzt - 86400000; // was länger als einen Tag vorbei ist, braucht niemand und verdrängt nichts
   const aus = [];
   for (const e of roh) {
     if (!Array.isArray(e) || e.length < 3) continue;
     const [b, en, c] = e;
     if (![b, en, c].every((x) => typeof x === 'number' && Number.isFinite(x)) || en <= b) continue;
-    if (c < -TEMP_GRENZE_C || c > TEMP_GRENZE_C || en * 1000 > bisMs) continue;
+    if (c < -TEMP_GRENZE_C || c > TEMP_GRENZE_C || en * 1000 > bisMs || en * 1000 < abMs) continue;
     aus.push([b * 1000, en * 1000, c]);
   }
   return aus.sort((x, y) => x[0] - y[0]).slice(0, VORHERSAGE_MAX_PUNKTE);

@@ -919,12 +919,12 @@ function schaltZeige(o) {
     fl.kreis.setAttribute('stroke', a.hell ? WEISS : RUHE);
     fl.sv.style.color = farbe;
     fl.isv.style.color = farbe;
-    fl.box.style.opacity = f.alt ? '0.45' : '';
+    fl.box.style.opacity = a.bedienbar ? '' : '0.45';
     if (!(o.gefroren && probe && probe.bestaetigt && probe.bestaetigt.name === f.name)) fl.hof.style.opacity = a.hell && !a.unterwegs ? '1' : '0';
     if (fl.wert) { fl.wert.textContent = a.wertText; fl.wert.style.color = a.hell ? WEISS : GRAU; }
     if (fl.wort.textContent !== a.wort) fl.wort.textContent = a.wort;
-    fl.wort.style.color = a.fehl || (a.hell && f.art === 'schalter') ? WEISS : GRAU;
-    fl.nameEl.style.color = f.alt ? GRAU : '';
+    fl.wort.style.color = a.fehl || (a.hell && !a.unterwegs && f.art === 'schalter') ? WEISS : GRAU;
+    fl.nameEl.style.color = a.bedienbar ? '' : GRAU;
     if (fl.minus) fl.minus.style.opacity = a.minus ? '' : '0.3';
     if (fl.plus) fl.plus.style.opacity = a.plus ? '' : '0.3';
     // unterwegs: halb hell, leichtes Pulsieren (nur opacity); Stufe aus: still halb hell
@@ -975,6 +975,7 @@ function schaltTipp(tat, nr) {
   if (!f || !fl || f.alt) return;
   const jetzt = Date.now();
   const a = ausstehend.get(f.name) || null;
+  if (!SM.anzeige(f, a, null, jetzt).bedienbar) return; // Zustand unbekannt: nicht blind schalten
   fehlBis.delete(f.name);
   if (f.art === 'schalter' && tat === 'tippe') {
     const an = SM.anzeige(f, a, null, jetzt).hell;
