@@ -100,3 +100,19 @@ test('Bilder: Status 404 mit PNG-Inhalt zählt nicht; stopp beendet die Versuche
   t.mock.timers.tick(100_000_000); await leeren();
   assert.equal(w.versuche.length, 1);
 });
+
+test('Bilder: bilder_holen false holt nichts, liefert vorhandene Dateien', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 0 });
+  const o = neuerOrdner(t);
+  fs.mkdirSync(path.join(o, 'bilder'), { recursive: true });
+  fs.writeFileSync(path.join(o, 'bilder', 'model3.png'), PNG);
+  const w = werkstatt();
+  const b = bilder.starte({ E: { ...E, bilder_holen: false }, hole: w.hole, ordner: o, log: w.logFn });
+  t.after(() => b.stopp());
+  await leeren();
+  t.mock.timers.tick(30 * 3600 * 1000);
+  await leeren();
+  assert.equal(w.versuche.length, 0);
+  assert.equal(b.pfad('model3'), path.join(o, 'bilder', 'model3.png'));
+  assert.equal(b.pfad('modely-2025-base'), null);
+});

@@ -3,7 +3,7 @@
 // und nennen nie den Wert einer Adresse.
 const fs = require('node:fs');
 
-const BEKANNT = ['port', 'adresse', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten'];
+const BEKANNT = ['port', 'adresse', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'bilder_holen'];
 const QUELLEN = ['evcc', 'wpapp', 'proxy'];
 const BEWEGUNG = ['voll', 'ruhig', 'aus'];
 const BILD = /^[a-z0-9-]{1,40}$/;
@@ -77,6 +77,7 @@ function pruefe(obj) {
     }
   }
 
+  if (obj.bilder_holen !== undefined && typeof obj.bilder_holen !== 'boolean') m.push('bilder_holen: muss true oder false sein');
   if (!BEWEGUNG.includes(obj.bewegung)) m.push('bewegung: muss voll, ruhig oder aus sein');
 
   if (!istObjekt(obj.daten)) {

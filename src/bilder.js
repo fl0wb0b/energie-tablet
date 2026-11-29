@@ -47,7 +47,7 @@ function starte({ E, hole, ordner, log }) {
     timer.add(t);
   }
 
-  for (const name of namen) if (!da(name)) versuch(name, 0);
+  if (!(E && E.bilder_holen === false)) for (const name of namen) if (!da(name)) versuch(name, 0);
 
   return {
     pfad: (name) => (typeof name === 'string' && NAME_OK.test(name) && da(name) ? datei(name) : null),

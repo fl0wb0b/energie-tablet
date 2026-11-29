@@ -63,6 +63,12 @@ test('raeume: Text auf nicht leeren Text', () => {
   assert.match(pruefe(mit({ raeume: [] })).join(), /raeume/);
 });
 
+test('bilder_holen: optional, nur boolean', () => {
+  assert.deepEqual(pruefe(mit({})), []);
+  for (const b of [true, false]) assert.deepEqual(pruefe(mit({ bilder_holen: b })), []);
+  for (const b of ['nein', 0, null]) assert.match(pruefe(mit({ bilder_holen: b })).join(), /^bilder_holen: /);
+});
+
 test('bewegung: voll, ruhig oder aus', () => {
   assert.match(pruefe(mit({ bewegung: 'wild' })).join(), /bewegung/);
   for (const b of ['voll', 'ruhig', 'aus']) assert.deepEqual(pruefe(mit({ bewegung: b })), []);
