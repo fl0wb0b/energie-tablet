@@ -1,0 +1,52 @@
+# energie-tablet: Anzeige fürs Wand-Tablet (nur lesen, nur GET-Abrufe bei evcc, WP-App und EV-Proxy).
+# Liegt auf der NAS in ~/energie-tablet neben config/ (einstellungen.json) und daten/ (Eigentümer UID 10001).
+# ~/energie-tablet/.env enthält TABLET_IP (LAN-Adresse der NAS, Beispiel: 192.0.2.10) und TABLET_TAG (Tag des Images, z. B. stand-1).
+# Eingespielt, aktualisiert und geprüft wird mit einspielen_tablet.sh, nicht von Hand. Abschalten: in ~/energie-tablet `docker compose down`.
+name: energie-tablet
+
+services:
+  energie-tablet:
+    # Fester Tag aus ~/energie-tablet/.env (einzige Quelle; schreibt das Einspiel-Skript). Ein vorhandener Tag wird nie neu vergeben.
+    image: "energie-tablet:${TABLET_TAG:?TABLET_TAG fehlt - Tag des Images in ~/energie-tablet/.env}"
+    pull_policy: never                # nie von einer Registry holen
+    container_name: energie-tablet
+    labels:
+      com.centurylinklabs.watchtower.enable: "false"   # ein Watchtower tauscht dieses Image nie aus
+    network_mode: bridge              # KEIN eigenes Compose-Netz (ein Netz ohne festes Subnetz hat am 12.11. den Venus-Broker verdeckt)
+    restart: unless-stopped
+    init: true                        # Docker setzt den Init-Prozess; das Image bringt keinen mit
+    environment:
+      TZ: Europe/Berlin
+    # Nur an die LAN-Adresse der NAS (Beispiel 192.0.2.10), nicht an 0.0.0.0. TABLET_IP steht in ~/energie-tablet/.env.
+    ports:
+      - "${TABLET_IP:?TABLET_IP fehlt - LAN-Adresse der NAS in ~/energie-tablet/.env}:8091:8091"
+    volumes:
+      - type: bind
+        source: ./config
+        target: /config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./daten
+        target: /data
+        bind:
+          create_host_path: false
+    # Härtung: Dateisystem nur lesend außer /data (zwei Fahrzeugbilder) und /tmp; läuft als UID 10001, ohne Fähigkeiten.
+    read_only: true
+    tmpfs:
+      - /tmp:size=8m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    # Harte Speichergrenze ohne Swap. Der Healthcheck kommt aus dem Image.
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 0.5
+    pids_limit: 32
+    stop_grace_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
