@@ -1,4 +1,4 @@
-# energie-tablet: Anzeige fürs Wand-Tablet (nur lesen, nur GET-Abrufe bei evcc, WP-App und TeslaBtle).
+# energie-tablet: Anzeige fürs Wand-Tablet (nur lesen: MQTT-Abo bei evcc, GET-Abrufe bei WP-App und TeslaBtle; veröffentlicht nie).
 # Liegt auf der NAS in ~/energie-tablet neben config/ (config.json) und daten/ (Eigentümer UID 10001).
 # ~/energie-tablet/.env enthält TABLET_IP (LAN-Adresse der NAS, Beispiel: 192.0.2.10) und TABLET_TAG (Tag des Images, z. B. stand-1).
 # Eingespielt, aktualisiert und geprüft wird mit einspielen_tablet.sh, nicht von Hand. Abschalten: in ~/energie-tablet `docker compose down`.
@@ -17,6 +17,8 @@ services:
     init: true                        # Docker setzt den Init-Prozess; das Image bringt keinen mit
     environment:
       TZ: Europe/Berlin
+      # Nur bei Anmeldung am Broker (mqtt.benutzer in config.json): Passwort aus ~/energie-tablet/.env, nie in config.json
+      # MQTT_PASSWORT: "${MQTT_PASSWORT:-}"
     # Nur an die LAN-Adresse der NAS (Beispiel 192.0.2.10), nicht an 0.0.0.0. TABLET_IP steht in ~/energie-tablet/.env.
     ports:
       - "${TABLET_IP:?TABLET_IP fehlt - LAN-Adresse der NAS in ~/energie-tablet/.env}:8091:8091"
@@ -32,7 +34,7 @@ services:
         target: /data
         bind:
           create_host_path: false
-    # Härtung: Dateisystem nur lesend außer /data (zwei Fahrzeugbilder) und /tmp; läuft als UID 10001, ohne Fähigkeiten.
+    # Härtung: Dateisystem nur lesend außer /data (derzeit ungenutzt, die Fahrzeugbilder liegen im Image) und /tmp; läuft als UID 10001, ohne Fähigkeiten.
     read_only: true
     tmpfs:
       - /tmp:size=8m,mode=1777

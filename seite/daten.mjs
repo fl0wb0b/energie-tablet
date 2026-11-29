@@ -281,20 +281,17 @@ window.tabletAn = () => { if (festT !== null) return; if (document.visibilitySta
 window.tabletAus = () => { if (festT !== null) return; ruhen(); };
 
 if (festT !== null) {
-  // Standbild: ein Bild für genau diese Zeit, Stufe voll, kein Takt. Aus der Vorlage (synchron, damit das Bild beim
-  // Ladeereignis fertig ist; Firefox ohne Fenster nimmt es dann auf) oder einmal vom Dienst.
+  // Standbild: ein Bild für genau diese Zeit, Stufe voll, kein Takt. Aus der Vorlage oder einmal vom Dienst, beides
+  // synchron, damit das Bild beim Ladeereignis fertig ist (Firefox ohne Fenster nimmt es dann auf).
   const fertig = (s) => { letzterStand = s; zeige(s); zeigeDiagnose(); };
-  if (vorlage !== null) {
-    if (VORLAGE.test(vorlage)) {
-      try {
-        const x = new XMLHttpRequest();
-        x.open('GET', `/vorlage/${vorlage}.json`, false);
-        x.send();
-        if (x.status === 200) fertig(JSON.parse(x.responseText));
-      } catch { /* Seite bleibt leer */ }
-    }
-  } else {
-    hole('/api/stand').then(fertig, () => {});
+  const quelle = vorlage === null ? '/api/stand' : VORLAGE.test(vorlage) ? `/vorlage/${vorlage}.json` : null;
+  if (quelle) {
+    try {
+      const x = new XMLHttpRequest();
+      x.open('GET', quelle, false);
+      x.send();
+      if (x.status === 200) fertig(JSON.parse(x.responseText));
+    } catch { /* Seite bleibt leer */ }
   }
 } else if (vorlage !== null) {
   // Vorlage ohne #t: der Endzustand (Aufbau fertig), ohne Takt
