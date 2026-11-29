@@ -1,6 +1,6 @@
 # energie-tablet
 
-Kleiner Node.js-Dienst (Node 22+, ohne fremde Pakete). Er sammelt Werte aus evcc, der Wärmepumpe (HeishaMon), der WP-App und TeslaBtle im Heimnetz und liefert daraus eine Anzeige für ein Wand-Tablet. Er liest nur: bei der WP-App und TeslaBtle mit GET-Abrufen, bei evcc und der Wärmepumpe als Abonnent am MQTT-Broker. Er veröffentlicht nie etwas und braucht keine Verbindung ins Internet.
+Kleiner Node.js-Dienst (Node 22+, ohne fremde Pakete). Er sammelt Werte aus evcc, der Wärmepumpe (HeishaMon), der WP-App und TeslaBtle im Heimnetz und liefert daraus eine Anzeige für ein Wand-Tablet. Er liest bei der WP-App und TeslaBtle mit GET-Abrufen, bei evcc und der Wärmepumpe als Abonnent am MQTT-Broker; dort veröffentlicht er nie etwas. **Einziger Schreibweg** (nur mit `schalter` in den Einstellungen): virtuelle Schalter der Victron-Anlage über deren Broker, ausgelöst am Tablet (Abschnitt „Schalten“). Er braucht keine Verbindung ins Internet.
 
 ## Quellen
 
@@ -16,6 +16,22 @@ Je Auto gilt die Rangfolge: 1. TeslaBtle, wenn der Stand des Autos höchstens 30
 Wetter im Kopf (`wetter` in `/api/stand`: `temp`, `wolken`, `tag`, `alt` oder `null`): Symbol, Außentemperatur und „klar“ (unter 20 % Bewölkung), „wolkig“ (20 bis 70 %) oder „bedeckt“ (darüber). Tag, wenn die Solarprognose von evcc im laufenden Zeitfenster über 0 W liegt, ohne Prognose 7 bis 18 Uhr; nachts Mond statt Sonne. Älter als eine Stunde: grau wie die Außentemperatur.
 
 Farben: Grün gibt ab, Orange nimmt auf. Beim Akku gilt (Wunsch des Nutzers): lädt = Grün mit Pfeil nach oben, entlädt = Orange mit Pfeil nach unten – Ring, Speiche, Pfeil und Detailansicht.
+
+## Schalten (einziger Schreibweg)
+
+Mit `schalter` (und `venus`) in den Einstellungen bekommt die Verbindung zur Venus – und nur sie – `darfSenden` aus `src/schalten.js`; `src/mqtt.js` gibt nur dann ein `sende()` zurück (PUBLISH QoS 0, ohne „retain“) und legt jede Nachricht vorher dieser Prüfung vor. Die Verbindung zum Broker der NAS hat nie `darfSenden` und kann nichts veröffentlichen. Was die App senden kann, wortgenau (`<K>` = Kennung der Anlage aus `N/<K>/system/0/Serial`, nur Buchstaben und Ziffern, nur im Arbeitsspeicher; `<i>` = Instanz aus `schalter`):
+
+- `R/<K>/keepalive` mit leerer Nutzlast (einmal, sobald nach dem Verbinden die Kennung bekannt ist) und `R/<K>/keepalive` mit `{"keepalive-options":["suppress-republish"]}` (danach alle 30 s, solange verbunden);
+- `W/<K>/switch/<i>/SwitchableOutput/output_1/State` mit genau `{"value":0}` oder `{"value":1}` für Einträge mit `art` `schalter` oder `taster` (Taster: `1`, nach 500 ms `0`);
+- `W/<K>/switch/<i>/SwitchableOutput/output_1/Dimming` mit `{"value":n}` für Einträge mit `art` `temperatur`, n im Raster von `schritt`, innerhalb `min`/`max` und der von der Venus gemeldeten `Settings/DimmingMin`/`DimmingMax` (ohne diese: nichts).
+
+Abonniert werden dazu `N/+/system/0/Serial` und je Schalter `N/+/switch/<i>/SwitchableOutput/output_1/State`, bei `temperatur` auch `…/Dimming`, `…/Settings/DimmingMin`, `…/Settings/DimmingMax`. Ohne `schalter` (oder mit leerer Liste) sendet die App an die Venus nichts.
+
+HTTP: genau ein Weg mit POST, `POST /api/schalte` mit `{"name": "<Name aus der Konfiguration>", "wert": 0 | 1 | "druck" | <Zahl>}` (nur diese beiden Schlüssel). `GET`/`HEAD` dort: 405. `Content-Type: application/json`, sonst 400; Rumpf über 256 Byte: 413; `Origin` muss genau `http://<Host>` sein und `Host` eine IPv4-Adresse oder `localhost` (mit Port), sonst 403. `wert` passend zur Art (`schalter` 0/1, `taster` `"druck"`, `temperatur` Zahl, auf den Schritt gerastert, außerhalb der Grenzen 400 statt gekappt). Bremse: je Schalter ein Befehl in 500 ms, insgesamt 30 in 60 s (429). Venus nicht verbunden, Kennung oder Grenzen unbekannt: 503. Ohne `schalter`: 404. Antwort `{"ok":true}` bestätigt nur das Absenden; der neue Zustand kommt über den Stand. Protokoll: `Schalten: <Name> → an|aus|gedrückt|<Zahl> °C`, ohne Adresse und Kennung. CSP unverändert.
+
+Stand: `schalter` in `/api/stand` ist `null` ohne Schalter, sonst je Eintrag `{name, art, symbol, an, wert, min, max, schritt, alt}` in der Reihenfolge der Konfiguration (`an` nur bei `schalter`, `wert`/`min`/`max`/`schritt` nur bei `temperatur`; Grenzen als Schnitt aus Konfiguration und Venus; `alt`, wenn die Verbindung fehlt oder 120 s keine Nachricht von der Venus kam). Keine Instanz, keine Kennung, keine Adresse.
+
+Seite: Knopf oben rechts (54 px wie das Zurück-Zeichen, Tippfläche 120 × 86 px), „Strom … ct“ rückt links daneben; ohne Schalter im Stand sieht der Kopf aus wie bisher. Der Knopf öffnet die neunte Ansicht „Schalten“ (auch aus einer anderen Ansicht; noch einmal getippt schließt er sie): je Schalter ein großer Ring, der aus dem Knopf wächst, Name und Zustand darunter, an = Ring weiß mit Licht dahinter, aus = grau; Taster leuchtet beim Tippen kurz auf; Solltemperatur mit Wert im Ring und „−“/„+“ (84 px, an den Grenzen gesperrt; mehrere Tipps: nur der letzte Wert geht nach 600 ms hinaus). Nach dem Tipp zeigt die Fläche sofort den gewünschten Zustand „unterwegs“ (halb hell, pulsierend über `opacity`), bis der Stand ihn bestätigt (nach dem Absenden holt die Seite den Stand nach 0,3, 1, 2 und 3,5 s); nach 5 s ohne Bestätigung zurück und 2,5 s „nicht geschaltet“. Bei `alt` grau, nicht bedienbar, Hinweis „keine Verbindung zur Anlage“. Modell: `seite/schaltmodell.mjs` (reine Funktionen), Zeichnung und Tippen: `seite/detail.mjs`, Senden nur in `seite/daten.mjs`. Standbilder: `?zeige=schalten`, dazu `&unterwegs=<Name>@<s>` bzw. `&bestaetigt=<Name>@<s>` (nur mit Vorlage und `#t`); `bash werkzeuge/detail_bilder.sh sch` und `schfilm`.
 
 ## Detailansichten
 
@@ -37,6 +53,7 @@ Datei `config.json` (im Container `/config/config.json`, sonst Pfad in der Umgeb
 
 - `mqtt` (optional): `host` (IPv4, Pflicht), `port` (Pflicht), `benutzer` (optional, leer = ohne Anmeldung), `evcc` (Themenwurzel, Vorgabe `evcc`), `wp` (Themenwurzel von HeishaMon, Vorgabe `panasonic_heat_pump`), `cop` (Thema der Arbeitszahl, Vorgabe `panasonic/cop`). Das Passwort steht nie in der Datei, nur in der Umgebungsvariablen `MQTT_PASSWORT` (wird nur mit Benutzer gesendet). Ist `mqtt` da, ist `quellen.evcc` nicht nötig.
 - `venus` (optional): `host` (IPv4), `port`, `akku` (Instanz des Akkus, ganze Zahl), alle Pflicht. Die Kennung der Anlage gehört nicht hierher.
+- `schalter` (optional, braucht `venus`): Liste mit höchstens 8 Einträgen `{name, instanz, art, symbol?, min?, max?, schritt?}`; `name` eindeutig (höchstens 30 Zeichen), `instanz` ganze Zahl 0 bis 999 (eindeutig), `art` `schalter`, `taster` oder `temperatur`; bei `temperatur` Pflicht `min` < `max` (Spanne höchstens 15 K, −60 bis 60), `schritt` 0,1 bis 1, sonst sind diese drei nicht erlaubt. `symbol` optional: `klingel`, `schloss`, `boost`, `temperatur`, jedes andere Wort aus Kleinbuchstaben zeigt ein allgemeines Schaltersymbol.
 - `quellen`: `wpapp`, `teslable` und (ohne `mqtt`) `evcc` als `http://Rechner:Port`.
 - `ladepunkte`: `wp` (Ladepunkt der Wärmepumpe in evcc), `wallbox` (Liste), optional `warmwasser` (z. B. `BWWP`, für die Aufteilung in der Ansicht Haus).
 - `autos`: je Auto `name`, `bild` (`model3`, `modely`) und `modell`: ein Zeichen `A-Z`/`0-9`, die 4. Stelle der Fahrgestellnummer (Tesla: `3`, `Y`, `S`, `X`); so wird das Auto in der Antwort von TeslaBtle gefunden. Fahrgestellnummern selbst stehen nirgends in den Einstellungen, im Stand oder im Protokoll.
@@ -44,7 +61,7 @@ Datei `config.json` (im Container `/config/config.json`, sonst Pfad in der Umgeb
 
 Tests: `npm test`
 
-Proben: `werkzeuge/quellen_nachbildung.js <http-port> [<mqtt-port>]` bildet die Quellen auf 127.0.0.1 nach, mit `<mqtt-port>` auch einen kleinen Broker, der `test/vorlagen/evcc_mqtt.json`, `wp_mqtt.json` und `venus_mqtt.json` (Zellspannungen, erdachte Kennung) abspielt und `updated` weiterzählt. `werkzeuge/standbild.sh` (Bilder Tag, Nacht, laufender Dienst, Broker weg), `werkzeuge/video.sh` und `werkzeuge/detail_bilder.sh` (Standbilder und Film der Detailansichten) nutzen ihn; lokale Läufe nur mit Quellen auf 127.0.0.1.
+Proben: `werkzeuge/quellen_nachbildung.js <http-port> [<mqtt-port>]` bildet die Quellen auf 127.0.0.1 nach, mit `<mqtt-port>` auch einen kleinen Broker (der wie die Venus auf `R/<K>/keepalive` die Schalter aus `test/vorlagen/venus_schalter.json` schickt und `W/…` als `N/…` zurückspiegelt), der `test/vorlagen/evcc_mqtt.json`, `wp_mqtt.json` und `venus_mqtt.json` (Zellspannungen, erdachte Kennung) abspielt und `updated` weiterzählt. `werkzeuge/standbild.sh` (Bilder Tag, Nacht, laufender Dienst, Broker weg), `werkzeuge/video.sh` und `werkzeuge/detail_bilder.sh` (Standbilder und Film der Detailansichten) nutzen ihn; lokale Läufe nur mit Quellen auf 127.0.0.1.
 
 ## Container
 
