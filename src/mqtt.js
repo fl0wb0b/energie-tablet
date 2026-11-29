@@ -1,6 +1,8 @@
 'use strict';
-// Eigener MQTT-3.1.1-Klient nur zum Lesen, über node:net. Er sendet ausschließlich CONNECT, SUBSCRIBE (QoS 0),
-// PINGREQ und DISCONNECT; eine Funktion zum Veröffentlichen gibt es nicht. Er verarbeitet CONNACK, SUBACK,
+// Eigener MQTT-3.1.1-Klient über node:net. Er sendet CONNECT, SUBSCRIBE (QoS 0), PINGREQ und DISCONNECT.
+// Veröffentlichen (PUBLISH QoS 0 ohne retain) gibt es nur, wenn der Aufrufer darfSenden(thema, text) übergibt: dann
+// hat die Rückgabe ein sende(), das jede Nachricht vorher dieser Prüfung vorlegt. Ohne darfSenden kann der Klient
+// nichts veröffentlichen (die Rückgabe hat nur ende). Er verarbeitet CONNACK, SUBACK,
 // PUBLISH (QoS 0) und PINGRESP; alles andere schließt die Verbindung und baut sie neu auf. Wirft nie.
 // Adressen, Benutzer und Passwort erscheinen nie im Protokoll.
 const net = require('node:net');
@@ -49,12 +51,15 @@ function subscribe(paketId, themen) {
   for (const t of themen) teile.push(kette(t), Buffer.from([0]));
   return paket(0x82, Buffer.concat(teile));
 }
+// PUBLISH QoS 0, ohne retain, ohne DUP (Kopf 0x30); nur über sende() mit darfSenden erreichbar
+const publish = (thema, text) => paket(0x30, Buffer.concat([kette(thema), Buffer.from(text, 'utf8')]));
 const PINGREQ = Buffer.from([0xc0, 0]);
 const DISCONNECT = Buffer.from([0xe0, 0]);
 
-// verbinde({host, port, benutzer, passwort, themen, beiNachricht(thema, text, retain), beiZustand(verbunden), log, zeiten})
-// beiZustand kommt nur beim Wechsel (auch false, wenn der erste Aufbau misslingt). Rückgabe {ende()}.
-function verbinde({ host, port, benutzer, passwort, themen, beiNachricht, beiZustand, log, zeiten }) {
+// verbinde({host, port, benutzer, passwort, themen, beiNachricht(thema, text, retain), beiZustand(verbunden), log, zeiten, darfSenden})
+// beiZustand kommt nur beim Wechsel (auch false, wenn der erste Aufbau misslingt). Rückgabe {ende()};
+// nur mit einer Funktion darfSenden(thema, text) → boolean zusätzlich sende(thema, text) → boolean.
+function verbinde({ host, port, benutzer, passwort, themen, beiNachricht, beiZustand, log, zeiten, darfSenden }) {
   const Z = { ...ZEITEN, ...(zeiten || {}) };
   const id = kennung();
   let sock = null;
@@ -180,7 +185,7 @@ function verbinde({ host, port, benutzer, passwort, themen, beiNachricht, beiZus
 
   baue();
 
-  return {
+  const griff = {
     ende() {
       if (beendet) return;
       beendet = true;
@@ -194,6 +199,19 @@ function verbinde({ host, port, benutzer, passwort, themen, beiNachricht, beiZus
       lauf++;
     },
   };
+  if (typeof darfSenden !== 'function') return griff;
+  const pruefung = darfSenden;
+  // false, wenn beendet, nicht verbunden (CONNACK der laufenden Verbindung fehlt), kein Text oder die Prüfung ablehnt/wirft
+  griff.sende = (thema, text) => {
+    if (beendet || zustand !== true || !sock || sock.destroyed) return false;
+    if (typeof thema !== 'string' || typeof text !== 'string') return false;
+    let ok = false;
+    try { ok = pruefung(thema, text) === true; } catch { ok = false; }
+    if (!ok) return false;
+    schreibe(publish(thema, text));
+    return true;
+  };
+  return griff;
 }
 
 module.exports = { verbinde, ZEITEN };

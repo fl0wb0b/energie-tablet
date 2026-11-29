@@ -265,6 +265,65 @@ test('mqtt: ende sendet DISCONNECT und verbindet nicht neu; nie ein PUBLISH im B
   await schliesse(b);
 });
 
+// ---------- Senden, eng begrenzt (Zweig schalten)
+test('mqtt: ohne darfSenden gibt es kein sende; die Rückgabe hat nur ende', async () => {
+  const b = await broker(normal());
+  const k = klient(b);
+  try {
+    assert.deepEqual(Object.keys(k.h), ['ende']);
+    const k2 = klient(b, { darfSenden: 'ja' }); // keine Funktion: wie ohne
+    assert.deepEqual(Object.keys(k2.h), ['ende']);
+    k2.h.ende();
+  } finally { k.h.ende(); await schliesse(b); }
+});
+
+test('mqtt: mit darfSenden geht nur hinaus, was die Funktion erlaubt (PUBLISH QoS 0 ohne retain); sonst false', async () => {
+  const b = await broker(normal());
+  const gefragt = [];
+  const darfSenden = (t, s) => { gefragt.push([t, s]); if (t === 'wirft') throw new Error('x'); return t === 'R/abc123/keepalive' && (s === '' || s === 'ä'); };
+  const k = klient(b, { darfSenden });
+  try {
+    assert.deepEqual(Object.keys(k.h).sort(), ['ende', 'sende']);
+    assert.equal(k.h.sende('R/abc123/keepalive', ''), false, 'vor CONNACK: false');
+    await bis(() => k.zustaende.includes(true));
+    assert.equal(k.h.sende('R/abc123/keepalive', ''), true);
+    assert.equal(k.h.sende('R/abc123/keepalive', 'ä'), true);
+    assert.equal(k.h.sende('W/abc123/switch/1/x', '{"value":1}'), false);
+    assert.equal(k.h.sende('wirft', ''), false, 'Wurf in darfSenden: false');
+    assert.equal(k.h.sende(5, ''), false, 'kein Text: false');
+    assert.equal(k.h.sende('R/abc123/keepalive', null), false);
+    await warte(100);
+    const pub = b.verbindungen[0].pakete.filter((p) => p.typ === 3);
+    assert.equal(pub.length, 2);
+    for (const p of pub) assert.equal(p.flags, 0, 'QoS 0, ohne retain, ohne DUP');
+    const lies = (p) => { const n = p.body.readUInt16BE(0); return [p.body.subarray(2, 2 + n).toString('utf8'), p.body.subarray(2 + n).toString('utf8')]; };
+    assert.deepEqual(pub.map(lies), [['R/abc123/keepalive', ''], ['R/abc123/keepalive', 'ä']]);
+    k.h.ende();
+    assert.equal(k.h.sende('R/abc123/keepalive', ''), false, 'nach ende: false');
+    await warte(50);
+    assert.equal(b.verbindungen[0].pakete.filter((p) => p.typ === 3).length, 2);
+  } finally { k.h.ende(); await schliesse(b); }
+});
+
+test('mqtt: nach Verbindungsverlust sendet sende nichts (false), bis CONNACK wieder da ist', async () => {
+  let n = 0;
+  const b = await broker((v, p) => {
+    if (p.typ === 1) { n++; if (n === 1) { v.sock.write(CONNACK_OK); setTimeout(() => v.sock.destroy(), 50); } else setTimeout(() => v.sock.write(CONNACK_OK), 150); }
+  });
+  const k = klient(b, { darfSenden: () => true });
+  try {
+    await bis(() => k.zustaende.at(-1) === false);
+    assert.equal(k.h.sende('a', '1'), false);
+    await bis(() => b.verbindungen.length >= 2);
+    assert.equal(k.h.sende('a', '1'), false, 'neue Verbindung ohne CONNACK');
+    await bis(() => k.zustaende.at(-1) === true);
+    assert.equal(k.h.sende('a', '1'), true);
+    await warte(50);
+    assert.equal(b.verbindungen[0].pakete.filter((p) => p.typ === 3).length, 0);
+    assert.equal(b.verbindungen[1].pakete.filter((p) => p.typ === 3).length, 1);
+  } finally { k.h.ende(); await schliesse(b); }
+});
+
 // ---------- Nachbesserung aus der Gegenlesung
 test('Nachbesserung 4: SUBACK mit 0x80 (Abo abgelehnt) wird gemeldet, neu verbinden mit Pause', async () => {
   const zeiten = [];
