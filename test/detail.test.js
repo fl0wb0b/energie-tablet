@@ -7,6 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const stand = require('../src/stand.js');
 const tageszaehler = require('../src/tageszaehler.js');
+const detail = require('../src/detail.js');
 
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', n), 'utf8'));
 const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.beispiel.json'), 'utf8'));
@@ -248,4 +249,23 @@ test('evcc veraltet: alle Werte aus evcc null, Aufbau bleibt', () => {
   assert.equal(d.autos['Model 3'].ziel, null);
   assert.equal(d.wp.vorlauf, 34.5, 'Wärmepumpe kommt nicht von evcc');
   assert.equal(d.wp.waerme_w, null, 'ohne elektrische Leistung keine Wärme');
+});
+
+test('Wirft detail.baue, antwortet stand.baue trotzdem: Block detail gleicher Form mit lauter null', () => {
+  const normal = stand.baue(eingabe()).detail;
+  const orig = detail.baue;
+  detail.baue = () => { throw new Error('Probe'); };
+  let d;
+  try { d = stand.baue(eingabe()); } finally { detail.baue = orig; }
+  assert.deepEqual(Object.keys(d.detail), Object.keys(normal));
+  assert.deepEqual(Object.keys(d.detail.autos), Object.keys(normal.autos));
+  assert.deepEqual(Object.keys(d.detail.autos['Model 3']), Object.keys(normal.autos['Model 3']));
+  for (const k of ['speicher', 'wp', 'pv', 'netz', 'haus']) {
+    assert.deepEqual(Object.keys(d.detail[k]), Object.keys(normal[k]), k);
+    assert.ok(Object.values(d.detail[k]).every((x) => x === null), `${k} lauter null`);
+  }
+  assert.ok(Object.values(d.detail.autos['Model 3']).every((x) => x === null));
+  assert.deepEqual(d.detail.wallbox.map((x) => x.name), normal.wallbox.map((x) => x.name));
+  assert.ok(d.detail.wallbox.every((x) => Object.entries(x).every(([k, v]) => k === 'name' || v === null)));
+  assert.equal(d.ringe.pv.w, 6200, 'der übrige Stand bleibt');
 });

@@ -48,6 +48,11 @@ function istTag(antwortEvcc, jetzt) {
 }
 
 // zaehler (optional): Tageszähler; jeder Lauf zählt Leistung × Zeit und liefert die Werte für „heute“ in detail
+// Ein Fehler in den Detailwerten darf /api/stand nie stören: dann ein Block gleicher Form mit lauter null
+function baueDetail(eingabe) {
+  try { return detail.baue(eingabe); } catch { return detail.leer({ autos: eingabe.autos, E: eingabe.E }); }
+}
+
 function verbrauch(ringe) {
   const t = [ringe.haus.w, ringe.wp.w, ringe.wall.w].filter((x) => typeof x === 'number');
   return t.length ? t.reduce((s, x) => s + Math.max(0, x), 0) : null;
@@ -148,9 +153,7 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     preis_ct: ev ? ev.preis_ct : null,
     bewegung: E ? E.bewegung : null,
     meldungen,
-    detail: detail.baue({
-      a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
-    }),
+    detail: baueDetail({ a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt }),
   };
 }
 

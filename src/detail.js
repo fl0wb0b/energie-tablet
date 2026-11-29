@@ -234,4 +234,25 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
   return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt), pv, netz, wallbox, haus };
 }
 
-module.exports = { baue, zeitMs };
+// Block gleicher Form mit lauter null, falls baue() einmal wirft; /api/stand soll weiter antworten
+function leer({ autos, E } = {}) {
+  const nur = (schluessel) => Object.fromEntries(schluessel.map((k) => [k, null]));
+  const detailAutos = {};
+  for (const eintrag of Array.isArray(autos) ? autos : []) {
+    if (eintrag && typeof eintrag.name === 'string') {
+      detailAutos[eintrag.name] = nur(['soc', 'km', 'laedt', 'alt', 'stand_t', 'zustand', 'angesteckt', 'leistung_w', 'ziel', 'plan_start', 'plan_ende', 'ladung', 'km_stand']);
+    }
+  }
+  const namen = E && E.ladepunkte && Array.isArray(E.ladepunkte.wallbox) ? E.ladepunkte.wallbox : [];
+  return {
+    autos: detailAutos,
+    speicher: nur(['soc', 'w', 'kap_kwh', 'inhalt_kwh', 'verlauf', 'hoch', 'tief', 'heute_geladen_wh', 'heute_entladen_wh', 'seit']),
+    wp: nur(['w', 'waerme_w', 'cop', 'vorlauf', 'ruecklauf', 'aussen', 'verdichter_hz', 'warmwasser', 'abtauen', 'betriebsart', 'alt']),
+    pv: nur(['w', 'heute_wh', 'seit', 'erwartet_heute_wh', 'erwartet_morgen_wh', 'verlauf']),
+    netz: nur(['w', 'preis_ct', 'preise', 'guenstig', 'teuer', 'stroeme', 'heute_bezug_wh', 'heute_eingespeist_wh', 'seit']),
+    wallbox: namen.map((name) => ({ name: titel(name), ...nur(['zustand', 'auto', 'w', 'modus', 'ladung_wh', 'heute_wh']) })),
+    haus: nur(['w', 'wp_w', 'warmwasser_w', 'wallbox_w', 'uebrig_w', 'sonne_anteil', 'heute_wh', 'seit']),
+  };
+}
+
+module.exports = { baue, leer, zeitMs };
