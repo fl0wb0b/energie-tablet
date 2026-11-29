@@ -1,0 +1,105 @@
+'use strict';
+process.env.TZ = 'Europe/Berlin';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', n), 'utf8'));
+const tag = vorlage('stand_tag.json');
+const nacht = vorlage('stand_nacht.json');
+const fehlt = vorlage('stand_fehlt.json');
+const kopie = (o) => JSON.parse(JSON.stringify(o));
+
+test('Tag: Zustände, Richtungen und Zeilen', async () => {
+  const { baue } = await import('../seite/modell.mjs');
+  const m = baue(tag);
+  assert.equal(m.ringe.pv.zustand, 'gibt'); assert.equal(m.ringe.pv.richtung, 1);
+  assert.equal(m.ringe.akku.zustand, 'nimmt'); assert.equal(m.ringe.akku.richtung, -1);
+  assert.deepEqual(m.ringe.akku.zeilen, ['↓ 1,9 kW', '68 %']);
+  assert.equal(m.ringe.netz.zustand, 'ruht'); assert.equal(m.ringe.netz.richtung, 0);
+  assert.deepEqual(m.ringe.netz.zeilen, ['0,0 kW']);
+  assert.deepEqual(m.ringe.pv.zeilen, ['6,2 kW']);
+  assert.deepEqual(m.ringe.haus.zeilen, ['0,90 kW']);
+  assert.deepEqual(m.ringe.wp.zeilen, ['1,10 kW']);
+  assert.deepEqual(m.ringe.wall.zeilen, ['2,3 kW']);
+  for (const id of ['wp', 'wall', 'haus']) { assert.equal(m.ringe[id].zustand, 'nimmt'); assert.equal(m.ringe[id].richtung, -1); }
+  assert.equal(m.ringe.akku.pfeilFarbe, '#f5a93b');
+  assert.equal(m.ringe.pv.pfeilFarbe, null);
+});
+
+test('Nacht: Netzbezug ist gekaufter Strom (nimmt, Richtung zum Knoten)', async () => {
+  const { baue } = await import('../seite/modell.mjs');
+  const m = baue(nacht);
+  assert.equal(m.ringe.netz.zustand, 'nimmt'); assert.equal(m.ringe.netz.richtung, 1);
+  assert.deepEqual(m.ringe.netz.zeilen, ['↓ 7,4 kW']);
+  assert.equal(m.ringe.netz.pfeilFarbe, '#f5a93b');
+  assert.equal(m.ringe.pv.zustand, 'ruht');
+  assert.equal(m.ringe.akku.soc, 22);
+});
+
+test('Schwelle 60 W, Einspeisung und Entladen', async () => {
+  const { baue } = await import('../seite/modell.mjs');
+  const s = kopie(tag);
+  s.ringe.pv.w = 60; s.ringe.netz.w = -3100; s.ringe.akku.w = 2000; s.ringe.haus.w = 61;
+  const m = baue(s);
+  assert.equal(m.ringe.pv.zustand, 'ruht');
+  assert.equal(m.ringe.netz.zustand, 'gibt'); assert.equal(m.ringe.netz.richtung, -1);
+  assert.deepEqual(m.ringe.netz.zeilen, ['↑ 3,1 kW']); assert.equal(m.ringe.netz.pfeilFarbe, '#69c350');
+  assert.equal(m.ringe.akku.zustand, 'gibt'); assert.equal(m.ringe.akku.richtung, 1);
+  assert.deepEqual(m.ringe.akku.zeilen, ['↑ 2,0 kW', '68 %']); assert.equal(m.ringe.akku.pfeilFarbe, '#69c350');
+  assert.equal(m.ringe.haus.zustand, 'nimmt');
+  s.ringe.akku.w = -60; s.ringe.netz.w = 60;
+  const r = baue(s);
+  assert.equal(r.ringe.akku.zustand, 'ruht'); assert.deepEqual(r.ringe.akku.zeilen, ['0,1 kW', '68 %']);
+  assert.equal(r.ringe.akku.pfeilFarbe, null);
+  assert.equal(r.ringe.netz.zustand, 'ruht');
+});
+
+test('Autos, Temperaturen, Preis, Meldung, Kopf', async () => {
+  const { baue } = await import('../seite/modell.mjs');
+  const m = baue(tag);
+  assert.equal(m.autos[0].soc, '52'); assert.equal(m.autos[0].km, '210 km'); assert.equal(m.autos[0].laedt, true);
+  assert.equal(m.autos[0].fehlt, false); assert.equal(m.autos[0].socWert, 52);
+  assert.equal(m.autos[1].soc, '71'); assert.equal(m.autos[1].km, '289 km'); assert.equal(m.autos[1].laedt, false);
+  assert.equal(m.autos[1].bild, 'modely-2025-base');
+  assert.deepEqual(m.temperaturen.map((t) => [t.name, t.text, t.alt]),
+    [['Außen', '0,7', false], ['Wohnen', '24,0', false], ['Schlafen', '20,5', false], ['Kind oben', '23,4', true], ['Kind unten', '21,0', false]]);
+  assert.equal(m.preis, '31,8 ct'); assert.equal(m.meldung, '');
+  assert.equal(m.kopf, 'So. 29.11.2026 · 17:23');
+  assert.ok(m.plan && m.plan.satz);
+});
+
+test('Ohne Werte: fehlt, Strich, erste Meldung', async () => {
+  const { baue } = await import('../seite/modell.mjs');
+  const f = baue(fehlt);
+  assert.equal(f.ringe.pv.zustand, 'fehlt'); assert.equal(f.ringe.pv.richtung, 0);
+  assert.deepEqual(f.ringe.pv.zeilen, ['–']); assert.deepEqual(f.ringe.akku.zeilen, ['–', '–']);
+  for (const id of ['pv', 'akku', 'netz', 'wp', 'wall', 'haus']) assert.equal(f.ringe[id].zustand, 'fehlt', id);
+  assert.equal(f.autos[1].soc, '–'); assert.equal(f.autos[1].km, '–'); assert.equal(f.autos[1].fehlt, true);
+  assert.equal(f.autos[0].soc, '34'); assert.equal(f.autos[0].fehlt, false);
+  assert.match(f.meldung, /antwortet nicht/);
+  assert.equal(f.plan, null); assert.equal(f.preis, '–');
+  const s = kopie(tag); s.temperaturen[0].c = null;
+  const t = baue(s).temperaturen[0]; assert.equal(t.text, '–'); assert.equal(t.alt, true);
+  const g = kopie(tag); g.ringe.akku.w = -500; g.ringe.akku.soc = null;
+  assert.deepEqual(baue(g).ringe.akku.zeilen, ['↓ 0,5 kW', '–']);
+});
+
+test('alter: nur aus Empfangszeiten', async () => {
+  const { alter } = await import('../seite/modell.mjs');
+  assert.equal(alter(tag, 1000, 21500), 20.5);
+  assert.equal(alter(tag, null, 5000), Infinity);
+});
+
+test('keinVerbindungStand: alles fehlt, Meldung, Zeit bleibt', async () => {
+  const { baue, ohneVerbindung } = await import('../seite/modell.mjs');
+  const m = baue(ohneVerbindung(tag));
+  for (const id of Object.keys(m.ringe)) assert.equal(m.ringe[id].zustand, 'fehlt', id);
+  assert.equal(m.meldung, 'Anzeige ohne Verbindung');
+  assert.equal(m.plan, null); assert.equal(m.preis, '–');
+  assert.ok(m.autos.every((a) => a.fehlt));
+  assert.ok(m.temperaturen.every((t) => t.text === '–' && t.alt));
+  assert.equal(m.kopf, baue(tag).kopf);
+  assert.equal(baue(ohneVerbindung(null)).meldung, 'Anzeige ohne Verbindung');
+});

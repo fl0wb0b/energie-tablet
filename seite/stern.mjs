@@ -1,0 +1,371 @@
+// Zeichnung: baut das SVG einmal auf (aufbau) und zeichnet ein Anzeigemodell hinein (zeichne).
+// Kein Abruf, keine Bewegung. Maße, Farben und Symbole wie im Prototyp (entwurf_stern.html).
+import { FARBE } from './modell.mjs';
+
+const NS = 'http://www.w3.org/2000/svg';
+const GRUEN = FARBE.gibt;
+const ORANGE = FARBE.nimmt;
+const RUHE = FARBE.ruht;
+const GRAU = '#8e8e8e';
+const FL = '#1c1c1c';
+const WEISS = '#fff';
+
+const M = { x: 384, y: 440 };
+const R = 222;
+const r = 54;
+const X0 = 790;
+const X1 = 1240;
+const XT = 1050;
+const AUTO_Y = [100, 258];
+const AUTO_B = 262;
+const AUTO_H = 150;
+const PX = X0;
+const PW = X1 - X0;
+const PY = 480;
+const PH = 104;
+const MELDUNG_MAX = 44;
+
+// Reihenfolge wie im Prototyp (Winkel in Grad, 0 = rechts, im Uhrzeigersinn); oben: Text über dem Ring
+const KNOTEN = [
+  ['pv', -90, 'PV', true],
+  ['akku', -30, 'Speicher', true],
+  ['netz', 30, 'Netz', false],
+  ['wp', 90, 'Wärmepumpe', false],
+  ['wall', 150, 'Wallbox', false],
+  ['haus', 210, 'Haus', true],
+];
+
+const el = (n, a, p) => {
+  const e = document.createElementNS(NS, n);
+  for (const k in a) e.setAttribute(k, a[k]);
+  if (p) p.appendChild(e);
+  return e;
+};
+const txt = (x, y, s, a, p) => {
+  const e = el('text', { x, y, ...a }, p);
+  e.textContent = s;
+  return e;
+};
+const grenz = (x, a, b) => Math.max(a, Math.min(b, x));
+const leere = (e) => { while (e.firstChild) e.removeChild(e.firstChild); };
+
+let S = null; // Zustand des aufgebauten Bildes
+
+export function aufbau(svg) {
+  leere(svg);
+  S = { svg, knoten: {}, autos: [], planJson: null };
+  const defs = el('defs', {}, svg);
+  // Weiche Maske an den Rändern der Fahrzeugbilder (wie im Prototyp: Ellipse 62 % x 64 % um 50 % / 52 %)
+  const verlauf = el('radialGradient', { id: 'autoVerlauf', gradientUnits: 'userSpaceOnUse', cx: 0, cy: 0, r: 1,
+    gradientTransform: `translate(${AUTO_B * 0.5} ${AUTO_H * 0.52}) scale(${AUTO_B * 0.62} ${AUTO_H * 0.64})` }, defs);
+  el('stop', { offset: '0.58', 'stop-color': '#fff' }, verlauf);
+  el('stop', { offset: '1', 'stop-color': '#000' }, verlauf);
+  const maske = el('mask', { id: 'autoMaske', maskUnits: 'userSpaceOnUse', x: 0, y: 0, width: AUTO_B, height: AUTO_H }, defs);
+  el('rect', { x: 0, y: 0, width: AUTO_B, height: AUTO_H, fill: 'url(#autoVerlauf)' }, maske);
+
+  // ---------- Fahrzeugbilder (unter allem anderen, wie im Prototyp)
+  for (let i = 0; i < 2; i++) {
+    const g = el('g', { transform: `translate(778 ${AUTO_Y[i]})` }, svg);
+    const bild = el('image', { x: 0, y: 0, width: AUTO_B, height: AUTO_H, preserveAspectRatio: 'xMidYMid slice', mask: 'url(#autoMaske)' }, g);
+    bild.style.mixBlendMode = 'screen';
+    const ersatz = el('g', { visibility: 'hidden' }, g);
+    const a = { bild, ersatz, g, href: '', gezeichnet: '' };
+    bild.addEventListener('error', () => { zeigeErsatz(a, true); });
+    bild.addEventListener('load', () => { zeigeErsatz(a, false); });
+    S.autos.push(a);
+  }
+
+  // ---------- Kopf
+  el('rect', { x: 490, y: 16, width: 300, height: 52, rx: 26, fill: FL }, svg);
+  S.kopf = txt(640, 50, '', { 'text-anchor': 'middle', 'font-size': 23, 'font-weight': 700, fill: WEISS }, svg);
+  const preis = el('text', { x: 1240, y: 50, 'text-anchor': 'end', 'font-size': 21, fill: GRAU }, svg);
+  el('tspan', {}, preis).textContent = 'Strom ';
+  S.preis = el('tspan', { fill: WEISS, 'font-weight': 700 }, preis);
+  el('line', { x1: 0, y1: 84, x2: 1280, y2: 84, stroke: '#262626', 'stroke-width': 2 }, svg);
+
+  // ---------- Stern
+  const speichen = el('g', {}, svg);
+  const punkte = el('g', {}, svg);
+  KNOTEN.forEach(([id, w, name, oben], nr) => {
+    const k = { id, oben, nr };
+    k.x = M.x + R * Math.cos(w * Math.PI / 180);
+    k.y = M.y + R * Math.sin(w * Math.PI / 180);
+    const dx = (M.x - k.x) / R;
+    const dy = (M.y - k.y) / R;
+    k.dx = dx; k.dy = dy;
+    k.a = { x: k.x + dx * (r + 3), y: k.y + dy * (r + 3) };
+    k.len = R - r - 3;
+    k.linie = el('line', { x1: k.a.x, y1: k.a.y, x2: M.x, y2: M.y, 'stroke-width': 3, 'stroke-linecap': 'round' }, speichen);
+    k.p = [];
+    for (let i = 0; i < 6; i++) k.p.push(el('circle', { r: 5, opacity: 0 }, punkte));
+    k.g = el('g', {}, svg);
+    k.kreis = el('circle', { cx: k.x, cy: k.y, r, fill: FL, 'stroke-width': 5 }, k.g);
+    k.bild = el('g', { transform: `translate(${k.x} ${k.y}) scale(1.12)`, fill: 'none', stroke: WEISS, 'stroke-width': 2.6,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, k.g);
+    k.zeilen = [0, 1].map(() => el('text', { 'text-anchor': 'middle', 'font-size': 26, 'font-weight': 700, fill: WEISS }, k.g));
+    k.name = txt(k.x, oben ? k.y - r - 20 : k.y + r + 36, name, { 'font-size': 23, fill: GRAU, 'text-anchor': 'middle' }, k.g);
+    S.knoten[id] = k;
+  });
+  S.nabe = el('circle', { cx: M.x, cy: M.y, r: 9, fill: GRAU }, svg);
+  symbole(S.knoten);
+
+  // ---------- rechte Spalte: Autos (Text)
+  S.autoText = AUTO_Y.map((y) => autoZeile(y));
+  el('line', { x1: X0, y1: 428, x2: X1, y2: 428, stroke: '#222', 'stroke-width': 2 }, svg);
+
+  // ---------- Optimizer
+  txt(X0, 462, 'Optimizer', { 'font-size': 22, fill: GRAU }, svg);
+  S.stunden = txt(X1, 462, '', { 'font-size': 17, fill: '#5f5f5f', 'text-anchor': 'end' }, svg);
+  S.plan = el('g', {}, svg);
+  S.kein = txt(X0, 520, 'kein Plan', { 'font-size': 20, fill: GRAU, visibility: 'hidden' }, svg);
+  el('line', { x1: X0, y1: 700, x2: X1, y2: 700, stroke: '#222', 'stroke-width': 2 }, svg);
+  S.temp = el('g', {}, svg);
+
+  // ---------- Meldung
+  S.meldung = txt(40, 784, '', { 'font-size': 15, fill: GRAU }, svg);
+}
+
+// Symbole: weiß, im 48er-Feld um 0/0 (Zeichnung aus dem Prototyp)
+function symbole(K) {
+  let b = K.pv.bild;
+  el('polygon', { points: '-15,3 15,3 19,17 -19,17' }, b);
+  el('line', { x1: -5, y1: 3, x2: -6.4, y2: 17 }, b);
+  el('line', { x1: 5, y1: 3, x2: 6.4, y2: 17 }, b);
+  el('line', { x1: -17, y1: 10, x2: 17, y2: 10 }, b);
+  el('path', { d: 'M-7.5,-2 A7.5,7.5 0 0 1 7.5,-2', fill: WEISS }, b);
+  K.pv.strahl = [];
+  for (let i = 0; i < 5; i++) K.pv.strahl.push(el('line', {}, b));
+
+  b = K.akku.bild;
+  el('rect', { x: -19, y: -10, width: 34, height: 20, rx: 3.5 }, b);
+  el('rect', { x: 16.5, y: -4.5, width: 3.5, height: 9, rx: 1, fill: WEISS, stroke: 'none' }, b);
+  K.akku.balken = [0, 1, 2].map((i) => el('rect', { x: -15 + i * 9.2, y: -6, width: 7, height: 12, rx: 1.2, fill: WEISS, stroke: 'none' }, b));
+
+  b = K.netz.bild;
+  [[0, -20, -11, 20], [0, -20, 11, 20], [-14, -10, 14, -10], [-10, -2, 10, -2], [-6.6, 4, 11, 20], [6.6, 4, -11, 20], [-14, -10, -14, -6], [14, -10, 14, -6]]
+    .forEach((z) => el('line', { x1: z[0], y1: z[1], x2: z[2], y2: z[3] }, b));
+
+  b = K.haus.bild;
+  el('path', { d: 'M-15,0 L0,-14 L15,0 L15,17 L-15,17 Z', fill: WEISS, stroke: 'none' }, b);
+  el('polyline', { points: '-20,2 0,-17 20,2' }, b);
+  el('path', { d: 'M2.5,-5 L-5.5,6 L-0.5,6 L-3,15 L6,3 L1,3 Z', fill: FL, stroke: 'none' }, b);
+
+  b = K.wp.bild;
+  el('rect', { x: -19, y: -14, width: 38, height: 27, rx: 4 }, b);
+  el('circle', { cx: -5, cy: -0.5, r: 9, 'stroke-width': 2.1 }, b);
+  K.wp.rad = el('g', {}, b);
+  for (let i = 0; i < 3; i++) {
+    el('ellipse', { cx: -5, cy: -5, rx: 2.3, ry: 4.6, fill: WEISS, stroke: 'none', transform: `rotate(${i * 120} -5 -0.5)` }, K.wp.rad);
+  }
+  [-7, -1, 5].forEach((y) => el('line', { x1: 10, y1: y, x2: 14, y2: y, 'stroke-width': 2.1 }, b));
+  el('line', { x1: -13, y1: 13, x2: -13, y2: 18 }, b);
+  el('line', { x1: 13, y1: 13, x2: 13, y2: 18 }, b);
+
+  b = K.wall.bild;
+  el('path', { d: 'M-16,7 L-12.5,-4 Q-11.5,-8 -7.5,-8 L7.5,-8 Q11.5,-8 12.5,-4 L16,7 L16,14 L-16,14 Z' }, b);
+  el('line', { x1: -12, y1: 1, x2: 12, y2: 1, 'stroke-width': 2.1 }, b);
+  el('circle', { cx: -10, cy: 8, r: 1.9, fill: WEISS, stroke: 'none' }, b);
+  el('circle', { cx: 10, cy: 8, r: 1.9, fill: WEISS, stroke: 'none' }, b);
+  el('rect', { x: -15, y: 14, width: 6, height: 5, rx: 1, fill: WEISS, stroke: 'none' }, b);
+  el('rect', { x: 9, y: 14, width: 6, height: 5, rx: 1, fill: WEISS, stroke: 'none' }, b);
+  K.wall.blitz = el('path', { d: 'M1.5,-21 L-4.5,-13.5 L-0.5,-13.5 L-2.5,-7 L4.5,-15 L0.5,-15 Z', stroke: 'none' }, b);
+}
+
+function autoZeile(y) {
+  const g = el('g', {}, S.svg);
+  const name = txt(XT, y + 40, '', { 'font-size': 22, fill: GRAU }, g);
+  const soc = el('text', { x: XT, y: y + 92, 'font-size': 56, 'font-weight': 800, fill: WEISS, 'letter-spacing': -1 }, g);
+  const zahl = el('tspan', {}, soc);
+  el('tspan', { 'font-size': 25, 'font-weight': 400, fill: GRAU, dx: 6, 'letter-spacing': 0 }, soc).textContent = '%';
+  const km = txt(XT, y + 124, '', { 'font-size': 23, 'font-weight': 700, fill: WEISS }, g);
+  const ohne = txt(XT, y + 78, 'ohne Werte', { 'font-size': 22, fill: GRAU, visibility: 'hidden' }, g);
+  el('rect', { x: XT, y: y + 138, width: X1 - XT, height: 4, rx: 2, fill: '#2a2a2a' }, g);
+  const balken = el('rect', { x: XT, y: y + 138, width: 0, height: 4, rx: 2, fill: WEISS }, g);
+  return { g, name, soc, zahl, km, ohne, balken };
+}
+
+// Ersatzbild: schlichte Seitenansicht in Grau (Limousine bei „3“, sonst höher gezeichnet)
+function zeichneErsatz(a, hoch) {
+  const g = a.ersatz;
+  leere(g);
+  const f = { fill: '#262626', stroke: GRAU, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' };
+  const karosserie = hoch
+    ? 'M38,104 L38,86 Q38,76 50,74 L82,69 L98,40 Q102,34 110,34 L172,34 Q182,34 188,42 L206,70 L216,74 Q226,76 226,88 L226,104 Z'
+    : 'M38,104 L38,90 Q38,82 50,80 L84,74 L106,50 Q110,46 118,46 L158,46 Q168,46 174,52 L196,74 L216,80 Q226,82 226,92 L226,104 Z';
+  el('path', { d: karosserie, ...f }, g);
+  const fenster = hoch
+    ? 'M104,46 L110,40 L136,40 L136,68 L94,68 Z M144,40 L172,40 L196,68 L144,68 Z'
+    : 'M110,56 L116,52 L140,52 L140,74 L98,74 Z M148,52 L160,52 L180,74 L148,74 Z';
+  el('path', { d: fenster, fill: 'none', stroke: GRAU, 'stroke-width': 2.2, 'stroke-linejoin': 'round' }, g);
+  for (const cx of [80, 186]) {
+    el('circle', { cx, cy: 106, r: 16, fill: '#151515', stroke: GRAU, 'stroke-width': 3 }, g);
+    el('circle', { cx, cy: 106, r: 5, fill: GRAU }, g);
+  }
+}
+
+function zeigeErsatz(a, an) {
+  a.ersatz.setAttribute('visibility', an ? 'visible' : 'hidden');
+  a.bild.setAttribute('visibility', an ? 'hidden' : 'visible');
+}
+
+export function zeichne(m) {
+  if (!S) throw new Error('aufbau zuerst aufrufen');
+  S.kopf.textContent = m.kopf;
+  S.preis.textContent = m.preis;
+  zeichneKnoten(m);
+  zeichneAutos(m);
+  zeichnePlan(m);
+  zeichneTemperaturen(m);
+  S.meldung.textContent = m.meldung.length > MELDUNG_MAX ? `${m.meldung.slice(0, MELDUNG_MAX - 1)}…` : m.meldung;
+}
+
+function zeichneKnoten(m) {
+  for (const id in S.knoten) {
+    const k = S.knoten[id];
+    const ring = m.ringe[id];
+    const an = ring.zustand === 'gibt' || ring.zustand === 'nimmt';
+    const farbe = FARBE[ring.zustand];
+    k.kreis.setAttribute('stroke', farbe);
+    k.kreis.setAttribute('stroke-width', an ? 5.8 : 5);
+    k.bild.setAttribute('opacity', ring.zustand === 'fehlt' ? 0.35 : 1);
+    k.linie.setAttribute('stroke', an ? '#8a8a8a' : '#333');
+    // Punkte auf der Speiche: ruhend verteilt, ohne Bewegung
+    const w = Math.abs(ring.w || 0);
+    const anz = an ? Math.min(6, 2 + Math.floor(w / 1300)) : 0;
+    const weg = k.len - 12;
+    k.p.forEach((c, i) => {
+      if (i >= anz) { c.setAttribute('opacity', 0); return; }
+      let s = (i + 0.5) * weg / anz;
+      const al = grenz(Math.min(s, weg - s) / 14, 0, 1);
+      if (ring.richtung < 0) s = weg - s;
+      c.setAttribute('cx', k.a.x + k.dx * (s + 4));
+      c.setAttribute('cy', k.a.y + k.dy * (s + 4));
+      c.setAttribute('fill', farbe);
+      c.setAttribute('opacity', al);
+      c.setAttribute('r', 4.2 + Math.min(1.8, w / 3500));
+    });
+    // Textzeilen außerhalb des Rings: oben von unten gezählt, unten von oben nach unten
+    const n = ring.zeilen.length;
+    k.zeilen.forEach((t, i) => {
+      leere(t);
+      if (i >= n) return;
+      const y = k.oben ? k.y - r - 52 - (n - 1 - i) * 32 : k.y + r + 68 + i * 32;
+      t.setAttribute('y', y);
+      t.setAttribute('x', k.x);
+      t.setAttribute('fill', ring.zustand === 'fehlt' ? GRAU : WEISS);
+      const text = ring.zeilen[i];
+      if (i === 0 && ring.pfeilFarbe) {
+        el('tspan', { fill: ring.pfeilFarbe }, t).textContent = `${text.slice(0, 1)} `;
+        el('tspan', {}, t).textContent = text.slice(2);
+      } else {
+        t.textContent = text;
+      }
+    });
+  }
+  const pv = m.ringe.pv;
+  const pvAn = pv.zustand === 'gibt';
+  S.knoten.pv.strahl.forEach((l, i) => {
+    const w = (-150 + i * 30) * Math.PI / 180;
+    const a = 11.5;
+    const b = a + (pvAn ? 3.2 : 2.2);
+    l.setAttribute('x1', a * Math.cos(w)); l.setAttribute('y1', -2 + a * Math.sin(w));
+    l.setAttribute('x2', b * Math.cos(w)); l.setAttribute('y2', -2 + b * Math.sin(w));
+    l.setAttribute('opacity', pvAn ? 1 : 0.45);
+  });
+  const soc = m.ringe.akku.soc;
+  S.knoten.akku.balken.forEach((b, i) => b.setAttribute('opacity', soc !== null && soc / 100 >= (i + 0.5) / 3 ? 1 : 0.22));
+  const wallAn = m.ringe.wall.w !== null && m.ringe.wall.w > 100;
+  S.knoten.wall.blitz.setAttribute('fill', wallAn ? ORANGE : '#555');
+}
+
+function zeichneAutos(m) {
+  S.autos.forEach((a, i) => {
+    const z = S.autoText[i];
+    const auto = m.autos[i];
+    a.g.setAttribute('visibility', auto ? 'visible' : 'hidden');
+    z.g.setAttribute('visibility', auto ? 'visible' : 'hidden');
+    if (!auto) return;
+    a.g.setAttribute('opacity', auto.fehlt ? 0.45 : 1);
+    z.g.setAttribute('opacity', auto.fehlt ? 0.5 : 1);
+    const href = auto.bild ? `/bild/${auto.bild}.png` : '';
+    if (a.href !== href) {
+      a.href = href;
+      zeigeErsatz(a, false);
+      if (href) a.bild.setAttribute('href', href); else { a.bild.removeAttribute('href'); zeigeErsatz(a, true); }
+    }
+    const art = /3/.test(auto.name) ? 'limousine' : 'hoch';
+    if (a.gezeichnet !== art) { a.gezeichnet = art; zeichneErsatz(a, art === 'hoch'); }
+    z.name.textContent = auto.name;
+    z.soc.setAttribute('visibility', auto.fehlt ? 'hidden' : 'visible');
+    z.km.setAttribute('visibility', auto.fehlt ? 'hidden' : 'visible');
+    z.ohne.setAttribute('visibility', auto.fehlt ? 'visible' : 'hidden');
+    z.zahl.textContent = auto.soc;
+    z.km.textContent = auto.km;
+    const bw = auto.socWert === null ? 0 : (X1 - XT) * grenz(auto.socWert, 0, 100) / 100;
+    z.balken.setAttribute('width', bw.toFixed(1));
+    z.balken.setAttribute('fill', auto.laedt ? GRUEN : WEISS);
+  });
+}
+
+function zeichnePlan(m) {
+  const p = m.plan;
+  const json = JSON.stringify(p);
+  S.kein.setAttribute('visibility', p ? 'hidden' : 'visible');
+  S.stunden.textContent = p ? `nächste ${p.h || 30} Stunden` : '';
+  if (S.planJson === json) return;
+  S.planJson = json;
+  const g = S.plan;
+  leere(g);
+  if (!p) return;
+  const H = p.h || 30;
+  const xz = (t) => PX + grenz(t, 0, H) / H * PW;
+  const sonne = Array.isArray(p.sonne) ? p.sonne : [];
+  const soc = Array.isArray(p.soc) ? p.soc : [];
+  const mx = Math.max(3000, ...sonne.map((z) => z[1]));
+  const ys = (w) => PY + PH - w / mx * PH;
+  const yp = (v) => PY + PH - v / 100 * PH;
+  (p.marken || []).forEach((mk) => {
+    el('line', { x1: xz(mk[0]), y1: PY, x2: xz(mk[0]), y2: PY + PH, stroke: '#1d1d1d', 'stroke-width': 2 }, g);
+    txt(xz(mk[0]), PY + PH + 38, mk[1], { 'font-size': 16, fill: '#6e6e6e', 'text-anchor': 'middle' }, g);
+  });
+  if (sonne.length) {
+    const schritt = sonne.length > 1 ? sonne[1][0] - sonne[0][0] : 0.25;
+    let d = `M${xz(sonne[0][0])},${PY + PH}`;
+    sonne.forEach((z) => { d += ` L${xz(z[0] + schritt / 2).toFixed(1)},${ys(z[1]).toFixed(1)}`; });
+    d += ` L${xz(sonne[sonne.length - 1][0] + schritt)},${PY + PH} Z`;
+    el('path', { d, fill: GRUEN, opacity: 0.3 }, g);
+  }
+  if (soc.length) {
+    el('path', { d: `M${soc.map((z) => `${xz(z[0]).toFixed(1)},${yp(z[1]).toFixed(1)}`).join(' L')}`, fill: 'none', stroke: WEISS,
+      'stroke-width': 2.5, 'stroke-linejoin': 'round' }, g);
+  }
+  el('line', { x1: PX, y1: PY + PH, x2: PX + PW, y2: PY + PH, stroke: '#3a3a3a', 'stroke-width': 2 }, g);
+  (p.guenstig || []).forEach((z) => el('rect', { x: xz(z[0]), y: PY + PH + 7, width: Math.max(2, xz(z[1]) - xz(z[0]) + 0.5), height: 5, fill: GRUEN }, g));
+  (p.lade || []).forEach((z) => el('rect', { x: xz(z[0]), y: PY + PH + 15, width: Math.max(3, xz(z[1]) - xz(z[0]) + 0.5), height: 5, fill: ORANGE }, g));
+  el('circle', { cx: PX, cy: PY + PH, r: 6.6, fill: WEISS }, g);
+  const y = PY + PH + 66;
+  let x = X0;
+  [[GRUEN, 0.45, 'Sonne'], [WEISS, 1, 'Akku'], [GRUEN, 1, 'günstig'], [ORANGE, 1, 'Auto lädt']].forEach((l) => {
+    el('rect', { x, y: y - 9, width: 14, height: l[1] < 1 ? 10 : 4, rx: 2, fill: l[0], opacity: l[1] }, g);
+    txt(x + 20, y, l[2], { 'font-size': 15, fill: '#6e6e6e' }, g);
+    x += 38 + l[2].length * 8.6;
+  });
+  const satz = txt(X0, PY + PH + 100, p.satz || '', { 'font-size': 20, 'font-weight': 700, fill: WEISS }, g);
+  // Ist der Satz länger als die Spalte, wird er auf die Spaltenbreite gestaucht
+  try {
+    if (satz.getComputedTextLength() > PW) { satz.setAttribute('textLength', PW); satz.setAttribute('lengthAdjust', 'spacingAndGlyphs'); }
+  } catch { /* ohne Messung bleibt er unverändert */ }
+}
+
+function zeichneTemperaturen(m) {
+  const g = S.temp;
+  leere(g);
+  const n = m.temperaturen.length;
+  m.temperaturen.forEach((z, i) => {
+    const x = X0 + i * (PW / n) + PW / n / 2;
+    const t = el('text', { x, y: 743, 'text-anchor': 'middle', 'font-size': 27, 'font-weight': 700, fill: z.alt ? GRAU : WEISS }, g);
+    el('tspan', {}, t).textContent = z.text;
+    if (z.text !== '–') el('tspan', { 'font-size': 20, 'font-weight': 400, fill: GRAU, dx: 1 }, t).textContent = '°';
+    txt(x, 770, z.name, { 'text-anchor': 'middle', 'font-size': 15, fill: GRAU }, g);
+  });
+}

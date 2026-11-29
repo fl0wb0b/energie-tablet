@@ -1,0 +1,122 @@
+// Anzeigemodell: reine Funktionen ohne DOM. Stand (JSON des Dienstes) -> Modell für die Zeichnung.
+// Vorzeichen wie im Stand: Netz positiv = Bezug, Akku positiv = Entladen.
+
+export const FARBE = { gibt: '#69c350', nimmt: '#f5a93b', ruht: '#4a4a4a', fehlt: '#4a4a4a' };
+const SCHWELLE_W = 60;
+const STRICH = '–';
+const WOCHENTAGE = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.'];
+export const KEINE_VERBINDUNG = 'Anzeige ohne Verbindung';
+
+const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
+const zwei = (n) => String(n).padStart(2, '0');
+
+// Deutsche Zahl mit Komma
+export const zahl = (x, stellen) => x.toFixed(stellen).replace('.', ',');
+// Leistung in kW (Betrag), Watt rein
+export const kw = (w, stellen = 1) => `${zahl(Math.abs(w) / 1000, stellen)} kW`;
+
+// Zustand und Richtung eines Rings aus Leistung (null = fehlt). Richtung +1: zum Knoten, -1: vom Knoten.
+function zustand(id, w) {
+  if (!istZahl(w)) return { zustand: 'fehlt', richtung: 0 };
+  if (id === 'pv') return w > SCHWELLE_W ? { zustand: 'gibt', richtung: 1 } : { zustand: 'ruht', richtung: 0 };
+  if (id === 'akku') {
+    if (w > SCHWELLE_W) return { zustand: 'gibt', richtung: 1 };
+    if (w < -SCHWELLE_W) return { zustand: 'nimmt', richtung: -1 };
+    return { zustand: 'ruht', richtung: 0 };
+  }
+  if (id === 'netz') {
+    // Bezug ist gekaufter Strom (orange), fließt aber zum Knoten; Einspeisung ist grün und fließt weg
+    if (w > SCHWELLE_W) return { zustand: 'nimmt', richtung: 1 };
+    if (w < -SCHWELLE_W) return { zustand: 'gibt', richtung: -1 };
+    return { zustand: 'ruht', richtung: 0 };
+  }
+  return w > SCHWELLE_W ? { zustand: 'nimmt', richtung: -1 } : { zustand: 'ruht', richtung: 0 };
+}
+
+const STELLEN = { pv: 1, akku: 1, netz: 1, wall: 1, wp: 2, haus: 2 };
+
+function baueRing(id, r) {
+  const w = r && istZahl(r.w) ? r.w : null;
+  const z = zustand(id, w);
+  const ring = { ...z, w, zeilen: [], pfeilFarbe: null };
+  if (w === null) ring.zeilen.push(STRICH);
+  else {
+    let text = kw(w, STELLEN[id]);
+    if ((id === 'akku' || id === 'netz') && Math.abs(w) > SCHWELLE_W) {
+      // Pfeil: Akku ↑ beim Entladen (grün), ↓ beim Laden (orange); Netz ↓ bei Bezug (orange), ↑ bei Einspeisung (grün)
+      const auf = id === 'akku' ? w > 0 : w < 0;
+      text = `${auf ? '↑' : '↓'} ${text}`;
+      ring.pfeilFarbe = auf ? FARBE.gibt : FARBE.nimmt;
+    }
+    ring.zeilen.push(text);
+  }
+  if (id === 'akku') {
+    const soc = r && istZahl(r.soc) ? r.soc : null;
+    ring.soc = soc;
+    ring.zeilen.push(soc === null ? STRICH : `${Math.round(soc)} %`);
+  }
+  return ring;
+}
+
+function baueAuto(a) {
+  const soc = a && istZahl(a.soc) ? a.soc : null;
+  const km = a && istZahl(a.km) ? a.km : null;
+  return {
+    name: String((a && a.name) || ''),
+    bild: String((a && a.bild) || ''),
+    soc: soc === null ? STRICH : String(Math.round(soc)),
+    socWert: soc,
+    km: km === null ? STRICH : `${Math.round(km)} km`,
+    laedt: !!(a && a.laedt) && soc !== null,
+    fehlt: soc === null,
+  };
+}
+
+// „So. 29.11.2026 · 17:08“ in der Ortszeit des Tablets
+export function kopf(t) {
+  if (!istZahl(t)) return '';
+  const d = new Date(t);
+  return `${WOCHENTAGE[d.getDay()]} ${zwei(d.getDate())}.${zwei(d.getMonth() + 1)}.${d.getFullYear()} · ${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
+}
+
+export function baue(stand) {
+  const s = stand || {};
+  const ringe = {};
+  for (const id of ['pv', 'akku', 'netz', 'wp', 'wall', 'haus']) ringe[id] = baueRing(id, s.ringe && s.ringe[id]);
+  const meldungen = Array.isArray(s.meldungen) ? s.meldungen : [];
+  return {
+    kopf: kopf(s.t),
+    ringe,
+    autos: (Array.isArray(s.autos) ? s.autos : []).map(baueAuto),
+    temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).map((t) => {
+      const c = t && istZahl(t.c) ? t.c : null;
+      return { name: String((t && t.name) || ''), text: c === null ? STRICH : zahl(c, 1), alt: c === null || !!(t && t.alt) };
+    }),
+    plan: s.plan || null,
+    preis: istZahl(s.preis_ct) ? `${zahl(s.preis_ct, 1)} ct` : STRICH,
+    meldung: typeof meldungen[0] === 'string' ? meldungen[0] : '',
+  };
+}
+
+// Sekunden seit dem letzten Empfang; nur aus Empfangszeiten (performance.now), nie aus stand.t gegen die Uhr des Tablets
+export function alter(stand, letzterEmpfangMs, jetztMs) {
+  if (!istZahl(letzterEmpfangMs) || !istZahl(jetztMs)) return Infinity;
+  return (jetztMs - letzterEmpfangMs) / 1000;
+}
+
+// Stand, in dem alle Werte fehlen (Dienst nicht erreichbar); Zeit und Namen bleiben vom letzten Stand
+export function ohneVerbindung(stand) {
+  const s = stand || {};
+  const ringe = {};
+  for (const id of ['pv', 'akku', 'netz', 'wp', 'wall', 'haus']) ringe[id] = id === 'akku' ? { w: null, soc: null } : { w: null };
+  return {
+    t: istZahl(s.t) ? s.t : null,
+    ringe,
+    autos: (Array.isArray(s.autos) ? s.autos : []).map((a) => ({ name: a.name, bild: a.bild, soc: null, km: null, laedt: false })),
+    plan: null,
+    temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).map((t) => ({ name: t.name, c: null, alt: true })),
+    preis_ct: null,
+    bewegung: s.bewegung || null,
+    meldungen: [KEINE_VERBINDUNG],
+  };
+}

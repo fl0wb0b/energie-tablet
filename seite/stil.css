@@ -1,0 +1,12 @@
+/* Nur Grundlegendes: schwarzer Grund, das Bild füllt das Fenster, Schrift */
+@font-face {
+  font-family: Outfit;
+  src: url('/schrift/outfit.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; background: #000; color: #fff;
+  font-family: Outfit, system-ui, sans-serif; }
+svg { display: block; width: 100vw; height: 100vh; background: #000; }
+svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
