@@ -26,13 +26,20 @@ const ALT_MS = 120000; // so lange ohne Nachricht von der Venus: alt
 const BREMSE_EINZELN_MS = 500; // je Schalter höchstens ein Befehl in dieser Zeit
 const BREMSE_ANZAHL = 30; // insgesamt höchstens so viele Befehle …
 const BREMSE_FENSTER_MS = 60000; // … in dieser Zeit
-const EPS = 1e-6;
 
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const eintrag = (schalter, i) => (Array.isArray(schalter) ? schalter.find((s) => s && s.instanz === i) : undefined);
+// Temperaturen werden in ganzen Tausendsteln (ganze Zahlen) verglichen: keine Toleranz, keine Gleitkommareste
+const tsd = (x) => Math.round(x * 1000);
 // auf den Schritt rastern, ohne Gleitkommareste (21.26 → 21.5 bei 0,5)
 const rastere = (n, schritt) => Number((Math.round(n / schritt) * schritt).toFixed(3));
-const imRaster = (n, schritt) => Math.abs(n / schritt - Math.round(n / schritt)) < EPS;
+// Wert auf drei Nachkommastellen gerundet genau auf dem Raster (Vielfache des Schritts) und innerhalb [min, max]?
+function passt(n, schritt, min, max) {
+  if (!istZahl(n) || !istZahl(schritt) || !istZahl(min) || !istZahl(max)) return false;
+  const k = tsd(n);
+  const st = tsd(schritt);
+  return st > 0 && k % st === 0 && k >= tsd(min) && k <= tsd(max);
+}
 
 // Wirksame Grenzen einer Solltemperatur: Schnitt aus Konfiguration und Venus; ohne Grenzen der Venus null
 function grenzenBeide(cfg, venus) {
@@ -59,8 +66,8 @@ function erlaubt(thema, text, { kennung, schalter, grenzen } = {}) {
   const n = Number(m[1]);
   if (!istZahl(n) || JSON.stringify({ value: n }) !== text) return false;
   const g = grenzenBeide(cfg, typeof grenzen === 'function' ? grenzen(cfg.instanz) : null);
-  if (!g || n < g.min - EPS || n > g.max + EPS) return false;
-  return imRaster(n, cfg.schritt);
+  if (!g || n !== Number(n.toFixed(3))) return false; // 24,0000001 ist kein Wert auf dem Raster
+  return passt(n, cfg.schritt, g.min, g.max);
 }
 
 // Nutzlast {"value": …} lesen; sonst undefined
@@ -70,8 +77,8 @@ function wertAus(text) {
   return o !== null && typeof o === 'object' && !Array.isArray(o) ? o.value : undefined;
 }
 
-// erstelle({schalter}) → {themen, nachricht, leere, bereit, lage, keepalive, darfSenden, befehl}
-function erstelle({ schalter }) {
+// erstelle({schalter, log}) → {themen, nachricht, leere, bereit, lage, keepalive, darfSenden, befehl, buche, loslassen}
+function erstelle({ schalter, log }) {
   const liste = Array.isArray(schalter) ? schalter : [];
   const ende = (i, rest) => `N/+/switch/${i}/SwitchableOutput/output_1/${rest}`;
   const themen = ['N/+/system/0/Serial'];
@@ -82,7 +89,8 @@ function erstelle({ schalter }) {
   let kennung = null;
   let werte = {};
   let zeit = null;
-  let zuletzt = {}; // je Name: Zeit des letzten Befehls
+  let zuletzt = new Map(); // je Name: Zeit des letzten gesendeten Befehls
+  let zweite = false; // „zweite Kennung“ in dieser Verbindung schon gemeldet
   let befehle = []; // Zeiten der Befehle im Fenster
 
   const leerWert = () => ({ an: null, wert: null, min: null, max: null });
@@ -92,7 +100,13 @@ function erstelle({ schalter }) {
     if (typeof thema !== 'string') return;
     const t = thema.split('/');
     if (t.length === 5 && t[0] === 'N' && t[2] === 'system' && t[3] === '0' && t[4] === 'Serial') {
-      if (KENNUNG.test(t[1])) kennung = t[1];
+      // je Verbindung gilt die erste Kennung; eine abweichende spätere wird ignoriert und einmal gemeldet (ohne Kennung)
+      if (!KENNUNG.test(t[1])) return;
+      if (kennung === null) kennung = t[1];
+      else if (kennung !== t[1] && !zweite) {
+        zweite = true;
+        if (typeof log === 'function') { try { log('Venus: zweite Kennung ignoriert'); } catch { /* Protokoll darf nie stören */ } }
+      }
       return;
     }
     if (kennung === null || t[0] !== 'N' || t[1] !== kennung) return;
@@ -133,25 +147,40 @@ function erstelle({ schalter }) {
     } else {
       if (!istZahl(wert)) return nein(400);
       w = rastere(wert, cfg.schritt);
-      if (w < cfg.min - EPS || w > cfg.max + EPS) return nein(400);
+      if (!passt(w, cfg.schritt, cfg.min, cfg.max)) return nein(400);
     }
     if (kennung === null) return nein(503);
+    const x = werte[cfg.instanz] || leerWert();
+    if (cfg.art === 'schalter' && typeof x.an !== 'boolean') return nein(503); // Zustand unbekannt: nicht blind schalten
     if (cfg.art === 'temperatur') {
+      if (!istZahl(x.wert)) return nein(503);
       g = grenzenBeide(cfg, grenzen(cfg.instanz));
       if (!g) return nein(503);
-      if (w < g.min - EPS || w > g.max + EPS) return nein(400);
+      if (!passt(w, cfg.schritt, g.min, g.max)) return nein(400);
       sofort = [[`${vorne}/Dimming`, JSON.stringify({ value: w })]];
     } else if (cfg.art === 'taster') {
       sofort = [[`${vorne}/State`, AN]];
       spaeter = [[`${vorne}/State`, AUS]];
     } else sofort = [[`${vorne}/State`, w === 1 ? AN : AUS]];
-    // Bremse
+    // Bremse prüfen; der Platz wird erst mit buche() verbraucht, wenn wirklich gesendet wurde
     befehle = befehle.filter((z) => jetztMs - z < BREMSE_FENSTER_MS);
-    if (istZahl(zuletzt[name]) && jetztMs - zuletzt[name] < BREMSE_EINZELN_MS) return nein(429);
+    const z = zuletzt.get(name);
+    if (istZahl(z) && jetztMs - z < BREMSE_EINZELN_MS) return nein(429);
     if (befehle.length >= BREMSE_ANZAHL) return nein(429);
-    zuletzt[name] = jetztMs;
-    befehle.push(jetztMs);
     return { status: 200, name: cfg.name, wert: w, sofort, spaeter };
+  }
+
+  // Der Befehl ist wirklich hinausgegangen: Bremse verbuchen
+  function buche(name, jetztMs) {
+    zuletzt.set(name, jetztMs);
+    befehle.push(jetztMs);
+  }
+
+  // Befehl zum Loslassen eines Tasters mit der gelernten Kennung (sonst null)
+  function loslassen(name) {
+    const cfg = liste.find((s) => s.name === name);
+    if (!cfg || cfg.art !== 'taster' || kennung === null) return null;
+    return [[`W/${kennung}/switch/${cfg.instanz}/SwitchableOutput/output_1/State`, AUS]];
   }
 
   return {
@@ -159,12 +188,14 @@ function erstelle({ schalter }) {
     nachricht,
     darfSenden,
     befehl,
+    buche,
+    loslassen,
     bereit: () => kennung !== null,
     // erst = true: nach dem Verbinden (alle Werte einmal); sonst nur wach halten
     keepalive: (erst) => (kennung === null ? null : [`R/${kennung}/keepalive`, erst ? '' : KEEPALIVE_RUHIG]),
     lage: () => ({ werte: JSON.parse(JSON.stringify(werte)), zeit }),
     // Verbindung weg: Kennung und Werte vergessen (kommen nach dem Verbinden wieder)
-    leere() { kennung = null; werte = {}; zeit = null; },
+    leere() { kennung = null; werte = {}; zeit = null; zweite = false; },
   };
 }
 

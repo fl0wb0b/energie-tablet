@@ -121,6 +121,8 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   let wachErst = false; // nach dem Verbinden: einmal keepalive mit leerer Nutzlast gesendet
   let wachTakt = null; // danach alle WACH_MS ruhig; läuft nur bei stehender Verbindung
   const tasterTimer = new Set();
+  const gedrueckt = new Set(); // Taster, deren „0“ noch nicht hinausging (Name)
+  const aussteht = new Set(); // davon: Loslassen schon fehlgeschlagen, wartet auf die Verbindung
   const sendeVenus = (thema, text) => !!(venusBroker && typeof venusBroker.sende === 'function' && venusBroker.sende(thema, text));
   // Wachhalten: sobald die Kennung bekannt ist einmal leer (die Venus schickt dann alle Werte), danach im Takt ruhig
   function wachhalten(erst) {
@@ -128,9 +130,15 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     const k = schalt.keepalive(erst);
     if (k) sendeVenus(k[0], k[1]);
   }
+  // Taster loslassen (0 mit der gelernten Kennung); gelingt es, ist der Taster frei
+  function lasseLos(name) {
+    const l = schalt ? schalt.loslassen(name) : null;
+    if (l && l.every(([t, x]) => sendeVenus(t, x))) { gedrueckt.delete(name); aussteht.delete(name); return true; }
+    return false;
+  }
   if (ve) {
     venus = venusQuelle.erstelle({ akku: ve.akku });
-    if (schalterE) schalt = schaltenModul.erstelle({ schalter: schalterE });
+    if (schalterE) schalt = schaltenModul.erstelle({ schalter: schalterE, log: melde });
     try {
       venusBroker = (verbinde || require('./mqtt.js').verbinde)({
         host: ve.host,
@@ -147,6 +155,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
           if (!wachErst && venusVerbunden && schalt.bereit()) {
             wachErst = true;
             wachhalten(true);
+            for (const n of [...aussteht]) lasseLos(n); // nach dem Wiederverbinden: das Loslassen nachholen
             clearInterval(wachTakt);
             wachTakt = setInterval(() => wachhalten(false), WACH_MS);
           }
@@ -169,13 +178,18 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   function schalte(name, wert) {
     if (!schalt) return { status: 404 };
     if (gestoppt) return { status: 503 };
+    if (aussteht.has(name)) return { status: 503 }; // Loslassen steht noch aus: kein neuer Druck
     const b = schalt.befehl(name, wert, Date.now());
     if (b.status !== 200) return { status: b.status };
     for (const [t, x] of b.sofort) if (!sendeVenus(t, x)) return { status: 503 };
+    schalt.buche(name, Date.now()); // erst jetzt verbraucht der Befehl Platz in der Bremse
     if (b.spaeter.length) {
+      gedrueckt.add(b.name);
       const tm = setTimeout(() => {
         tasterTimer.delete(tm);
-        if (!gestoppt) for (const [t, x] of b.spaeter) sendeVenus(t, x);
+        if (gestoppt || lasseLos(b.name)) return;
+        aussteht.add(b.name);
+        melde(`Schalten: ${b.name} loslassen steht aus`);
       }, schaltenModul.TASTER_MS);
       tasterTimer.add(tm);
     }
@@ -217,7 +231,9 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
       gestoppt = true;
       for (const t of takte) clearInterval(t);
       for (const t of tasterTimer) clearTimeout(t);
+      tasterTimer.clear();
       clearInterval(wachTakt);
+      for (const n of [...gedrueckt]) lasseLos(n); // gedrückte Taster noch vor dem Trennen loslassen
       if (broker) { try { broker.ende(); } catch { /* ignorieren */ } }
       if (venusBroker) { try { venusBroker.ende(); } catch { /* ignorieren */ } }
     },

@@ -355,13 +355,13 @@ const SCH = [
 ];
 const KV = 'c0ffee000000';
 function zweiBroker() {
-  const f = { aufrufe: [], beendet: 0, gesendet: [], verbunden: [false, false] };
+  const f = { aufrufe: [], beendet: 0, beiEnde: [], gesendet: [], verbunden: [false, false] };
   f.verbinde = (o) => {
     const nr = f.aufrufe.length;
     f.aufrufe.push(o);
     const zustand = o.beiZustand;
     o.beiZustand = (z) => { f.verbunden[nr] = z; zustand(z); };
-    const griff = { ende: () => { f.beendet++; } };
+    const griff = { ende: () => { f.beendet++; f.beiEnde[nr] = f.gesendet.length; } };
     // wie src/mqtt.js: sende nur mit darfSenden, nur verbunden, nur was erlaubt ist
     if (typeof o.darfSenden === 'function') griff.sende = (t, x) => { if (!f.verbunden[nr] || !o.darfSenden(t, x)) return false; f.gesendet.push([nr, t, x, Date.now()]); return true; };
     return griff;
@@ -399,6 +399,9 @@ test('Sammler mit schalter: darfSenden nur an der Venus, nie am Broker der NAS; 
   const ruhig = f.gesendet.slice(1).map((g) => g.slice(1, 3));
   assert.ok(ruhig.length >= 1 && ruhig.length <= 2, `${ruhig.length}`);
   for (const r of ruhig) assert.deepEqual(r, [`R/${KV}/keepalive`, '{"keepalive-options":["suppress-republish"]}']);
+  // Zustand der Schalter ist gemeldet (sonst wird nicht geschaltet)
+  v.beiNachricht(`N/${KV}/switch/103/SwitchableOutput/output_1/State`, '{"value":0}', false);
+  v.beiNachricht(`N/${KV}/switch/100/SwitchableOutput/output_1/Dimming`, '{"value":21}', false);
   // Befehle: Schalter sofort, Taster 1 und nach 500 ms 0; Protokoll ohne Kennung und Adresse
   const n0 = f.gesendet.length;
   assert.deepEqual(s.schalte('Klingel', 1), { status: 200 });
@@ -461,4 +464,66 @@ test('Sammler ohne schalter (oder leer): Venus-Verbindung ohne darfSenden, sende
     assert.equal(s.roh().schalter, null);
     s.stopp();
   }
+});
+
+// Verbindung zur Venus aufbauen, Kennung lernen, Zustände melden; liefert Sammler, Fälschung und Protokoll
+function mitVenus(t) {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 7_000_000 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const f = zweiBroker();
+  const s = sammler.starte({ E: { ...EM, venus: { host: '192.0.2.11', port: 1883, akku: 512 }, schalter: SCH }, hole: w.hole, log: w.log.fn, verbinde: f.verbinde, umgebung: {} });
+  t.after(() => s.stopp());
+  const v = f.aufrufe[1];
+  v.beiZustand(true);
+  v.beiNachricht(`N/${KV}/system/0/Serial`, `{"value":"${KV}"}`, true);
+  return { s, f, w, v };
+}
+const BOOST = `W/${KV}/switch/101/SwitchableOutput/output_1/State`;
+
+test('Taster: reißt die Verbindung vor dem Loslassen, steht das Loslassen aus (Protokoll, 503) und wird nach dem Wiederverbinden nachgeholt', async (t) => {
+  const { s, f, w, v } = mitVenus(t);
+  assert.deepEqual(s.schalte('Kinderzimmer Boost', 'druck'), { status: 200 });
+  await weiter(200);
+  v.beiZustand(false);
+  await weiter(400);
+  assert.deepEqual(f.gesendet.filter((g) => g[1] === BOOST).map((g) => g[2]), ['{"value":1}'], 'die 0 ging nicht hinaus');
+  assert.ok(w.log.zeilen.includes('Schalten: Kinderzimmer Boost loslassen steht aus'), w.log.zeilen.join('|'));
+  assert.ok(!w.log.zeilen.join('\n').includes(KV));
+  assert.equal(s.schalte('Kinderzimmer Boost', 'druck').status, 503, 'kein neuer Druck, solange das Loslassen aussteht');
+  assert.equal(f.gesendet.filter((g) => g[1] === BOOST).length, 1);
+  // wieder verbunden: erst wenn die Kennung bekannt ist, wird die 0 nachgeholt
+  v.beiZustand(true);
+  assert.equal(f.gesendet.filter((g) => g[1] === BOOST).length, 1, 'ohne Kennung noch nichts');
+  v.beiNachricht(`N/${KV}/system/0/Serial`, `{"value":"${KV}"}`, true);
+  assert.deepEqual(f.gesendet.filter((g) => g[1] === BOOST).map((g) => g[2]), ['{"value":1}', '{"value":0}']);
+  await weiter(600);
+  assert.deepEqual(s.schalte('Kinderzimmer Boost', 'druck'), { status: 200 }, 'danach wieder bedienbar');
+  await weiter(600);
+  assert.deepEqual(f.gesendet.filter((g) => g[1] === BOOST).map((g) => g[2]), ['{"value":1}', '{"value":0}', '{"value":1}', '{"value":0}']);
+});
+
+test('Taster: normales Loslassen nach 500 ms lässt nichts ausstehen; beim Stoppen geht die 0 noch vor dem Trennen hinaus', async (t) => {
+  const { s, f } = mitVenus(t);
+  assert.equal(s.schalte('Kinderzimmer Boost', 'druck').status, 200);
+  await weiter(600);
+  assert.deepEqual(f.gesendet.filter((g) => g[1] === BOOST).map((g) => g[2]), ['{"value":1}', '{"value":0}']);
+  assert.equal(s.schalte('Kinderzimmer Boost', 'druck').status, 200, 'nichts steht aus');
+  await weiter(200);
+  const vor = f.gesendet.length;
+  s.stopp();
+  assert.deepEqual(f.gesendet.slice(vor).map((g) => [g[1], g[2]]), [[BOOST, '{"value":0}']], 'beim Stoppen losgelassen');
+  assert.equal(f.beiEnde[1], f.gesendet.length, 'alles gesendet, bevor getrennt wurde');
+  assert.equal(f.beendet, 2);
+  await weiter(1000);
+  assert.equal(f.gesendet.length, vor + 1, 'der Zeitgeber sendet danach nicht noch einmal');
+});
+
+test('Bremse: ein Befehl, der nicht gesendet werden konnte (503), verbraucht keinen Platz', async (t) => {
+  const { s, f, v } = mitVenus(t);
+  v.beiNachricht(`N/${KV}/switch/103/SwitchableOutput/output_1/State`, '{"value":0}', false);
+  f.verbunden[1] = false; // Gegenstelle weg, Sammler weiß es noch nicht
+  assert.equal(s.schalte('Klingel', 1).status, 503);
+  f.verbunden[1] = true;
+  assert.equal(s.schalte('Klingel', 1).status, 200, 'sofort danach: kein 429');
 });

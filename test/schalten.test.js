@@ -17,6 +17,12 @@ const kontext = (ueber = {}) => ({ kennung: K, schalter: SCHALTER, grenzen: (i) 
 const W = (i, ende = 'State', k = K) => `W/${k}/switch/${i}/SwitchableOutput/output_1/${ende}`;
 const N = (i, ende, k = K) => `N/${k}/switch/${i}/SwitchableOutput/output_1/${ende}`;
 const js = (v) => JSON.stringify({ value: v });
+// Zustand aller Schalter melden (sonst gilt er als unbekannt und es wird nicht geschaltet)
+const zustaende = (s, t = 0) => {
+  s.nachricht(N(103, 'State'), js(0), false, t);
+  s.nachricht(N(104, 'State'), js(0), false, t);
+  s.nachricht(N(100, 'Dimming'), js(21), false, t);
+};
 
 test('erlaubt: genau keepalive (leer oder suppress-republish), State 0/1 für schalter und taster, Dimming im Raster für temperatur', () => {
   const ok = [
@@ -56,6 +62,9 @@ test('erlaubt: Gegenbeispiele werden abgelehnt', () => {
     [W(100, 'Dimming'), '{"value":"21"}'], [W(100, 'Dimming'), '{"value":null}'], [W(100, 'Dimming'), '{"value":19.5}'], [W(100, 'Dimming'), '{"value":24.5}'],
     [W(100, 'Dimming'), '{"value":21.3}'], [W(100, 'Dimming'), '{"value":21.50}'], [W(100, 'Dimming'), '{"value":2.15e1}'], [W(100, 'Dimming'), '{"value":1e999}'],
     [W(100, 'Dimming'), '{"value":-0}'], [W(100, 'Dimming'), '{"value":NaN}'],
+    // Raster ohne Toleranz: kleinste Abweichung vom Raster oder von der Grenze genügt zur Ablehnung
+    [W(100, 'Dimming'), '{"value":24.0000001}'], [W(100, 'Dimming'), '{"value":20.0000001}'], [W(100, 'Dimming'), '{"value":21.4999999}'],
+    [W(100, 'Dimming'), '{"value":23.9999999}'], [W(100, 'Dimming'), '{"value":21.5001}'], [W(100, 'Dimming'), '{"value":19.9999999}'],
     // keepalive mit anderer Nutzlast oder Zusatz
     [`R/${K}/keepalive`, '{}'], [`R/${K}/keepalive`, '{"keepalive-options":[]}'], [`R/${K}/keepalive/x`, ''], [`R/${K}/system/0/Serial`, ''],
     // andere oder ungültige Kennung
@@ -175,6 +184,7 @@ test('befehl: Name genau aus der Konfiguration, Wert passend zur Art, gerastert,
   s.nachricht(`N/${K}/system/0/Serial`, js(K), true, 0);
   s.nachricht(N(100, 'Settings/DimmingMin'), js(18), false, 0);
   s.nachricht(N(100, 'Settings/DimmingMax'), js(30), false, 0);
+  zustaende(s);
   let t = 1_000_000;
   const b = (name, wert) => { t += 1000; return s.befehl(name, wert, t); };
   assert.deepEqual(b('Klingel', 1), { status: 200, name: 'Klingel', wert: 1, sofort: [[W(103), '{"value":1}']], spaeter: [] });
@@ -196,23 +206,75 @@ test('befehl: Name genau aus der Konfiguration, Wert passend zur Art, gerastert,
   assert.equal(b('Kinderzimmer', 22).status, 200);
 });
 
-test('befehl: ohne Kennung oder ohne Grenzen der Venus 503; Bremse je Schalter 500 ms und 30 in 60 s → 429', () => {
+test('befehl: ohne Kennung, ohne Grenzen der Venus oder ohne gemeldeten Zustand 503; Bremse je Schalter 500 ms und 30 in 60 s → 429, Platz erst durch buche', () => {
   const s = schalten.erstelle({ schalter: SCHALTER });
   assert.equal(s.befehl('Klingel', 1, 0).status, 503);
   s.nachricht(`N/${K}/system/0/Serial`, js(K), true, 0);
+  assert.equal(s.befehl('Klingel', 1, 0).status, 503, 'Zustand der Klingel noch nicht gemeldet');
+  zustaende(s);
   assert.equal(s.befehl('Kinderzimmer', 21, 0).status, 503, 'Grenzen der Venus noch unbekannt');
+  s.nachricht(N(100, 'Settings/DimmingMin'), js(18), false, 0);
+  s.nachricht(N(100, 'Settings/DimmingMax'), js(30), false, 0);
+  assert.equal(s.befehl('Kinderzimmer', 21, 0).status, 200);
+  s.nachricht(N(104, 'State'), '{"value":null}', false, 0);
+  assert.equal(s.befehl('Kindersicherung', 1, 0).status, 503, 'Zustand wieder unbekannt');
+  s.nachricht(N(104, 'State'), js(0), false, 0);
+  s.nachricht(N(100, 'Dimming'), js('x'), false, 0);
+  assert.equal(s.befehl('Kinderzimmer', 21, 0).status, 503, 'Sollwert unbekannt');
+  assert.equal(s.befehl('Kinderzimmer Boost', 'druck', 0).status, 200, 'Taster braucht keinen Zustand');
+  zustaende(s);
+  // Platz wird erst durch buche verbraucht (nach dem wirklichen Senden)
   assert.equal(s.befehl('Klingel', 1, 10_000).status, 200);
+  assert.equal(s.befehl('Klingel', 1, 10_001).status, 200, 'nicht gebucht: kein Platz verbraucht');
+  s.buche('Klingel', 10_000);
   assert.equal(s.befehl('Klingel', 0, 10_499).status, 429, 'gleicher Schalter binnen 500 ms');
   assert.equal(s.befehl('Kindersicherung', 0, 10_499).status, 200, 'anderer Schalter geht');
+  s.buche('Kindersicherung', 10_499);
   assert.equal(s.befehl('Klingel', 0, 10_500).status, 200);
+  s.buche('Klingel', 10_500);
   assert.equal(s.befehl('Klingel', 7, 10_600).status, 400, 'abgelehnte Anfragen zählen nicht');
   // insgesamt: 30 in 60 s
   let t = 20_000;
   let ok = 3; // drei schon oben (10 000 … 10 500)
-  while (ok < 30) { assert.equal(s.befehl(ok % 2 ? 'Klingel' : 'Kindersicherung', 1, t).status, 200, `Nr. ${ok}`); ok++; t += 600; }
+  while (ok < 30) { const n = ok % 2 ? 'Klingel' : 'Kindersicherung'; assert.equal(s.befehl(n, 1, t).status, 200, `Nr. ${ok}`); s.buche(n, t); ok++; t += 600; }
   assert.equal(s.befehl('Klingel', 1, t + 600).status, 429, 'Nr. 31 binnen 60 s');
   assert.equal(s.befehl('Klingel', 1, 70_001).status, 200, 'nach 60 s ab den ersten wieder frei');
+  // Namen wie Objekteigenschaften stören die Merkliste nicht
+  s.buche('__proto__', 150_000);
+  s.buche('constructor', 150_000);
+  assert.equal(s.befehl('Klingel', 1, 150_001).status, 200);
   // keine Bremse ohne gültigen Befehl
   s.leere();
   assert.equal(s.befehl('Klingel', 1, 200_000).status, 503);
+});
+
+test('erstelle: Kennung gilt je Verbindung nur einmal; abweichende spätere wird ignoriert und einmal gemeldet (ohne Kennung); nach leere() neu gelernt', () => {
+  const zeilen = [];
+  const s = schalten.erstelle({ schalter: SCHALTER, log: (z) => zeilen.push(z) });
+  const serial = (k) => s.nachricht(`N/${k}/system/0/Serial`, js(k), true, 1);
+  serial(K);
+  serial(K);
+  assert.deepEqual(zeilen, [], 'gleiche Kennung nochmal: nichts');
+  serial('abc123');
+  serial('def456');
+  assert.deepEqual(zeilen, ['Venus: zweite Kennung ignoriert'], 'nur einmal, ohne Kennung');
+  assert.ok(s.darfSenden(W(103), '{"value":0}'), 'erste Kennung gilt weiter');
+  assert.ok(!s.darfSenden(W(103, 'State', 'abc123'), '{"value":0}'));
+  assert.deepEqual(s.keepalive(true), [`R/${K}/keepalive`, '']);
+  s.leere();
+  serial('abc123');
+  assert.deepEqual(s.keepalive(true), ['R/abc123/keepalive', ''], 'nach Verbindungsabbruch neu gelernt');
+  serial(K);
+  assert.deepEqual(zeilen, ['Venus: zweite Kennung ignoriert', 'Venus: zweite Kennung ignoriert'], 'je Verbindung einmal');
+  assert.ok(!zeilen.join().includes(K) && !zeilen.join().includes('abc123'));
+});
+
+test('loslassen: Befehl zum Loslassen eines Tasters mit der gelernten Kennung; ohne Kennung oder für Nicht-Taster null', () => {
+  const s = schalten.erstelle({ schalter: SCHALTER });
+  assert.equal(s.loslassen('Kinderzimmer Boost'), null, 'ohne Kennung');
+  s.nachricht(`N/${K}/system/0/Serial`, js(K), true, 0);
+  assert.deepEqual(s.loslassen('Kinderzimmer Boost'), [[W(101), '{"value":0}']]);
+  assert.equal(s.loslassen('Klingel'), null);
+  assert.equal(s.loslassen('gibtsnicht'), null);
+  assert.ok(s.darfSenden(...s.loslassen('Kinderzimmer Boost')[0]));
 });
