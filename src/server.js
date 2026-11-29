@@ -20,9 +20,12 @@ const TYPEN = {
 const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'daten.mjs']);
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
+const VORLAGE = /^\/vorlage\/([a-z0-9_]{1,40})\.json$/;
 const TICK_MAX_MS = 30000;
 
-function starte({ E, stand, bild, tick, seitenOrdner }) {
+function starte({ E, stand, bild, tick, seitenOrdner, vorlagenOrdner = path.join(__dirname, '..', 'test', 'vorlagen') }) {
+  // Vorlagen für Standbilder nur, wenn die Umgebung beim Start VORLAGEN=1 setzt
+  const vorlagenAn = process.env.VORLAGEN === '1';
   const sende = (req, res, status, typ, koerper, extra = {}) => {
     res.writeHead(status, { ...KOEPFE, 'Content-Type': typ, 'Content-Length': koerper.length, ...extra });
     res.end(req.method === 'HEAD' ? undefined : koerper);
@@ -69,6 +72,8 @@ function starte({ E, stand, bild, tick, seitenOrdner }) {
     }
     const sm = SCHRIFT.exec(weg);
     if (sm) return datei(req, res, path.join(seitenOrdner, 'schrift', `${sm[1]}.woff2`), TYPEN['.woff2'], { 'Cache-Control': 'no-cache' });
+    const vm = vorlagenAn ? VORLAGE.exec(weg) : null;
+    if (vm) return datei(req, res, path.join(vorlagenOrdner, `${vm[1]}.json`), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
     const bm = BILD.exec(weg);
     if (bm) {
       let pfad = null;

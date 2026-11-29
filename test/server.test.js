@@ -167,3 +167,40 @@ test('stand() wirft: 500, Server läuft weiter', async () => {
   assert.equal(zeilen.join('\n').includes('192.0.2.10'), false);
   assert.equal((await get('/api/stand')).status, 200);
 });
+
+// Vorlagen für Standbilder: nur mit VORLAGEN=1 beim Start
+async function mitVorlagen(wert, fn) {
+  const alt = process.env.VORLAGEN;
+  if (wert === undefined) delete process.env.VORLAGEN; else process.env.VORLAGEN = wert;
+  const srv = await server.starte({ E: { adresse: '127.0.0.1', port: 0 }, stand: () => STAND, bild: () => null, tick: () => Date.now(), seitenOrdner: SEITE });
+  const vorher = s;
+  s = srv;
+  try { await fn(); } finally {
+    s = vorher;
+    await srv.stopp();
+    if (alt === undefined) delete process.env.VORLAGEN; else process.env.VORLAGEN = alt;
+  }
+}
+
+test('Vorlage ohne VORLAGEN=1: 404', async () => {
+  await mitVorlagen(undefined, async () => {
+    assert.equal((await get('/vorlage/stand_tag.json')).status, 404);
+  });
+  await mitVorlagen('0', async () => {
+    assert.equal((await get('/vorlage/stand_tag.json')).status, 404);
+  });
+});
+
+test('Vorlage mit VORLAGEN=1: stand_tag 200, Tricks und Unbekanntes 404', async () => {
+  await mitVorlagen('1', async () => {
+    const r = await get('/vorlage/stand_tag.json');
+    assert.equal(r.status, 200);
+    assert.equal(r.kopf['content-type'], 'application/json; charset=utf-8');
+    assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+    assert.equal(r.json.autos[0].name, 'Model 3');
+    for (const p of ['/vorlage/../x.json', '/vorlage/%2e%2e/x.json', '/vorlage/../../package.json', '/vorlage/Stand_tag.json',
+      '/vorlage/nicht_da.json', '/vorlage/stand-tag.json', '/vorlage/stand_tag.json/x', '/vorlage/zeit.json.json', '/vorlage/.json']) {
+      assert.equal((await get(p)).status, 404, p);
+    }
+  });
+});
