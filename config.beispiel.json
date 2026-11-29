@@ -1,15 +1,15 @@
 {
   "port": 8091,
   "adresse": "0.0.0.0",
+  "mqtt": {"host": "192.0.2.10", "port": 1883, "benutzer": "", "evcc": "evcc"},
   "quellen": {
-    "evcc": "http://192.0.2.10:7070",
     "wpapp": "http://192.0.2.10:8090",
     "teslable": "http://192.0.2.20:8080"
   },
   "ladepunkte": {"wp": "Panasonic Leisha", "wallbox": ["EV Charger", "Garage"]},
   "autos": [
-    {"name": "Model 3", "bild": "model3-2024-base", "modell": "3"},
-    {"name": "Model Y", "bild": "modely-2025-base", "modell": "Y"}
+    {"name": "Model 3", "bild": "model3", "modell": "3"},
+    {"name": "Model Y", "bild": "modely", "modell": "Y"}
   ],
   "raeume": {"wohn": "Wohnen", "schlaf": "Schlafen", "ki_oben": "Kind oben", "ki_unten": "Kind unten"},
   "bewegung": "voll",

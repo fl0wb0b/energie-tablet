@@ -14,7 +14,7 @@ async function pruefe(pfad) {
 }
 
 if (require.main === module) {
-  pruefe(process.env.EINSTELLUNGEN || '/config/einstellungen.json').then((c) => { process.exitCode = c; });
+  pruefe(process.env.EINSTELLUNGEN || '/config/config.json').then((c) => { process.exitCode = c; });
 }
 
 module.exports = { pruefe };

@@ -3,8 +3,13 @@
 // und nennen nie den Wert einer Adresse.
 const fs = require('node:fs');
 
-const BEKANNT = ['port', 'adresse', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'bilder_holen'];
-const QUELLEN = ['evcc', 'wpapp', 'teslable'];
+// bilder_holen gibt es nicht mehr; steht es noch in einer alten Datei, ist das kein Mangel
+const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'bilder_holen'];
+const QUELLEN = ['evcc', 'wpapp', 'teslable']; // evcc nur ohne mqtt Pflicht
+const MQTT = ['host', 'port', 'benutzer', 'evcc'];
+const OKTETT = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
+const IPV4 = new RegExp(`^${OKTETT}(\\.${OKTETT}){3}$`);
+const WURZEL = /^[^/#+\s]+(\/[^/#+\s]+)*$/; // Themenwurzel ohne Platzhalter, ohne / am Rand
 const BEWEGUNG = ['voll', 'ruhig', 'aus'];
 const BILD = /^[a-z0-9-]{1,40}$/;
 const MODELL = /^[A-Z0-9]$/; // 4. Stelle der Fahrgestellnummer (bei Tesla: 3, Y, S, X)
@@ -39,10 +44,26 @@ function pruefe(obj) {
   }
   if (!istText(obj.adresse)) m.push('adresse: muss ein nicht leerer Text sein');
 
+  const mitMqtt = obj.mqtt !== undefined;
+  if (mitMqtt) {
+    const mq = obj.mqtt;
+    if (!istObjekt(mq)) m.push('mqtt: muss ein Objekt sein');
+    else {
+      for (const k of Object.keys(mq)) if (!MQTT.includes(k)) m.push(`mqtt.${k}: unbekannter Schlüssel`);
+      if (typeof mq.host !== 'string' || !IPV4.test(mq.host)) m.push('mqtt.host: muss eine IPv4-Adresse sein');
+      if (!Number.isInteger(mq.port) || mq.port < 1 || mq.port > 65535) m.push('mqtt.port: muss eine ganze Zahl von 1 bis 65535 sein');
+      if (mq.benutzer !== undefined && typeof mq.benutzer !== 'string') m.push('mqtt.benutzer: muss ein Text sein');
+      if (mq.evcc !== undefined && (typeof mq.evcc !== 'string' || !WURZEL.test(mq.evcc))) {
+        m.push('mqtt.evcc: muss eine Themenwurzel ohne #, + und / am Rand sein');
+      }
+    }
+  }
+
   if (!istObjekt(obj.quellen)) {
     m.push('quellen: muss ein Objekt sein');
   } else {
     for (const q of QUELLEN) {
+      if (q === 'evcc' && mitMqtt && obj.quellen.evcc === undefined) continue;
       const fehler = pruefeQuelle(obj.quellen[q]);
       if (fehler) m.push(`quellen.${q}: ${fehler}`);
     }
@@ -84,7 +105,6 @@ function pruefe(obj) {
     }
   }
 
-  if (obj.bilder_holen !== undefined && typeof obj.bilder_holen !== 'boolean') m.push('bilder_holen: muss true oder false sein');
   if (!BEWEGUNG.includes(obj.bewegung)) m.push('bewegung: muss voll, ruhig oder aus sein');
 
   if (!istObjekt(obj.daten)) {

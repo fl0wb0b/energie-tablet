@@ -6,7 +6,7 @@ const path = require('node:path');
 const { lese } = require('../src/quellen/evcc.js');
 
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', n), 'utf8'));
-const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'einstellungen.beispiel.json'), 'utf8'));
+const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.beispiel.json'), 'utf8'));
 const abend = vorlage('evcc_abend.json');
 const mittag = vorlage('evcc_mittag.json');
 const lp = (antwort, titel) => antwort.loadpoints.find((l) => l.title === titel);

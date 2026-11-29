@@ -11,7 +11,7 @@ const server = require('./server.js');
 const log = (t) => console.log(`${new Date().toISOString()} ${t}`);
 
 async function main() {
-  const pfad = process.env.EINSTELLUNGEN || '/config/einstellungen.json';
+  const pfad = process.env.EINSTELLUNGEN || '/config/config.json';
   let E;
   try {
     E = einstellungen.lade(pfad);

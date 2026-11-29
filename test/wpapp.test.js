@@ -6,7 +6,7 @@ const path = require('node:path');
 const { lese } = require('../src/quellen/wpapp.js');
 
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', n), 'utf8'));
-const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'einstellungen.beispiel.json'), 'utf8'));
+const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.beispiel.json'), 'utf8'));
 const wp = vorlage('wpapp.json');
 const JETZT = vorlage('zeit.json').evcc_abend_ms;
 

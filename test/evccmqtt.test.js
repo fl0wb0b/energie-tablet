@@ -11,7 +11,7 @@ const lies = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', 
 const mittag = lies('evcc_mittag.json');
 const themen = lies('evcc_mqtt.json');
 const JETZT = lies('zeit.json').evcc_abend_ms;
-const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'einstellungen.beispiel.json'), 'utf8'));
+const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.beispiel.json'), 'utf8'));
 
 const eingespielt = (wurzel) => {
   const m = evccmqtt.erstelle(wurzel === undefined ? {} : { wurzel });

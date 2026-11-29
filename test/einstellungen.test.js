@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pruefe, lade } = require('../src/einstellungen.js');
 
-const beispiel = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'einstellungen.beispiel.json'), 'utf8'));
+const beispiel = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.beispiel.json'), 'utf8'));
 const mit = (extra) => ({ ...beispiel, ...extra });
 const quelle = (evcc) => mit({ quellen: { ...beispiel.quellen, evcc } });
 
@@ -36,15 +36,19 @@ test('Meldungen nennen nie den Wert einer Adresse', () => {
   assert.doesNotMatch(m, /geheim|host\.invalid|pw/);
 });
 
-test('fehlende Quelle wird gemeldet', () => {
+test('fehlende Quelle wird gemeldet; evcc nur ohne mqtt Pflicht', () => {
   const q = { ...beispiel.quellen };
   delete q.teslable;
   assert.match(pruefe(mit({ quellen: q })).join(), /quellen\.teslable/);
-  for (const k of ['evcc', 'wpapp']) {
-    const r = { ...beispiel.quellen };
-    delete r[k];
-    assert.match(pruefe(mit({ quellen: r })).join(), new RegExp(`quellen\\.${k}`));
-  }
+  const r = { ...beispiel.quellen };
+  delete r.wpapp;
+  assert.match(pruefe(mit({ quellen: r })).join(), /quellen\.wpapp/);
+  assert.ok(!('evcc' in beispiel.quellen));
+  assert.deepEqual(pruefe(beispiel), [], 'mit mqtt ist quellen.evcc nicht nötig');
+  const ohneMqtt = mit({});
+  delete ohneMqtt.mqtt;
+  assert.match(pruefe(ohneMqtt).join(), /quellen\.evcc/);
+  assert.deepEqual(pruefe({ ...ohneMqtt, quellen: { ...beispiel.quellen, evcc: 'http://192.0.2.10:7070' } }), []);
 });
 
 test('altes quellen.proxy zusätzlich ist kein Mangel und wird nicht verlangt', () => {
@@ -82,10 +86,28 @@ test('raeume: Text auf nicht leeren Text', () => {
   assert.match(pruefe(mit({ raeume: [] })).join(), /raeume/);
 });
 
-test('bilder_holen: optional, nur boolean', () => {
-  assert.deepEqual(pruefe(mit({})), []);
-  for (const b of [true, false]) assert.deepEqual(pruefe(mit({ bilder_holen: b })), []);
-  for (const b of ['nein', 0, null]) assert.match(pruefe(mit({ bilder_holen: b })).join(), /^bilder_holen: /);
+test('bilder_holen steht noch drin: kein Mangel, gleich welcher Wert', () => {
+  for (const b of [true, false, 'nein', 0, null]) assert.deepEqual(pruefe(mit({ bilder_holen: b })), [], String(b));
+  assert.ok(!('bilder_holen' in beispiel));
+});
+
+test('mqtt: optional; host IPv4 und port Pflicht, benutzer Text, evcc Themenwurzel', () => {
+  const m = (x) => pruefe(mit({ mqtt: x })).join('\n');
+  assert.deepEqual(pruefe(mit({ mqtt: { host: '10.0.0.128', port: 1883 } })), []);
+  assert.deepEqual(pruefe(mit({ mqtt: { host: '192.0.2.10', port: 1, benutzer: 'tablet', evcc: 'haus/evcc' } })), []);
+  for (const x of ['x', [], null, 5]) assert.match(m(x), /^mqtt: muss ein Objekt sein/, String(x));
+  for (const h of [undefined, '', 'nas.local', '256.1.1.1', '10.0.0', '10.0.0.1.2', '010.0.0.1', ' 10.0.0.1', 10]) {
+    assert.match(m({ host: h, port: 1883 }), /^mqtt\.host: /m, String(h));
+  }
+  for (const p of [undefined, 0, 65536, 1.5, '1883']) assert.match(m({ host: '10.0.0.1', port: p }), /^mqtt\.port: /m, String(p));
+  for (const b of [5, null, []]) assert.match(m({ host: '10.0.0.1', port: 1883, benutzer: b }), /^mqtt\.benutzer: /m, String(b));
+  for (const e of ['', '/evcc', 'evcc/', 'ev#cc', 'ev+cc', 'a//b', 7]) assert.match(m({ host: '10.0.0.1', port: 1883, evcc: e }), /^mqtt\.evcc: /m, String(e));
+  assert.match(m({ host: '10.0.0.1', port: 1883, passwort: 'x' }), /^mqtt\.passwort: unbekannter Schlüssel/m);
+});
+
+test('mqtt: Meldungen nennen nie den Wert', () => {
+  const t = pruefe(mit({ mqtt: { host: 'geheim.invalid', port: 'p0rt', benutzer: 77, evcc: '#qxz' } })).join('\n');
+  assert.doesNotMatch(t, /geheim|p0rt|77|qxz/);
 });
 
 test('bewegung: voll, ruhig oder aus', () => {

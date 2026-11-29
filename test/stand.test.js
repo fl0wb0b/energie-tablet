@@ -7,7 +7,7 @@ const path = require('node:path');
 const stand = require('../src/stand.js');
 
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', n), 'utf8'));
-const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'einstellungen.beispiel.json'), 'utf8'));
+const E = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.beispiel.json'), 'utf8'));
 const abend = vorlage('evcc_abend.json');
 const mittag = vorlage('evcc_mittag.json');
 const wpapp = vorlage('wpapp.json');
@@ -47,7 +47,7 @@ test('Mittag: alle frisch, Form und Werte, keine Kennungen', () => {
   assert.equal(s.ringe.pv.w, 6200); assert.equal(s.ringe.akku.w, -1900); assert.equal(s.ringe.akku.soc, 68);
   assert.equal(s.ringe.wp.w, 1100); assert.equal(s.ringe.haus.w, 900);
   assert.deepEqual(s.autos.map((a) => a.name), ['Model 3', 'Model Y']);
-  assert.deepEqual(s.autos.map((a) => a.bild), ['model3-2024-base', 'modely-2025-base']);
+  assert.deepEqual(s.autos.map((a) => a.bild), ['model3', 'modely']);
   assert.ok(s.plan && typeof s.plan.satz === 'string');
   assert.deepEqual(s.temperaturen.map((t) => t.name), ['Außen', 'Wohnen', 'Schlafen', 'Kind oben', 'Kind unten']);
   const txt = JSON.stringify(s);
@@ -202,7 +202,7 @@ const MIN = 60000;
 
 test('Rang 1: frischer Stand von TeslaBtle, nicht alt, ohne Standzeit', () => {
   const s = baue(frisch(abend));
-  assert.deepEqual(auto(s, 'Model 3'), { name: 'Model 3', bild: 'model3-2024-base', soc: 34, km: 138, laedt: auto(s, 'Model 3').laedt, alt: false, stand_t: null });
+  assert.deepEqual(auto(s, 'Model 3'), { name: 'Model 3', bild: 'model3', soc: 34, km: 138, laedt: auto(s, 'Model 3').laedt, alt: false, stand_t: null });
   assert.deepEqual([auto(s, 'Model Y').soc, auto(s, 'Model Y').km, auto(s, 'Model Y').alt, auto(s, 'Model Y').stand_t], [64, 283, false, null]);
   assert.deepEqual(s.meldungen, []);
 });
@@ -250,7 +250,7 @@ test('Rang 3 ohne lesbare Zeit: alt, stand_t null', () => {
 test('Rang 4: weder TeslaBtle noch evcc → keine Werte mit Meldung', () => {
   const e = frisch(abend); delete fz(e.roh.teslable, 1).charge_state;
   const s = baue(e);
-  assert.deepEqual(auto(s, 'Model Y'), { name: 'Model Y', bild: 'modely-2025-base', soc: null, km: null, laedt: false, alt: false, stand_t: null });
+  assert.deepEqual(auto(s, 'Model Y'), { name: 'Model Y', bild: 'modely', soc: null, km: null, laedt: false, alt: false, stand_t: null });
   assert.deepEqual(s.meldungen, ['Model Y: keine Werte']);
 });
 
