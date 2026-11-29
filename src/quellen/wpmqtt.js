@@ -26,7 +26,7 @@ function erstelle({ wurzel = 'panasonic_heat_pump', cop = 'panasonic/cop' } = {}
     const n = name.get(thema);
     if (!n) return;
     werte[n] = alsZahl(text);
-    zeit = jetztMs;
+    if (!retain) zeit = jetztMs; // Gespeichertes sagt nichts über das Alter der Werte
   }
 
   return {

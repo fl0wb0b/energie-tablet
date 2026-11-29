@@ -62,3 +62,15 @@ test('werte() liefert eine Kopie', () => {
   a.cop = 99;
   assert.equal(w.werte().cop, 4);
 });
+
+test('Gespeicherte (retained) Nachrichten: Wert wird übernommen, zählt aber nicht als Zeitpunkt', () => {
+  const w = wpmqtt.erstelle();
+  w.nachricht('panasonic_heat_pump/main/Outside_Temp', '1.5', true, 1000);
+  assert.equal(w.werte().Outside_Temp, 1.5);
+  assert.equal(w.zeit(), null, 'nur Gespeichertes: noch keine Zeit');
+  w.nachricht('panasonic_heat_pump/main/Outside_Temp', '2.5', false, 2000);
+  assert.equal(w.zeit(), 2000);
+  w.nachricht('panasonic_heat_pump/main/Outside_Temp', '3.5', true, 3000);
+  assert.equal(w.werte().Outside_Temp, 3.5);
+  assert.equal(w.zeit(), 2000, 'eine spätere gespeicherte Nachricht schiebt die Zeit nicht vor');
+});
