@@ -144,7 +144,7 @@ test('Bild: model3 und modely aus der festen Liste unter seite/bild', async () =
   const r = await get('/bild/model3.png');
   assert.equal(r.status, 200);
   assert.equal(r.kopf['content-type'], 'image/png');
-  assert.equal(r.kopf['cache-control'], 'public, max-age=86400');
+  assert.equal(r.kopf['cache-control'], 'no-cache');
   assert.deepEqual([...r.roh], [...PNG]);
   assert.equal((await get('/bild/modely.png')).roh.length, PNG.length + 1);
 });

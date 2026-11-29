@@ -77,7 +77,7 @@ function starte({ E, stand, tick, seitenOrdner, vorlagenOrdner = path.join(__dir
     if (vm) return datei(req, res, path.join(vorlagenOrdner, `${vm[1]}.json`), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
     const bm = BILD.exec(weg);
     if (bm && BILDER.has(bm[1])) {
-      return datei(req, res, path.join(seitenOrdner, 'bild', `${bm[1]}.png`), 'image/png', { 'Cache-Control': 'public, max-age=86400' });
+      return datei(req, res, path.join(seitenOrdner, 'bild', `${bm[1]}.png`), 'image/png', { 'Cache-Control': 'no-cache' });
     }
     return nichtDa(req, res);
   };
