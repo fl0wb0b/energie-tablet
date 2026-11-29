@@ -201,3 +201,8 @@ test('Wärmepumpe ohne Warmwasser-Fühler (null): Feld entfällt, die übrigen v
   assert.equal(n.werte.aussen.zahl, '–');
   assert.notEqual(form(n), form(m), 'der Aufbau ändert sich, die Ansicht wird neu gebaut');
 });
+
+test('Haus: der Anteil heißt „Eigenstrom“', async () => {
+  const { baueDetail } = await M();
+  assert.equal(baueDetail(st, 'haus').werte.sonne.name, 'Eigenstrom');
+});

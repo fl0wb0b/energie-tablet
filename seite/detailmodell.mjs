@@ -257,7 +257,7 @@ function haus(stand, d) {
     werte: {
       haupt: wert(kw(h.w, 2), 'kW', ''),
       gesamt: wert(kw(gesamt, 2), 'kW', 'Verbrauch gesamt jetzt'),
-      sonne: wert(anteil === null ? null : String(Math.round(anteil * 100)), '%', 'Sonnenanteil'),
+      sonne: wert(anteil === null ? null : String(Math.round(anteil * 100)), '%', 'Eigenstrom'),
       heute: wert(kwh(h.heute_wh), 'kWh', `${heuteWort(h.seit, stand.t)} gesamt`),
     },
   };

@@ -229,7 +229,7 @@ test('Wallbox: je Ladepunkt aus der Konfiguration Name, Zustand, Auto, Leistung,
   assert.deepEqual(stand.baue(f).detail.wallbox[1], { name: 'Garage', zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null });
 });
 
-test('Haus: Verbrauch wie der Ring, Aufteilung mit Warmwasser, Sonnenanteil', () => {
+test('Haus: Verbrauch wie der Ring, Aufteilung mit Warmwasser, Eigenstrom', () => {
   const h = stand.baue(eingabe()).detail.haus;
   assert.deepEqual(h, { w: 900, wp_w: 1100, warmwasser_w: 300, wallbox_w: 2300, uebrig_w: 600, sonne_anteil: 0.73, heute_wh: null, seit: null });
   const ohneWw = stand.baue(eingabe({ E: { ...E, ladepunkte: { wp: E.ladepunkte.wp, wallbox: E.ladepunkte.wallbox } } })).detail.haus;

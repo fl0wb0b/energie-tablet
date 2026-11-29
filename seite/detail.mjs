@@ -232,7 +232,7 @@ function setzeWert(f, w) {
   if (f.name && f.name.textContent !== w.name) f.name.textContent = w.name;
 }
 
-// Bogen (Ladestand, Sonnenanteil): zwei Halbkreise, die in je einer Hälfte gedreht werden – nur transform
+// Bogen (Ladestand, Eigenstrom): zwei Halbkreise, die in je einer Hälfte gedreht werden – nur transform
 const raus3 = (t) => 1 - (1 - t) ** 3;
 function bogen(o, cx, cy, R, sw, farbe, anteil, delay, dauer) {
   const D = 2 * R + sw;
@@ -643,7 +643,7 @@ BAU.haus = (o, m, T) => {
     auf(o, marke, 360 + i * 55);
     n.push(wert(o, ebene, px + 28, py, t.wert, { schluessel: `teil${i}` }));
   });
-  // Sonnenanteil
+  // Eigenstrom
   const strich = lage(h('div', 'd-strich', ebene), X, 560, BW);
   o.aus.push(strich);
   blendeEin(o, strich, 420, 400);
