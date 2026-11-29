@@ -1,4 +1,4 @@
-# energie-tablet: Anzeige fürs Wand-Tablet (nur lesen, nur GET-Abrufe bei evcc, WP-App und EV-Proxy).
+# energie-tablet: Anzeige fürs Wand-Tablet (nur lesen, nur GET-Abrufe bei evcc, WP-App und TeslaBtle).
 # Liegt auf der NAS in ~/energie-tablet neben config/ (einstellungen.json) und daten/ (Eigentümer UID 10001).
 # ~/energie-tablet/.env enthält TABLET_IP (LAN-Adresse der NAS, Beispiel: 192.0.2.10) und TABLET_TAG (Tag des Images, z. B. stand-1).
 # Eingespielt, aktualisiert und geprüft wird mit einspielen_tablet.sh, nicht von Hand. Abschalten: in ~/energie-tablet `docker compose down`.

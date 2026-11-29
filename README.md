@@ -1,8 +1,16 @@
 # energie-tablet
 
-Kleiner Node.js-Dienst (Node 22+, ohne fremde Pakete). Er sammelt Werte aus evcc, der WP-App und dem EV-Proxy im Heimnetz und liefert daraus eine Anzeige für ein Wand-Tablet. Er macht nur GET-Abrufe.
+Kleiner Node.js-Dienst (Node 22+, ohne fremde Pakete). Er sammelt Werte aus evcc, der WP-App und TeslaBtle im Heimnetz und liefert daraus eine Anzeige für ein Wand-Tablet. Er macht nur GET-Abrufe.
 
-Einstellungen: `einstellungen.beispiel.json` kopieren und anpassen; `src/einstellungen.js` prüft sie beim Laden.
+## Quellen
+
+- evcc (`GET /api/state`, alle 5 s): Leistungen, Akku, Preis, Plan, Ladepunkte.
+- WP-App (`GET /api/v1/zustand`, alle 30 s): Außen- und Raumtemperaturen.
+- TeslaBtle (TeslaBleHttpProxy, `GET /api/proxy/1/status`, alle 60 s): Ladestand und Reichweite der Autos. Der Dienst ruft bei TeslaBtle nur diese Status-Auskunft ab; sie liefert den zuletzt gelesenen Stand samt Zeit, ohne das Auto anzusprechen oder zu wecken. Nie `vehicle_data`, `wakeup` oder ein POST (die gingen per Bluetooth ans Auto).
+
+Je Auto gilt die Rangfolge: 1. TeslaBtle, wenn der Stand des Autos höchstens 30 Minuten alt ist; 2. evcc, wenn das Auto angesteckt ist; 3. der ältere Stand von TeslaBtle, in der Anzeige grau mit „Stand HH:MM“ (`alt`, `stand_t` im Stand); 4. keine Werte. TeslaBtle selbst gilt als veraltet, wenn die letzte gute Antwort älter als 5 Minuten ist.
+
+Einstellungen: `einstellungen.beispiel.json` kopieren und anpassen; `src/einstellungen.js` prüft sie beim Laden. `quellen` hat die drei Adressen `evcc`, `wpapp`, `teslable`. Jedes Auto in `autos` braucht neben `name` und `bild` das Feld `modell`: ein Zeichen `A-Z`/`0-9`, die 4. Stelle der Fahrgestellnummer (Tesla: `3`, `Y`, `S`, `X`); so wird das Auto in der Antwort von TeslaBtle gefunden. Fahrgestellnummern selbst stehen nirgends in den Einstellungen, im Stand oder im Protokoll.
 
 Tests: `npm test`
 
