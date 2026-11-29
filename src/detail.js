@@ -214,7 +214,7 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     };
   });
 
-  // Haus: Verbrauch wie der Ring; Warmwasser ist darin enthalten, Wärmepumpe und Wallbox nicht
+  // Haus: Verbrauch wie der Ring (heute: Haus + Wärmepumpe + Wallbox, wie „Verbrauch gesamt jetzt“); Warmwasser ist darin enthalten, Wärmepumpe und Wallbox nicht
   const wwTitel = titel(cfg.warmwasser);
   const wwLp = wwTitel !== '' ? lps.find((x) => titel(x.title) === wwTitel) : null;
   const ww = wwLp ? runde(zahl(wwLp.chargePower)) : null;
@@ -227,7 +227,7 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     wallbox_w: ringe.wall.w,
     uebrig_w: hausW === null ? null : Math.max(0, hausW - (ww || 0)),
     sonne_anteil: anteil === null ? null : runde(Math.max(0, Math.min(1, anteil)), 2),
-    heute_wh: z('haus_wh'),
+    heute_wh: z('verbrauch_wh'),
     seit,
   };
 

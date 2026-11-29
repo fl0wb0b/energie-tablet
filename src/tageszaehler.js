@@ -9,8 +9,9 @@ const path = require('node:path');
 
 const LUECKE_MS = 60000;
 const SCHREIBEN_MS = 60000;
-const QUELLEN = ['pv', 'haus', 'akku', 'netz'];
-const FELDER = ['pv', 'haus', 'akku_geladen', 'akku_entladen', 'netz_bezug', 'netz_eingespeist'];
+const MAX_BYTE = 4096;
+const QUELLEN = ['pv', 'verbrauch', 'akku', 'netz'];
+const FELDER = ['pv', 'verbrauch', 'akku_geladen', 'akku_entladen', 'netz_bezug', 'netz_eingespeist'];
 
 const zwei = (n) => String(n).padStart(2, '0');
 const tagVon = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`; };
@@ -20,6 +21,7 @@ const leer = () => Object.fromEntries(FELDER.map((f) => [f, 0]));
 
 function lies(datei, heute) {
   try {
+    if (fs.statSync(datei).size > MAX_BYTE) return null; // nie eine unerwartet große Datei lesen
     const o = JSON.parse(fs.readFileSync(datei, 'utf8'));
     if (!o || typeof o !== 'object' || Array.isArray(o) || o.tag !== heute) return null;
     if (!o.wh || typeof o.wh !== 'object') return null;
@@ -74,7 +76,7 @@ function erstelle({ ordner, jetzt = Date.now() } = {}) {
         const vorher = z.letzte[q];
         if (istZahl(vorher) && ms > vorher && ms - vorher <= LUECKE_MS) {
           const wh = (w * (ms - Math.max(vorher, ab))) / 3600000;
-          if (q === 'pv' || q === 'haus') z.wh[q] += Math.max(0, wh);
+          if (q === 'pv' || q === 'verbrauch') z.wh[q] += Math.max(0, wh);
           else if (q === 'akku') z.wh[wh > 0 ? 'akku_entladen' : 'akku_geladen'] += Math.abs(wh);
           else z.wh[wh > 0 ? 'netz_bezug' : 'netz_eingespeist'] += Math.abs(wh);
         }

@@ -48,6 +48,11 @@ function istTag(antwortEvcc, jetzt) {
 }
 
 // zaehler (optional): Tageszähler; jeder Lauf zählt Leistung × Zeit und liefert die Werte für „heute“ in detail
+function verbrauch(ringe) {
+  const t = [ringe.haus.w, ringe.wp.w, ringe.wall.w].filter((x) => typeof x === 'number');
+  return t.length ? t.reduce((s, x) => s + Math.max(0, x), 0) : null;
+}
+
 function baue({ roh, zeiten, jetzt, E, zaehler }) {
   const r = roh || {};
   const z = zeiten || {};
@@ -125,9 +130,9 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
   };
   const derPlan = ev ? plan.baue(r.evcc, jetzt, autosE.map((a) => a.name)) : null;
 
-  // Tageszähler: Hausverbrauch wie der Ring
+  // Tageszähler: Gesamtverbrauch = Haus + Wärmepumpe + Wallbox (unbekannte Teile zählen 0; sind alle unbekannt: null)
   if (zaehler) {
-    try { zaehler.lauf({ pv: ringe.pv.w, haus: ringe.haus.w, akku: ringe.akku.w, netz: ringe.netz.w }, jetzt); } catch { /* nie stören */ }
+    try { zaehler.lauf({ pv: ringe.pv.w, verbrauch: verbrauch(ringe), akku: ringe.akku.w, netz: ringe.netz.w }, jetzt); } catch { /* nie stören */ }
   }
   let tag = null;
   if (zaehler) { try { tag = zaehler.stand(jetzt); } catch { tag = null; } }

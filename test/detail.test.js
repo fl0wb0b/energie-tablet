@@ -146,7 +146,7 @@ test('Tageszähler über stand.baue: jeder Lauf zählt, Werte landen in Speicher
   assert.equal(s.detail.speicher.heute_geladen_wh, 19); // 1900 W × 36 s
   assert.equal(s.detail.speicher.heute_entladen_wh, 0);
   assert.equal(s.detail.pv.heute_wh, 62);
-  assert.equal(s.detail.haus.heute_wh, 9);
+  assert.equal(s.detail.haus.heute_wh, 43, 'Haus 900 + Wärmepumpe 1100 + Wallbox 2300 W × 36 s');
   assert.equal(s.detail.netz.heute_bezug_wh, 0);
   assert.equal(s.detail.speicher.seit, JETZT);
   // evcc veraltet: nichts gezählt

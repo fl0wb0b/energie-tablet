@@ -14,7 +14,7 @@ const leeren = () => { if (fs.existsSync(ORDNER)) for (const f of fs.readdirSync
 test.beforeEach(() => { fs.mkdirSync(ORDNER, { recursive: true }); leeren(); });
 test.after(() => { leeren(); try { fs.rmdirSync(ORDNER); } catch { /* bleibt */ } });
 
-const L = (pv, haus, akku, netz) => ({ pv, haus, akku, netz });
+const L = (pv, verbrauch, akku, netz) => ({ pv, verbrauch, akku, netz });
 
 test('summiert Leistung × Zeit; Akku und Netz nach Richtung getrennt', () => {
   const z = tz.erstelle({ ordner: ORDNER, jetzt: T('2026-11-29T10:00:00') });
@@ -23,7 +23,7 @@ test('summiert Leistung × Zeit; Akku und Netz nach Richtung getrennt', () => {
   z.lauf(L(3600, 1800, 3600, -1800), T('2026-11-29T10:01:00'));
   const s = z.stand(T('2026-11-29T10:01:00'));
   assert.equal(s.pv_wh, 60); // 3600 W × 60 s
-  assert.equal(s.haus_wh, 30);
+  assert.equal(s.verbrauch_wh, 30);
   assert.equal(s.akku_geladen_wh, 15);
   assert.equal(s.akku_entladen_wh, 30);
   assert.equal(s.netz_bezug_wh, 7.5);
@@ -46,17 +46,17 @@ test('Mitternacht Ortszeit: beginnt bei 0, der Teil nach Mitternacht zählt, sei
   const z = tz.erstelle({ ordner: ORDNER, jetzt: T('2026-11-29T23:59:00') });
   z.lauf(L(3600, 3600, 0, 0), T('2026-11-29T23:59:00'));
   z.lauf(L(3600, 3600, 0, 0), T('2026-11-29T23:59:40'));
-  assert.equal(z.stand(T('2026-11-29T23:59:40')).haus_wh, 40);
+  assert.equal(z.stand(T('2026-11-29T23:59:40')).verbrauch_wh, 40);
   z.lauf(L(3600, 3600, 0, 0), T('2026-11-30T00:00:20'));
   const s = z.stand(T('2026-11-30T00:00:20'));
-  assert.equal(s.haus_wh, 20, 'nur die 20 s nach Mitternacht');
+  assert.equal(s.verbrauch_wh, 20, 'nur die 20 s nach Mitternacht');
   assert.equal(s.seit, null, 'den Tag von Mitternacht an gesehen');
   // Mitternacht während einer Lücke: neuer Tag ab dem ersten Lauf
   const z2 = tz.erstelle({ ordner: ORDNER, jetzt: T('2026-11-30T23:58:00') });
   z2.lauf(L(1, 1, 0, 0), T('2026-11-30T23:58:00'));
   z2.lauf(L(1, 1, 0, 0), T('2026-12-01T00:05:00'));
   assert.equal(z2.stand(T('2026-12-01T00:05:00')).seit, T('2026-12-01T00:05:00'));
-  assert.equal(z2.stand(T('2026-12-01T00:05:00')).haus_wh, 0);
+  assert.equal(z2.stand(T('2026-12-01T00:05:00')).verbrauch_wh, 0);
 });
 
 test('Datei: jede Minute, über eine Nebendatei; Neustart am selben Tag liest weiter, anderer Tag beginnt bei 0', () => {
@@ -98,4 +98,15 @@ test('stand vor dem ersten Lauf: alles null', () => {
   const z = tz.erstelle({ ordner: ORDNER, jetzt: T('2026-11-29T10:00:00') });
   const s = z.stand(T('2026-11-29T10:00:00'));
   assert.ok(Object.values(s).every((v) => v === null));
+});
+
+test('zu große Datei (über 4096 Byte) wird verworfen, der Tag beginnt bei 0', () => {
+  const jetzt = T('2026-11-29T10:00:00');
+  const gut = { tag: '2026-11-29', wh: { pv: 5, verbrauch: 5, akku_geladen: 0, akku_entladen: 0, netz_bezug: 0, netz_eingespeist: 0 }, seit: jetzt, letzte: {}, fuell: '' };
+  fs.writeFileSync(DATEI, JSON.stringify(gut));
+  assert.equal(tz.erstelle({ ordner: ORDNER, jetzt }).stand(jetzt).pv_wh, 5, 'kleine Datei wird gelesen');
+  gut.fuell = 'x'.repeat(4100);
+  fs.writeFileSync(DATEI, JSON.stringify(gut));
+  assert.ok(fs.statSync(DATEI).size > 4096);
+  assert.equal(tz.erstelle({ ordner: ORDNER, jetzt }).stand(jetzt).pv_wh, null, 'große Datei: bei 0 anfangen');
 });

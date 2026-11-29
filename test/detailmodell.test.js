@@ -109,6 +109,7 @@ test('Wallbox und Haus', async () => {
   assert.equal(h.werte.gesamt.zahl, '4,30');
   assert.ok(Math.abs(h.teile.reduce((s, t) => s + t.anteil, 0) - 1) < 1e-9);
   assert.equal(h.werte.sonne.zahl, '73');
+  assert.equal(h.werte.heute.name, 'heute gesamt');
 });
 
 test('Auto: angesteckt und lädt; nicht angesteckt mit altem Stand', async () => {
