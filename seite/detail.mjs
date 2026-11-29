@@ -8,7 +8,7 @@
 // mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s.
 import { FARBE } from './modell.mjs';
 import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, WOLKE, MOND } from './stern.mjs';
-import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche } from './detailmodell.mjs';
+import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE } from './detailmodell.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -440,7 +440,7 @@ function verlauf(o, v, { X, Y, W, H, titelX = X - 72 }) {
   const xz = (t) => X + (Math.max(0, Math.min(v.hMax, t)) / v.hMax) * W;
   const yz = (x) => Y + H - ((Math.max(y0, Math.min(v.ymax, x)) - y0) / (v.ymax - y0)) * H;
   const gitter = [];
-  for (let x = y0; x <= v.ymax + 1e-9; x += v.schritt) {
+  for (let x = y0, n = 0; x <= v.ymax + 1e-9 && n < MAX_SCHRITTE; x += v.schritt, n++) {
     gitter.push(lage(h('div', 'd-gitter', ebene), X, yz(x) - 1, W));
     gitter.push(lage(h('div', 'd-achse rechts', ebene, v.achse(Math.round(x * 10) / 10)), X - 84, yz(x) - 9, 70));
   }

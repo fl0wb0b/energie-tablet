@@ -390,6 +390,51 @@ test('Wetter je Tag: heute, morgen, übermorgen und weitere ganze Tage; tiefste/
   assert.equal(kurz.tage[2].sonne_wh, 4100);
 });
 
+// ---------- Nachbesserung aus der Gegenlesung des Zweigs wetter: Obergrenzen der Vorhersage
+test('Wetter: Wert außerhalb −60 bis 60 °C wird verworfen, die übrige Kurve bleibt', () => {
+  const roh = temperaturen();
+  const normal = stand.baue(mitWetter()).detail.wetter;
+  const s0 = S(JETZT) + 3600;
+  for (const c of [60.1, -60.1, 1e300, -1e9]) {
+    const w = stand.baue(mitWetter(null, [...roh, [s0, s0 + 900, c]])).detail.wetter;
+    assert.deepEqual(w.verlauf, normal.verlauf, String(c));
+    assert.deepEqual([w.hoch, w.tief, w.tage], [normal.hoch, normal.tief, normal.tage], String(c));
+  }
+  // Grenzwerte selbst gelten
+  const g = stand.baue(mitWetter(null, [[S(JETZT), S(JETZT) + 900, 60], [S(JETZT) + 900, S(JETZT) + 1800, -60]])).detail.wetter;
+  assert.deepEqual([g.hoch.c, g.tief.c], [60, -60]);
+});
+
+test('Wetter: Eintrag mit Ende nach jetzt + 10 Tagen wird verworfen (Achse und Tage bleiben begrenzt)', () => {
+  const roh = temperaturen();
+  const normal = stand.baue(mitWetter()).detail.wetter;
+  const fern = [S(JETZT) + 3600, S(JETZT) + 3600 * 24 * 365 * 1000, 5];
+  const w = stand.baue(mitWetter(null, [...roh, fern])).detail.wetter;
+  assert.deepEqual(w.verlauf, normal.verlauf);
+  assert.deepEqual(w.tage, normal.tage);
+  // genau bis jetzt + 10 Tage gilt noch
+  const grenze = S(JETZT + 10 * TAG_MS);
+  const w2 = stand.baue(mitWetter(null, [[S(JETZT), grenze, 3]])).detail.wetter;
+  assert.equal(w2.verlauf[w2.verlauf.length - 1][0], 240);
+  assert.ok(w2.tage.length <= 4);
+});
+
+test('Wetter: sehr lange Liste (200 000 Einträge) wirft nicht; höchstens 2000 Punkte, alle anderen Detailblöcke bleiben', () => {
+  const s0 = S(JETZT) - 60;
+  const lang = [];
+  for (let i = 0; i < 200000; i++) lang.push([s0 + i, s0 + i + 1, (i % 50) / 10]);
+  const s = stand.baue(mitWetter(null, lang));
+  const normal = stand.baue(mitWetter());
+  assert.deepEqual(Object.keys(s.detail), Object.keys(normal.detail));
+  assert.deepEqual(s.detail.speicher, normal.detail.speicher, 'Block speicher unberührt');
+  assert.deepEqual(s.detail.netz, normal.detail.netz, 'Block netz unberührt');
+  assert.deepEqual(s.detail.haus, normal.detail.haus, 'Block haus unberührt');
+  const w = s.detail.wetter;
+  assert.ok(Array.isArray(w.verlauf) && w.verlauf.length <= 2001, `${w.verlauf && w.verlauf.length} Punkte`);
+  assert.ok(w.tage.length >= 3);
+  assert.equal(typeof w.tage[0].max_c, 'number');
+});
+
 test('Wetter ohne evcc: kein Verlauf, keine Tage; jetzt bleibt', () => {
   const e = mitWetter(); e.zeiten.evcc = JETZT - 31000;
   const w = stand.baue(e).detail.wetter;

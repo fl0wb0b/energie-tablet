@@ -17,6 +17,11 @@ const ZEIT_AB = Date.UTC(2000, 0, 1); // ältere Zeiten (etwa die Nullzeit 0001-
 const TAGE_MIN = 3; // heute, morgen, übermorgen immer
 const TAGE_MAX = 4; // weitere nur, wenn die Vorhersage den Tag ganz enthält; mehr als vier passen nicht in die Ansicht (die Vorhersage reicht etwa vier Tage)
 const SONNE_TAGE = ['today', 'tomorrow', 'dayAfterTomorrow'];
+// Obergrenzen der Temperaturvorhersage (Gegenlesung wetter): Werte außerhalb verwerfen, Einträge nur bis jetzt + 10 Tage,
+// höchstens so viele Punkte (Rest abschneiden); sonst laufen Achse und Tagesmarken der Seite ins Uferlose
+const TEMP_GRENZE_C = 60;
+const VORHERSAGE_MAX_MS = 10 * 86400000;
+const VORHERSAGE_MAX_PUNKTE = 2000;
 
 const norm = (s) => String(s == null ? '' : s).trim().toLowerCase();
 const runde = (x, stellen = 0) => (x === null ? null : Math.round(x * 10 ** stellen) / 10 ** stellen);
@@ -135,16 +140,18 @@ function preise(a, jetzt) {
 }
 
 // ---------- Wetter: Temperaturvorhersage von evcc ([beginn, ende, wert], Unix-Sekunden), sortiert und geprüft
-function vorhersage(a) {
+function vorhersage(a, jetzt) {
   const roh = a && a.forecast && Array.isArray(a.forecast.temperature) ? a.forecast.temperature : [];
+  const bisMs = jetzt + VORHERSAGE_MAX_MS;
   const aus = [];
   for (const e of roh) {
     if (!Array.isArray(e) || e.length < 3) continue;
     const [b, en, c] = e;
     if (![b, en, c].every((x) => typeof x === 'number' && Number.isFinite(x)) || en <= b) continue;
+    if (c < -TEMP_GRENZE_C || c > TEMP_GRENZE_C || en * 1000 > bisMs) continue;
     aus.push([b * 1000, en * 1000, c]);
   }
-  return aus.sort((x, y) => x[0] - y[0]);
+  return aus.sort((x, y) => x[0] - y[0]).slice(0, VORHERSAGE_MAX_PUNKTE);
 }
 
 // Mitternacht (Ortszeit) des Tages von ms, plus n Tage
@@ -158,7 +165,7 @@ function mitternacht(ms, n = 0) {
 function baueWetter(jetztWerte, tagHell, a, mitEvcc, jetzt) {
   const j = istObjekt(jetztWerte) ? jetztWerte : {};
   const w = (k, stellen) => runde(zahl(j[k]), stellen);
-  const reihe = mitEvcc ? vorhersage(a) : [];
+  const reihe = mitEvcc ? vorhersage(a, jetzt) : [];
   // Verlauf: von jetzt bis zum Ende (Stunden ab jetzt); je Abschnitt sein Beginn, dazu das Ende des letzten
   const zukunft = reihe.filter((e) => e[1] > jetzt);
   let verlauf = zukunft.map((e) => [runde(Math.max(0, (e[0] - jetzt) / 3600000), 3), runde(e[2], 1)]);
@@ -179,17 +186,21 @@ function baueWetter(jetztWerte, tagHell, a, mitEvcc, jetzt) {
   const tage = [];
   if (mitEvcc) {
     const sol = a.forecast && istObjekt(a.forecast.solar) ? a.forecast.solar : null;
-    const ende = reihe.length ? Math.max(...reihe.map((e) => e[1])) : -Infinity;
+    let ende = -Infinity; // Schleife statt Math.max(...): kein RangeError bei langen Listen
+    for (const e of reihe) if (e[1] > ende) ende = e[1];
     for (let i = 0; i < TAGE_MAX; i++) {
       const von = mitternacht(jetzt, i);
       const bis = mitternacht(jetzt, i + 1);
       if (i >= TAGE_MIN && ende < bis) break;
-      const werte = reihe.filter((e) => e[0] >= von && e[0] < bis).map((e) => e[2]);
+      let tief = Infinity;
+      let hoch = -Infinity;
+      for (const e of reihe) if (e[0] >= von && e[0] < bis) { if (e[2] < tief) tief = e[2]; if (e[2] > hoch) hoch = e[2]; }
+      const da = hoch >= tief;
       const s = sol && i < SONNE_TAGE.length && istObjekt(sol[SONNE_TAGE[i]]) ? runde(zahl(sol[SONNE_TAGE[i]].energy)) : null;
       tage.push({
         beginn: von,
-        min_c: werte.length ? runde(Math.min(...werte), 1) : null,
-        max_c: werte.length ? runde(Math.max(...werte), 1) : null,
+        min_c: da ? runde(tief, 1) : null,
+        max_c: da ? runde(hoch, 1) : null,
         sonne_wh: s,
       });
     }

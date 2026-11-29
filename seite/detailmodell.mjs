@@ -16,6 +16,9 @@ const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const zwei = (n) => String(n).padStart(2, '0');
 const tausend = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+// Höchstzahl von Schritten je Achse und Markenschleife (Gegenlesung wetter): absurde Stände dürfen die Seite nie anhalten
+export const MAX_SCHRITTE = 200;
+const TEMP_GRENZE = 60;
 
 // Uhrzeit, mit Wochentag, wenn nicht am Tag von bezug
 export function uhr(ms, bezug) {
@@ -51,7 +54,7 @@ export function marken(t, hMax) {
   const aus = [];
   const d = new Date(t);
   d.setMinutes(0, 0, 0);
-  for (let ms = d.getTime(); (ms - t) / 3600e3 <= hMax; ms += 3600e3) {
+  for (let ms = d.getTime(), n = 0; (ms - t) / 3600e3 <= hMax && aus.length < MAX_SCHRITTE && n < 24 * MAX_SCHRITTE; ms += 3600e3, n++) {
     if (ms < t) continue;
     const z = new Date(ms);
     if (z.getMinutes() !== 0 || z.getHours() % 6 !== 0) continue;
@@ -318,8 +321,9 @@ function auto(stand, d, name) {
 // Achse der Temperatur: Schritt aus 1-2-5, höchstens fünf Abschnitte, unten bis unter den tiefsten Wert, oben Luft
 // (45 % der Spanne) über dem höchsten, damit die Beschriftung über der Kurve Platz hat
 export function achseTemp(tief, hoch) {
-  const t = istZahl(tief) ? tief : 0;
-  const o = istZahl(hoch) ? Math.max(hoch, t) : t;
+  const g = (x) => Math.max(-TEMP_GRENZE, Math.min(TEMP_GRENZE, x)); // außerhalb ±60 °C: an den Rand
+  const t = istZahl(tief) ? g(tief) : 0;
+  const o = istZahl(hoch) ? Math.max(g(hoch), t) : t;
   const spanne = Math.max(o - t, 2);
   for (const s of [1, 2, 5, 10, 20]) {
     const ymin = Math.floor(t / s - 1e-9) * s;
@@ -336,7 +340,7 @@ export function tagMarken(t, hMax) {
   const d = new Date(t);
   d.setHours(0, 0, 0, 0);
   const h = (ms) => Math.round(((ms - t) / 3600e3) * 1000) / 1000;
-  for (let beginn = d.getTime(); h(beginn) < hMax; ) {
+  for (let beginn = d.getTime(), n = 0; h(beginn) < hMax && n < MAX_SCHRITTE; n++) {
     const n = new Date(beginn);
     n.setDate(n.getDate() + 1);
     const ende = n.getTime();
@@ -360,10 +364,9 @@ function wetter(stand, d) {
   const punkte = Array.isArray(x.verlauf) && x.verlauf.length > 1 ? x.verlauf : null;
   let v = null;
   if (punkte) {
-    const werte = punkte.map((p) => p[1]);
-    const { ymin, ymax, schritt } = achseTemp(Math.min(...werte), Math.max(...werte));
+    const { iH, iT } = extreme(punkte); // Schleife statt Math.min(...): kein RangeError bei langen Listen
+    const { ymin, ymax, schritt } = achseTemp(punkte[iT][1], punkte[iH][1]);
     const hMax = punkte[punkte.length - 1][0];
-    const { iH, iT } = extreme(punkte);
     const b = (i, art) => ({ i, zahl: zahl(punkte[i][1], 1), einheit: '°', name: `${art} · ${uhr(stand.t + punkte[i][0] * 3600e3, stand.t)}` });
     v = {
       titel: `Temperatur · nächste ${Math.max(1, Math.round(hMax / 24))} Tage`, punkte, hMax, ymin, ymax, schritt, achse: (y) => `${y}°`, stufen: false,

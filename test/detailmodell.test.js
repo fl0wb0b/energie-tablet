@@ -352,6 +352,40 @@ test('achseTemp: 1-2-5-Schritte, höchstens fünf Abschnitte, Luft über dem hö
   }
 });
 
+// ---------- Nachbesserung aus der Gegenlesung des Zweigs wetter: Achse und Marken nach fester Höchstzahl von Schritten
+test('achseTemp, tagMarken, marken: absurde Werte laufen nach einer festen Höchstzahl von Schritten aus', async () => {
+  const { achseTemp, tagMarken, marken, MAX_SCHRITTE } = await M();
+  assert.equal(MAX_SCHRITTE, 200);
+  for (const [tief, hoch] of [[-1e12, 1e12], [0, 1e300], [-Infinity, Infinity], [NaN, 5]]) {
+    const a = achseTemp(tief, hoch);
+    assert.ok(Number.isFinite(a.ymin) && Number.isFinite(a.ymax) && a.schritt > 0, JSON.stringify(a));
+    assert.ok((a.ymax - a.ymin) / a.schritt <= MAX_SCHRITTE, JSON.stringify([tief, hoch, a]));
+  }
+  const t0 = Date.now();
+  const tm = tagMarken(st.t, 1e9);
+  const m = marken(st.t, 1e9);
+  assert.ok(Date.now() - t0 < 1000, 'schnell');
+  assert.ok(tm.length <= 2 * MAX_SCHRITTE && m.length <= MAX_SCHRITTE, `${tm.length} / ${m.length}`);
+});
+
+test('Wetter-Ansicht mit absurdem Verlauf (sehr lang, weites Ende, riesige Werte): Modell bleibt begrenzt, kein RangeError', async () => {
+  const { baueDetail, MAX_SCHRITTE } = await M();
+  const s = kopie(st);
+  const lang = [];
+  for (let i = 0; i < 200000; i++) lang.push([i * 0.01, i % 2 ? 1e9 : -1e9]);
+  lang.push([1e12, 3]);
+  s.detail.wetter.verlauf = lang;
+  const m = baueDetail(s, 'wetter');
+  assert.ok(m && m.verlauf);
+  assert.ok((m.verlauf.ymax - m.verlauf.ymin) / m.verlauf.schritt <= MAX_SCHRITTE);
+  assert.ok(m.verlauf.marken.length <= 2 * MAX_SCHRITTE);
+});
+
+test('Seite: das Gitter des Verlaufs bricht nach MAX_SCHRITTE ab', () => {
+  const js = fs.readFileSync(path.join(__dirname, '..', 'seite', 'detail.mjs'), 'utf8');
+  assert.match(js, /for \(let x = y0, n = 0; x <= v\.ymax \+ 1e-9 && n < MAX_SCHRITTE; x \+= v\.schritt, n\+\+\)/);
+});
+
 test('wunsch kennt wetter; Tippfläche des Wetters im Kopf: mindestens 80 px hoch, so breit wie Symbol, Temperatur und Wort', async () => {
   const { wunsch, tippflaeche } = await M();
   assert.deepEqual(wunsch('wetter'), [{ art: 'wetter' }]);
