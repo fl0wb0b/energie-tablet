@@ -62,6 +62,18 @@ const text = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 
 let S = null; // Zustand des aufgebauten Bildes
 
+// Für die Detailansichten: Lage der Ringe und Autos (Entwurfsfläche) und die Elemente, die beim Öffnen verschwinden
+export const ORT = { M, R, r, autoX: 778, autoY: AUTO_Y, autoB: AUTO_B, autoH: AUTO_H, autoRechts: X1 };
+export function teile() {
+  if (!S) return null;
+  const knoten = {};
+  for (const id in S.knoten) {
+    const k = S.knoten[id];
+    knoten[id] = { x: k.x, y: k.y, g: k.g, ring: [k.kreis, k.bild] };
+  }
+  return { knoten, autos: S.autos.map((a) => ({ g: a.g, bild: a.bild })) };
+}
+
 export function aufbau(svg) {
   leere(svg);
   S = { svg, knoten: {}, autos: [], planJson: null, m: null, T: 99, stufe: 'aus', wG: {}, bw: [0, 0], jetzt: null };
@@ -76,14 +88,16 @@ export function aufbau(svg) {
     S.autos.push(a);
   }
 
-  // ---------- Kopf
-  el('rect', { x: 490, y: 16, width: 300, height: 52, rx: 26, fill: FL }, svg);
-  S.kopf = txt(640, 50, '', { 'text-anchor': 'middle', 'font-size': 23, 'font-weight': 700, fill: WEISS }, svg);
-  const preis = el('text', { x: 1240, y: 50, 'text-anchor': 'end', 'font-size': 21, fill: GRAU }, svg);
+  // ---------- Kopf (eigene Ebene #kopf, damit er mit dem Wetter stehen bleibt, wenn eine Detailansicht offen ist)
+  const kopfSvg = (typeof document !== 'undefined' && document.getElementById('kopf')) || svg;
+  if (kopfSvg !== svg) leere(kopfSvg);
+  el('rect', { x: 490, y: 16, width: 300, height: 52, rx: 26, fill: FL }, kopfSvg);
+  S.kopf = txt(640, 50, '', { 'text-anchor': 'middle', 'font-size': 23, 'font-weight': 700, fill: WEISS }, kopfSvg);
+  const preis = el('text', { x: 1240, y: 50, 'text-anchor': 'end', 'font-size': 21, fill: GRAU }, kopfSvg);
   el('tspan', {}, preis).textContent = 'Strom ';
   S.preis = el('tspan', { fill: WEISS, 'font-weight': 700 }, preis);
-  el('line', { x1: 0, y1: 84, x2: 1280, y2: 84, stroke: '#262626', 'stroke-width': 2 }, svg);
-  wetterAufbau(svg);
+  el('line', { x1: 0, y1: 84, x2: 1280, y2: 84, stroke: '#262626', 'stroke-width': 2 }, kopfSvg);
+  wetterAufbau(kopfSvg);
 
   // ---------- Stern
   const speichen = el('g', {}, svg);
@@ -143,7 +157,7 @@ const WETTER_LAGE = {
 };
 
 function wetterAufbau(svg) {
-  const g = el('g', { visibility: 'hidden' }, svg);
+  const g = el('g', { display: 'none' }, svg);
   const sym = el('g', { transform: 'translate(842 42) scale(1.2)', fill: 'none', stroke: WEISS, 'stroke-width': 2.2,
     'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
   const sonne = el('g', {}, sym);
@@ -174,12 +188,18 @@ function zeichneWetter(m) {
   const W = S.wetter;
   const w = m.wetter;
   W.w = w;
-  setze(W.g, 'visibility', w ? 'visible' : 'hidden');
+  setze(W.g, 'display', w ? 'inline' : 'none'); // display, weil Kinder mit visibility=visible ein verstecktes Elternteil durchbrechen
   if (!w) return;
   setze(W.sym, 'stroke', w.alt ? GRAU : WEISS);
   setze(W.t, 'fill', w.alt ? GRAU : WEISS);
   text(W.temp, w.temp);
   text(W.wort, w.wort);
+}
+
+// Nur der Kopf (Wetter): solange eine Detailansicht die Übersicht ganz verdeckt
+export function bewegeKopf(T, stufe) {
+  if (!S) return;
+  bewegeWetter(T, stufe === 'voll');
 }
 
 // Bewegung des Wetters: bei voll dreht die Sonne langsam und die Wolke zieht leicht; sonst still

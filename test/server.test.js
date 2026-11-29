@@ -41,6 +41,9 @@ test.before(async () => {
   fs.writeFileSync(path.join(SEITE, 'modell.mjs'), 'export const a = 1;');
   fs.writeFileSync(path.join(SEITE, 'schrift', 'x.woff2'), Buffer.from([1, 2, 3, 4]));
   fs.writeFileSync(path.join(SEITE, 'geheim.txt'), 'nein');
+  fs.writeFileSync(path.join(SEITE, 'detail.mjs'), 'export const d = 1;');
+  fs.writeFileSync(path.join(SEITE, 'detailmodell.mjs'), 'export const m = 1;');
+  fs.writeFileSync(path.join(SEITE, 'beispiel.mjs'), 'export const b = 1;');
   fs.mkdirSync(path.join(SEITE, 'bild'), { recursive: true });
   fs.writeFileSync(path.join(SEITE, 'bild', 'model3.png'), PNG);
   fs.writeFileSync(path.join(SEITE, 'bild', 'modely.png'), Buffer.concat([PNG, Buffer.from([9])]));
@@ -89,6 +92,16 @@ test('statische Dateien mit Inhaltstyp, Abfrageteil wird abgeschnitten', async (
   assert.equal(f.status, 200);
   assert.equal(f.kopf['content-type'], 'font/woff2');
   assert.deepEqual([...f.roh], [1, 2, 3, 4]);
+});
+
+test('Detailansichten: detail.mjs und detailmodell.mjs werden geliefert, beispiel.mjs (Entwurf) nicht', async () => {
+  for (const p of ['/detail.mjs', '/detailmodell.mjs']) {
+    const r = await get(p);
+    assert.equal(r.status, 200, p);
+    assert.equal(r.kopf['content-type'], 'text/javascript; charset=utf-8');
+  }
+  assert.equal((await get('/beispiel.mjs')).status, 404);
+  assert.ok(!fs.existsSync(path.join(__dirname, '..', 'seite', 'beispiel.mjs')), 'beispiel.mjs liegt nicht im Repo');
 });
 
 test('fehlende feste Datei und fehlende Schrift: 404 mit Köpfen', async () => {

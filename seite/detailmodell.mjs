@@ -1,0 +1,342 @@
+// Aufbereitung der Detailansichten: reine Funktionen ohne DOM. Stand (JSON des Dienstes) → Modell je Ansicht mit
+// fertigen Texten. Was fehlt, ist „–“ in Grau; der Aufbau einer Ansicht bleibt dabei gleich.
+// Farben: Grün gibt ab, Orange nimmt auf; beim Akku (Wunsch des Nutzers) lädt = Grün mit Pfeil nach oben,
+// entlädt = Orange mit Pfeil nach unten.
+import { FARBE, zahl, baue as baueUebersicht } from './modell.mjs';
+
+export const STRICH = '–';
+export const ARTEN = ['auto', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus'];
+const SCHWELLE_W = 60;
+const TAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+// Seitenverhältnis der mitgelieferten Fahrzeugbilder (seite/bild, Breite / Höhe in Pixeln)
+export const SEITEN = { model3: 842 / 510, modely: 868 / 543 };
+
+const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
+const zwei = (n) => String(n).padStart(2, '0');
+const tausend = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+
+// Uhrzeit, mit Wochentag, wenn nicht am Tag von bezug
+export function uhr(ms, bezug) {
+  if (!istZahl(ms)) return STRICH;
+  const d = new Date(Math.round(ms / 60000) * 60000);
+  const gleich = istZahl(bezug) && d.toDateString() === new Date(bezug).toDateString();
+  return `${gleich ? '' : `${TAG[d.getDay()]} `}${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
+}
+
+// „heute“ oder „seit 14:05“, wenn der Tageszähler den Tag nicht von Mitternacht an gesehen hat
+export const heuteWort = (seit, bezug) => (istZahl(seit) ? `seit ${uhr(seit, bezug)}` : 'heute');
+
+// Ein Wertblock: Zahl, Einheit, Bezeichnung; grau, wenn es den Wert nicht gibt oder er alt ist
+function wert(z, einheit, name, { grau = false, pfeil = '', pfeilFarbe = null, leicht = false } = {}) {
+  const fehlt = z === null || z === STRICH;
+  return { zahl: fehlt ? STRICH : z, einheit: fehlt ? '' : einheit, name, grau: fehlt || grau, pfeil: fehlt ? '' : pfeil, pfeilFarbe, leicht };
+}
+const kw = (w, stellen = 1) => (istZahl(w) ? zahl(Math.abs(w) / 1000, stellen) : null);
+const kwh = (wh) => (istZahl(wh) ? zahl(wh / 1000, 1) : null);
+const ganz = (x) => (istZahl(x) ? String(Math.round(x)) : null);
+const grad = (x) => (istZahl(x) ? zahl(x, 1) : null);
+
+// Ring der Übersicht (Zustand, Richtung, Farbe)
+function ring(stand, id) {
+  const r = baueUebersicht(stand).ringe[id];
+  return { zustand: r.zustand, richtung: r.richtung, farbe: FARBE[r.zustand], w: r.w, soc: r.soc === undefined ? null : r.soc };
+}
+
+// ---------- Achsen und Verläufe
+// Marken der Zeitachse: volle Stunden mit Stunde % 6 = 0 (Mitternacht als Wochentag), in Stunden ab jetzt
+export function marken(t, hMax) {
+  if (!istZahl(t)) return [];
+  const aus = [];
+  const d = new Date(t);
+  d.setMinutes(0, 0, 0);
+  for (let ms = d.getTime(); (ms - t) / 3600e3 <= hMax; ms += 3600e3) {
+    if (ms < t) continue;
+    const z = new Date(ms);
+    if (z.getMinutes() !== 0 || z.getHours() % 6 !== 0) continue;
+    aus.push([Math.round(((ms - t) / 3600e3) * 1000) / 1000, z.getHours() === 0 ? TAG[z.getDay()] : String(z.getHours())]);
+  }
+  return aus;
+}
+
+// Obergrenze und Schritt einer Achse: Luft über dem höchsten Wert (× 1,35), Schritt aus 1-2-5, 3 bis 5 Linien
+export function achse(hoch, { min = 0, schritte = [0.5, 1, 2, 5, 10, 20, 50, 100] } = {}) {
+  const ziel = Math.max(min, (istZahl(hoch) ? hoch : 0) * 1.35);
+  for (const s of schritte) {
+    const oben = Math.ceil(ziel / s - 1e-9) * s;
+    if (oben / s <= 5) return { ymax: Math.max(oben, s * 2), schritt: s };
+  }
+  const s = schritte[schritte.length - 1];
+  return { ymax: Math.ceil(ziel / s) * s, schritt: s };
+}
+
+// Höchster und tiefster Punkt (erster bei Gleichstand)
+function extreme(punkte) {
+  let iH = 0;
+  let iT = 0;
+  punkte.forEach((p, i) => { if (p[1] > punkte[iH][1]) iH = i; if (p[1] < punkte[iT][1]) iT = i; });
+  return { iH, iT };
+}
+
+// ---------- Ansichten
+function speicher(stand, d) {
+  const r = ring(stand, 'akku');
+  const sp = (d && d.speicher) || {};
+  const soc = istZahl(sp.soc) ? sp.soc : null;
+  const w = istZahl(sp.w) ? sp.w : null;
+  const laedt = w !== null && w < -SCHWELLE_W;
+  const entlaedt = w !== null && w > SCHWELLE_W;
+  const hw = heuteWort(sp.seit, stand.t);
+  const verlauf = Array.isArray(sp.verlauf) && sp.verlauf.length > 1 ? sp.verlauf : null;
+  let v = null;
+  if (verlauf) {
+    const hoch = Math.max(...verlauf.map((p) => p[1]));
+    const ymax = Math.min(100, Math.max(40, Math.ceil((hoch * 1.35) / 20) * 20));
+    const { iH, iT } = extreme(verlauf);
+    const b = (i, art) => ({ i, zahl: String(Math.round(verlauf[i][1])), einheit: '%', name: `${art} · ${uhr(stand.t + verlauf[i][0] * 3600e3, stand.t)}` });
+    v = {
+      titel: 'Ladestand · nächste 30 Stunden', punkte: verlauf, hMax: 30, ymax, schritt: 20, achse: (x) => `${x} %`, stufen: false,
+      marken: marken(stand.t, 30), beschriftungen: iH === iT ? [b(iH, 'höchster')] : [b(iH, 'höchster'), b(iT, 'tiefster')],
+    };
+  }
+  return {
+    art: 'speicher', titel: 'Speicher', ring: r,
+    // Bogen des Ladestands: lädt grün, entlädt orange, ruht weiß
+    bogen: soc === null ? null : { anteil: Math.max(0, Math.min(1, soc / 100)), farbe: laedt ? FARBE.gibt : entlaedt ? FARBE.nimmt : '#fff' },
+    werte: {
+      haupt: wert(ganz(soc), '%', ''),
+      inhalt: wert(istZahl(sp.inhalt_kwh) ? zahl(sp.inhalt_kwh, 1) : null, 'kWh', istZahl(sp.kap_kwh) ? `Inhalt von ${zahl(sp.kap_kwh, sp.kap_kwh % 1 ? 1 : 0)} kWh` : 'Inhalt'),
+      leistung: wert(kw(w), 'kW', laedt ? 'lädt' : entlaedt ? 'entlädt' : w === null ? 'Leistung' : 'ruht',
+        { pfeil: laedt ? '↑' : entlaedt ? '↓' : '', pfeilFarbe: laedt ? FARBE.gibt : FARBE.nimmt }),
+      geladen: wert(kwh(sp.heute_geladen_wh), 'kWh', `${hw} geladen`, { pfeil: '↑', pfeilFarbe: FARBE.gibt }),
+      entladen: wert(kwh(sp.heute_entladen_wh), 'kWh', `${hw} entladen`, { pfeil: '↓', pfeilFarbe: FARBE.nimmt }),
+    },
+    verlauf: v,
+  };
+}
+
+function wp(stand, d) {
+  const r = ring(stand, 'wp');
+  const x = (d && d.wp) || {};
+  const alt = x.alt === true;
+  const o = { grau: alt };
+  const waerme = istZahl(x.waerme_w) ? x.waerme_w : null;
+  return {
+    art: 'wp', titel: 'Wärmepumpe', ring: r, alt,
+    betriebsart: typeof x.betriebsart === 'string' ? x.betriebsart : STRICH,
+    stromFliesst: istZahl(x.w) && x.w > SCHWELLE_W,
+    waermeFliesst: waerme !== null && waerme > SCHWELLE_W,
+    werte: {
+      cop: wert(istZahl(x.cop) ? zahl(x.cop, 1) : null, '', 'Arbeitszahl', o),
+      strom: wert(kw(x.w, 2), 'kW', 'Strom'),
+      waerme: wert(kw(waerme), 'kW', 'Wärme', o),
+      vorlauf: wert(grad(x.vorlauf), '°', 'Vorlauf', o),
+      ruecklauf: wert(grad(x.ruecklauf), '°', 'Rücklauf', o),
+      aussen: wert(grad(x.aussen), '°', 'Außen', o),
+      verdichter: wert(ganz(x.verdichter_hz), 'Hz', 'Verdichter', o),
+      warmwasser: wert(grad(x.warmwasser), '°', 'Warmwasser', o),
+      // „nein“ leicht gesetzt (grau, normale Stärke), „ja“ kräftig
+      abtauen: wert(x.abtauen === true ? 'ja' : x.abtauen === false ? 'nein' : null, '', 'Abtauen',
+        { grau: alt || x.abtauen === false, leicht: x.abtauen === false }),
+    },
+  };
+}
+
+function pv(stand, d) {
+  const r = ring(stand, 'pv');
+  const p = (d && d.pv) || {};
+  const hw = heuteWort(p.seit, stand.t);
+  const punkte = Array.isArray(p.verlauf) && p.verlauf.length > 1 ? p.verlauf.map(([h, w]) => [h, w / 1000]) : null;
+  let v = null;
+  if (punkte) {
+    const { ymax, schritt } = achse(Math.max(...punkte.map((q) => q[1])), { min: 1 });
+    const { iH } = extreme(punkte);
+    v = {
+      titel: 'Erzeugung · nächste 30 Stunden', punkte, hMax: 30, ymax, schritt, achse: (x) => `${zahl(x, schritt < 1 ? 1 : 0)} kW`, stufen: false,
+      marken: marken(stand.t, 30),
+      beschriftungen: punkte[iH][1] > 0 ? [{ i: iH, zahl: zahl(punkte[iH][1], 1), einheit: 'kW', name: `höchste · ${uhr(stand.t + punkte[iH][0] * 3600e3, stand.t)}` }] : [],
+    };
+  }
+  return {
+    art: 'pv', titel: 'PV', ring: r,
+    werte: {
+      haupt: wert(kw(p.w), 'kW', ''),
+      heute: wert(kwh(p.heute_wh), 'kWh', `${hw} erzeugt`),
+      erwartetHeute: wert(kwh(p.erwartet_heute_wh), 'kWh', 'erwartet heute'),
+      erwartetMorgen: wert(kwh(p.erwartet_morgen_wh), 'kWh', 'erwartet morgen'),
+    },
+    verlauf: v,
+  };
+}
+
+function netz(stand, d) {
+  const r = ring(stand, 'netz');
+  const n = (d && d.netz) || {};
+  const w = istZahl(n.w) ? n.w : null;
+  const bezug = w !== null && w > SCHWELLE_W;
+  const einsp = w !== null && w < -SCHWELLE_W;
+  const hw = heuteWort(n.seit, stand.t);
+  const preise = Array.isArray(n.preise) && n.preise.length ? n.preise : null;
+  let v = null;
+  if (preise) {
+    // Stufen: je Abschnitt ein waagrechtes Stück
+    const punkte = [];
+    for (const [von, bis, ct] of preise) punkte.push([von, ct], [bis, ct]);
+    const { ymax, schritt } = achse(Math.max(...preise.map((p) => p[2])), { min: 10, schritte: [5, 10, 20, 50] });
+    const b = [];
+    const finde = (x) => (x ? punkte.findIndex((p) => p[0] === x.h && p[1] === x.ct) : -1);
+    const iG = finde(n.guenstig);
+    const iT = finde(n.teuer);
+    if (iT >= 0) b.push({ i: iT, zahl: zahl(n.teuer.ct, 1), einheit: 'ct', name: `teuerste · ${uhr(stand.t + n.teuer.h * 3600e3, stand.t)}` });
+    if (iG >= 0 && iG !== iT) b.push({ i: iG, zahl: zahl(n.guenstig.ct, 1), einheit: 'ct', name: `günstigste · ${uhr(stand.t + n.guenstig.h * 3600e3, stand.t)}` });
+    v = { titel: 'Strompreis · nächste 24 Stunden', punkte, hMax: 24, ymax, schritt, achse: (x) => `${x} ct`, stufen: true, marken: marken(stand.t, 24), beschriftungen: b };
+  }
+  const str = Array.isArray(n.stroeme) ? n.stroeme : [];
+  return {
+    art: 'netz', titel: 'Netz', ring: r,
+    werte: {
+      haupt: wert(kw(w), 'kW', bezug ? 'Bezug' : einsp ? 'Einspeisung' : w === null ? '' : 'ruht',
+        { pfeil: bezug ? '↓' : einsp ? '↑' : '', pfeilFarbe: bezug ? FARBE.nimmt : FARBE.gibt }),
+      preis: wert(istZahl(n.preis_ct) ? zahl(n.preis_ct, 1) : null, 'ct', 'Preis jetzt'),
+      bezug: wert(kwh(n.heute_bezug_wh), 'kWh', `${hw} bezogen`, { pfeil: '↓', pfeilFarbe: FARBE.nimmt }),
+      eingespeist: wert(kwh(n.heute_eingespeist_wh), 'kWh', `${hw} eingespeist`, { pfeil: '↑', pfeilFarbe: FARBE.gibt }),
+      l1: wert(istZahl(str[0]) ? zahl(str[0], 1) : null, 'A', 'L1'),
+      l2: wert(istZahl(str[1]) ? zahl(str[1], 1) : null, 'A', 'L2'),
+      l3: wert(istZahl(str[2]) ? zahl(str[2], 1) : null, 'A', 'L3'),
+    },
+    verlauf: v,
+  };
+}
+
+const ZUSTAND_FARBE = { lädt: FARBE.gibt, angesteckt: '#fff', frei: '#8e8e8e', schläft: '#8e8e8e', wach: '#fff' };
+const pille = (z) => (typeof z === 'string' && z !== '' ? { text: z, farbe: ZUSTAND_FARBE[z] || '#fff', puls: z === 'lädt' } : { text: STRICH, farbe: '#4a4a4a', puls: false });
+
+function wallbox(stand, d) {
+  const r = ring(stand, 'wall');
+  const liste = Array.isArray(d && d.wallbox) ? d.wallbox.filter(istObjekt) : [];
+  const summe = liste.some((x) => istZahl(x.heute_wh)) ? liste.reduce((s, x) => s + (istZahl(x.heute_wh) ? x.heute_wh : 0), 0) : null;
+  return {
+    art: 'wallbox', titel: 'Wallbox', ring: r,
+    werte: { haupt: wert(kw(r.w), 'kW', ''), heute: wert(kwh(summe), 'kWh', 'heute geladen') },
+    punkte: liste.map((x) => ({
+      name: String(x.name || ''),
+      zustand: pille(x.zustand),
+      werte: {
+        leistung: wert(kw(x.w), 'kW', 'Leistung', { grau: x.zustand !== 'lädt' }),
+        auto: wert(typeof x.auto === 'string' && x.auto !== '' ? x.auto : null, '', 'Auto'),
+        modus: wert(typeof x.modus === 'string' && x.modus !== '' ? x.modus : null, '', 'Modus'),
+        ladung: wert(kwh(x.ladung_wh), 'kWh', 'diese Ladung'),
+        heute: wert(kwh(x.heute_wh), 'kWh', 'heute'),
+      },
+    })),
+  };
+}
+
+export const HAUS_FARBEN = { haus: '#fff', wp: FARBE.nimmt, warmwasser: '#a8742f', wallbox: '#7d7d7d' };
+function haus(stand, d) {
+  const r = ring(stand, 'haus');
+  const h = (d && d.haus) || {};
+  const ww = istZahl(h.warmwasser_w) ? h.warmwasser_w : null;
+  const teile = [
+    ['wp', 'Wärmepumpe', h.wp_w],
+    ['warmwasser', 'Warmwasser', ww],
+    ['wallbox', 'Wallbox', h.wallbox_w],
+    ['haus', 'übriges Haus', h.uebrig_w],
+  ].map(([id, name, w]) => ({ id, name, w: istZahl(w) ? Math.max(0, w) : null, farbe: HAUS_FARBEN[id] }));
+  const bekannt = teile.filter((t) => t.w !== null);
+  const gesamt = bekannt.length ? bekannt.reduce((s, t) => s + t.w, 0) : null;
+  for (const t of teile) t.anteil = gesamt && t.w !== null ? t.w / gesamt : 0;
+  const anteil = istZahl(h.sonne_anteil) ? h.sonne_anteil : null;
+  return {
+    art: 'haus', titel: 'Haus', ring: r,
+
+    teile: teile.map((t) => ({ ...t, wert: wert(kw(t.w, 2), 'kW', t.name, { grau: t.w === null || t.w <= SCHWELLE_W }) })),
+    sonne: anteil,
+    werte: {
+      haupt: wert(kw(h.w, 2), 'kW', ''),
+      gesamt: wert(kw(gesamt, 2), 'kW', 'Verbrauch gesamt jetzt'),
+      sonne: wert(anteil === null ? null : String(Math.round(anteil * 100)), '%', 'Sonnenanteil'),
+      heute: wert(kwh(h.heute_wh), 'kWh', `${heuteWort(h.seit, stand.t)} verbraucht`),
+    },
+  };
+}
+
+function auto(stand, d, name) {
+  const autos = Array.isArray(stand.autos) ? stand.autos : [];
+  const i = autos.findIndex((a) => a && a.name === name);
+  if (i < 0) return null;
+  const a = autos[i];
+  const x = (d && d.autos && istObjekt(d.autos[name]) ? d.autos[name] : {});
+  const soc = istZahl(a.soc) ? a.soc : null;
+  const alt = a.alt === true && soc !== null;
+  const laedt = !!a.laedt && soc !== null;
+  let plan = null;
+  if (istZahl(x.plan_start) && istZahl(x.plan_ende)) plan = `${uhr(x.plan_start, stand.t)} bis ${uhr(x.plan_ende, x.plan_start)}`;
+  else if (istZahl(x.plan_ende)) plan = `bis ${uhr(x.plan_ende, stand.t)}`;
+  else if (istZahl(x.plan_start)) plan = `ab ${uhr(x.plan_start, stand.t)}`;
+  const l = istObjekt(x.ladung) ? x.ladung : null;
+  const angesteckt = x.angesteckt === true ? true : x.angesteckt === false ? false : null;
+  return {
+    art: 'auto', titel: name, nr: i, bild: String(a.bild || ''), seiten: SEITEN[a.bild] || 1.65,
+    zustand: pille(x.zustand),
+    alt, laedt, angesteckt,
+    balken: { soc, ziel: istZahl(x.ziel) ? x.ziel : null, farbe: alt ? '#8e8e8e' : laedt ? FARBE.gibt : '#fff' },
+    sonne: l && istZahl(l.sonne) ? Math.max(0, Math.min(1, l.sonne / 100)) : null,
+    werte: {
+      soc: wert(ganz(soc), '%', '', { grau: alt }),
+      km: wert(ganz(a.km), 'km', 'Reichweite', { grau: alt }),
+      leistung: wert(istZahl(x.leistung_w) ? zahl(x.leistung_w / 1000, 1) : null, 'kW', 'Ladeleistung', { grau: !laedt }),
+      ziel: wert(ganz(x.ziel), '%', 'Ladeziel'),
+      plan: wert(plan || (angesteckt === null ? null : 'kein Plan'), '', 'Ladeplan', { grau: !plan }),
+      kmstand: wert(istZahl(x.km_stand) ? tausend(x.km_stand) : null, 'km', 'Kilometerstand'),
+      stand: wert(uhr(x.stand_t, stand.t), '', 'letzter Stand', { grau: alt }),
+      ladungWh: wert(l ? kwh(l.wh) : null, 'kWh', 'geladen'),
+      ladungEur: wert(l && istZahl(l.eur) ? zahl(l.eur, 2) : null, '€', 'Kosten'),
+      ladungSonne: wert(l ? ganz(l.sonne) : null, '%', 'Sonne'),
+    },
+    // Block „Diese Ladung“: angesteckt = Werte, nicht angesteckt = Hinweis, unbekannt = Striche
+    ladungText: angesteckt === false ? 'nicht angesteckt' : null,
+  };
+}
+
+// Modell einer Ansicht; null, wenn es sie nicht gibt (unbekanntes Auto, unbekannte Art)
+export function baueDetail(stand, art, arg) {
+  const s = stand || {};
+  const d = istObjekt(s.detail) ? s.detail : null;
+  let m = null;
+  if (art === 'speicher') m = speicher(s, d);
+  else if (art === 'wp') m = wp(s, d);
+  else if (art === 'pv') m = pv(s, d);
+  else if (art === 'netz') m = netz(s, d);
+  else if (art === 'wallbox') m = wallbox(s, d);
+  else if (art === 'haus') m = haus(s, d);
+  else if (art === 'auto') m = auto(s, d, arg);
+  if (!m) return null;
+  const meldungen = Array.isArray(s.meldungen) ? s.meldungen : [];
+  m.meldung = typeof meldungen[0] === 'string' ? meldungen[0] : '';
+  return m;
+}
+
+// Form einer Ansicht: ändert sie sich, wird die Ansicht ohne Bewegung neu gebaut; sonst wechseln nur die Texte
+export function form(m) {
+  if (!m) return '';
+  const v = m.verlauf ? { p: m.verlauf.punkte.map((q) => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]), y: m.verlauf.ymax, b: m.verlauf.beschriftungen.map((b) => [b.i, b.name]) } : null;
+  return JSON.stringify({
+    a: m.art, r: m.ring ? [m.ring.zustand, m.ring.richtung] : null, b: m.bogen ? [Math.round(m.bogen.anteil * 100), m.bogen.farbe] : null, v,
+    z: m.zustand ? m.zustand.text : null, ba: m.balken || null, s: m.sonne === undefined ? null : m.sonne === null ? null : Math.round(m.sonne * 100),
+    p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
+    f: [m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt],
+  });
+}
+
+// ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | netz | wallbox | wall | haus | auto:<Name>
+export function wunsch(text) {
+  if (typeof text !== 'string' || text === '') return [];
+  return text.split(',').map((z) => {
+    const t = z.trim();
+    if (t === 'akku') return { art: 'speicher' };
+    if (t === 'wall') return { art: 'wallbox' };
+    if (t.startsWith('auto:') && t.length > 5) return { art: 'auto', arg: t.slice(5) };
+    return ARTEN.includes(t) && t !== 'auto' ? { art: t } : null;
+  }).filter(Boolean);
+}

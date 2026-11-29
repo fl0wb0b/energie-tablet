@@ -86,7 +86,7 @@ globalThis.document = {
   addEventListener: (t, f) => { dokumentHoerer[t] = f; },
   visibilityState: 'visible',
 };
-globalThis.window = { innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1 };
+globalThis.window = { innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1, addEventListener: () => {} };
 
 const ringeMitWerten = () => hat(/kW/);
 

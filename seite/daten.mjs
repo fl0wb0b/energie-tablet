@@ -1,7 +1,8 @@
 // Holt den Stand, baut das Modell, zeichnet und taktet die Bewegung. Kein Abruf in den anderen Modulen.
 import { baue, ausfall, ohneVerbindung, wartend } from './modell.mjs';
-import { aufbau, zeichne, zeigeZahlen, bewege } from './stern.mjs';
+import { aufbau, zeichne, zeigeZahlen, bewege, bewegeKopf } from './stern.mjs';
 import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from './bewegung.mjs';
+import * as Detail from './detail.mjs';
 
 const ABRUF_MS = 4000;
 const LUECKE_MS = 5000; // länger zwischen zwei Bildern: Tablet war aus
@@ -11,8 +12,10 @@ const IDS = ['pv', 'akku', 'netz', 'wp', 'wall', 'haus'];
 
 const parameter = new URLSearchParams(location.search);
 const festeZeit = /[#&]t=([0-9.]+)/.exec(location.hash);
-const festT = festeZeit ? parseFloat(festeZeit[1]) : null; // #t=<s>: ein Bild, kein Takt, kein Gleiten
 const vorlage = parameter.get('vorlage');
+const mitVorlage = vorlage !== null && VORLAGE.test(vorlage);
+// #t=<s>: ein Bild, kein Takt, kein Gleiten. Mit ?zeige= (nur mit Vorlage) läuft die Uhr der Übersicht 4 s voraus (Aufbau fertig).
+const festT = festeZeit ? parseFloat(festeZeit[1]) + (mitVorlage && parameter.has('zeige') ? 4 : 0) : null;
 const diagnose = parameter.has('diagnose');
 const jetztMs = () => performance.now();
 
@@ -98,12 +101,15 @@ function zeige(stand) {
     // Bild bleibt stehen; jeder Fehlertext wird einmal gemeldet
     melde(e);
   }
+  // Die offene Detailansicht läuft mit (auch „ohne Verbindung“ und „Werte werden geholt“)
+  try { Detail.setzeStand(stand); } catch (e) { melde(e); }
 }
 
 function neuerStand(stand) {
   letzterStand = stand;
   const w = stand && stand.bewegung;
   gewuenscht = STUFEN.includes(w) ? w : 'voll';
+  Detail.setzeStufe(stufeJetzt());
   zeige(stand);
   if (festT === null) {
     starteBilder(); // zuerst, damit ein Fehler in bewege den Takt nicht verhindert
@@ -176,7 +182,9 @@ function bild() {
     if (gleitVon) gleitSchritt(jetzt);
     const st = stufeJetzt();
     weiter = st !== 'aus';
-    bewege((jetzt - T0) / 1000, st);
+    Detail.setzeStufe(st);
+    // Übersicht ganz verdeckt (Detailansicht offen): nur der Kopf mit dem Wetter bewegt sich
+    if (Detail.verdeckt()) bewegeKopf((jetzt - T0) / 1000, st); else bewege((jetzt - T0) / 1000, st);
   } catch (e) { melde(e); } finally {
     // Der Takt bleibt auch nach einem Fehler am Leben
     if (weiter && !ruht && !raf) raf = requestAnimationFrame(bild);
@@ -226,6 +234,7 @@ function messung() {
       if (STUFEN.indexOf(neu) > STUFEN.indexOf(st)) {
         drossel = STUFEN.indexOf(neu);
         proSekunde = [];
+        Detail.setzeStufe(neu);
         bewege((jetzt - T0) / 1000, neu); // sofort in die ruhigere Stufe
       }
     }
@@ -241,6 +250,7 @@ function stoppeTimer() {
 
 function ruhen() {
   ruht = true;
+  Detail.zu(); // Bildschirm aus: zurück zur Übersicht, ohne Bewegung
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
   taktStart = null;
   stoppeTimer();
@@ -260,6 +270,7 @@ function aufwachen() {
   T0 = jetzt; start = jetzt; letzterEmpfang = null; ausgefallen = false; wartet = true;
   messStart = jetzt; zaehler = 0; proSekunde = []; aktuell = null;
   drossel = 0; // Sitzung = Bildschirm an: neu messen, Stufe wie vom Stand gewünscht
+  Detail.zu();
   stoppeTimer();
   setzeAbrufTakt(); // wartet: jede Sekunde
   ausfallTimer = setInterval(pruefeAusfall, 1000);
@@ -284,7 +295,7 @@ if (festT !== null) {
   // Standbild: ein Bild für genau diese Zeit, Stufe voll, kein Takt. Aus der Vorlage oder einmal vom Dienst, beides
   // synchron, damit das Bild beim Ladeereignis fertig ist (Firefox ohne Fenster nimmt es dann auf).
   const fertig = (s) => { letzterStand = s; zeige(s); zeigeDiagnose(); };
-  const quelle = vorlage === null ? '/api/stand' : VORLAGE.test(vorlage) ? `/vorlage/${vorlage}.json` : null;
+  const quelle = vorlage === null ? '/api/stand' : mitVorlage ? `/vorlage/${vorlage}.json` : null;
   if (quelle) {
     try {
       const x = new XMLHttpRequest();
@@ -313,3 +324,6 @@ if (festT !== null) {
   }
   if (document.visibilityState === 'visible') aufwachen(); else ruhen();
 }
+
+// Detailansicht aus der Adresse (?zeige=…), nur zusammen mit einer Vorlage
+Detail.start(mitVorlage);

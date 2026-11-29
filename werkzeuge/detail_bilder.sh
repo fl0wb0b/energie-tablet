@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# Standbilder und Film der Detailansichten: startet den Dienst nur auf 127.0.0.1 mit der Nachbildung der Quellen
+# (HTTP für WP-App und TeslaBtle, Broker für evcc und die Wärmepumpe; nichts aus dem Netz) und VORLAGEN=1,
+# macht mit Firefox ohne Fenster die Bilder aus den Vorlagen stand_detail / stand_detail_ohne_plan und den Film
+# detail_oeffnen.mp4 (Übersicht → Speicher → zurück → Auto → zurück, 8 s), räumt auf.
+# Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles] (Vorgabe alles)
+#         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
+#         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
+set -u
+HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+AUS="${AUSGABE:-$HIER/../tablet_arbeit}"
+TMP="$HIER/test/tmp/detail_bilder"
+FF=(systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 timeout 90 firefox)
+NODE=(systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 timeout 900 node)
+PIDS=()
+
+aufraeumen() {
+  for p in "${PIDS[@]:-}"; do [ -n "$p" ] && { pkill -TERM -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; }; done
+  wait 2>/dev/null
+  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/detail_bilder -mindepth 1 -delete 2>/dev/null
+  rmdir /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/detail_bilder 2>/dev/null
+}
+trap aufraeumen EXIT
+trap 'exit 130' INT TERM
+
+mkdir -p "$AUS" "$TMP/daten"
+freier_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])'; }
+P_DIENST="$(freier_port)"
+P_QUELLE="$(freier_port)"
+P_MQTT="$(freier_port)"
+
+cat > "$TMP/config.json" <<JSON
+{
+  "port": $P_DIENST,
+  "adresse": "127.0.0.1",
+  "mqtt": {"host": "127.0.0.1", "port": $P_MQTT, "evcc": "evcc", "wp": "panasonic_heat_pump", "cop": "panasonic/cop"},
+  "quellen": {
+    "wpapp": "http://127.0.0.1:$P_QUELLE",
+    "teslable": "http://127.0.0.1:$P_QUELLE"
+  },
+  "ladepunkte": {"wp": "Panasonic Leisha", "wallbox": ["EV Charger", "Garage"], "warmwasser": "BWWP"},
+  "autos": [
+    {"name": "Model 3", "bild": "model3", "modell": "3"},
+    {"name": "Model Y", "bild": "modely", "modell": "Y"}
+  ],
+  "raeume": {"wohn": "Wohnen", "schlaf": "Schlafen", "ki_oben": "Kind oben", "ki_unten": "Kind unten"},
+  "bewegung": "voll",
+  "daten": {"ordner": "$TMP/daten"}
+}
+JSON
+
+"${NODE[@]}" "$HIER/werkzeuge/quellen_nachbildung.js" "$P_QUELLE" "$P_MQTT" & PIDS+=($!)
+EINSTELLUNGEN="$TMP/config.json" VORLAGEN=1 "${NODE[@]}" "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
+for _ in $(seq 1 50); do
+  python3 -c 'import socket,sys;s=socket.socket();s.settimeout(0.3);s.connect(("127.0.0.1",int(sys.argv[1])))' "$P_DIENST" 2>/dev/null && break
+  sleep 0.2
+done
+BASIS="http://127.0.0.1:$P_DIENST"
+
+bild() { # <datei> <weg> [profil-nr]
+  local prof="$TMP/ffprofil${3:-0}"
+  mkdir -p "$prof"
+  "${FF[@]}" --headless --no-remote --profile "$prof" --window-size 1280,800 --screenshot "$1" "$BASIS$2" >/dev/null 2>&1 \
+    || echo "Bild $1 fehlgeschlagen" >&2
+}
+
+V="vorlage=stand_detail"
+bilder() {
+  bild "$AUS/detail_uebersicht.png" "/?$V#t=2.6" 0 & b0=$!
+  bild "$AUS/detail_auto3.png" "/?$V&zeige=auto:Model%203#t=4" 1 & b1=$!
+  bild "$AUS/detail_autoy.png" "/?$V&zeige=auto:Model%20Y#t=4" 2 & b2=$!
+  bild "$AUS/detail_speicher.png" "/?$V&zeige=speicher#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/detail_speicher_ohne_plan.png" "/?vorlage=stand_detail_ohne_plan&zeige=speicher#t=4" 0 & b0=$!
+  bild "$AUS/detail_wp.png" "/?$V&zeige=wp#t=4" 1 & b1=$!
+  bild "$AUS/detail_pv.png" "/?$V&zeige=pv#t=4" 2 & b2=$!
+  bild "$AUS/detail_netz.png" "/?$V&zeige=netz#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/detail_wallbox.png" "/?$V&zeige=wallbox#t=4" 0 & b0=$!
+  bild "$AUS/detail_haus.png" "/?$V&zeige=haus#t=4" 1 & b1=$!
+  wait $b0 $b1
+  ls -l "$AUS"/detail_*.png
+}
+
+film() {
+  local FPS=30 N=240 D="$TMP/film"
+  mkdir -p "$D"
+  arbeiter() {
+    local n="$1" i t
+    for ((i=n; i<N; i+=4)); do
+      t=$(awk -v i="$i" -v f="$FPS" 'BEGIN{printf "%.4f", i/f}')
+      bild "$D/f_$(printf %03d "$i").png" "/?$V&zeige=speicher,auto:Model%203&ablauf=1#t=$t" "$n"
+    done
+  }
+  arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
+  wait $a0 $a1 $a2 $a3
+  echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/detail_oeffnen.mp4" && ls -l "$AUS/detail_oeffnen.mp4"
+}
+
+case "${1:-alles}" in
+  bilder) bilder ;;
+  film) film ;;
+  alles) bilder; film ;;
+  bild) bild "$2" "$3" 0 ;;
+  dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|bild <datei> <weg>]" ;;
+esac
+grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2

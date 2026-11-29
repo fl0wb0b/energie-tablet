@@ -1,0 +1,886 @@
+// Detailansichten: Tippen auf einen Ring oder ein Auto öffnet dessen Ansicht (Aussehen und Bewegung nach dem
+// freigegebenen Entwurf). Das angetippte Element wächst an seinen Platz, die Übersicht tritt zurück, die Werte bauen
+// sich gestaffelt auf. Bewegt wird ausschließlich transform und opacity (Web Animations), keine Filter.
+// Eine offene Ansicht läuft mit: neue Stände ändern nur die Texte; ändert sich der Aufbau (Verlauf, Zustand …),
+// wird sie ohne Bewegung neu gebaut. Stufen: voll = alles, ruhig = Öffnen und Fluss, ohne Schmuck-Schleifen,
+// aus = Ansicht erscheint ohne Bewegung.
+// Für Standbilder (nur zusammen mit ?vorlage=, also nur mit VORLAGEN=1): ?zeige=<art>[,<art>] öffnet beim Laden;
+// mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s.
+import { FARBE } from './modell.mjs';
+import { ORT, teile } from './stern.mjs';
+import { baueDetail, form, wunsch as wunschLesen, STRICH } from './detailmodell.mjs';
+
+const GRUEN = FARBE.gibt;
+const ORANGE = FARBE.nimmt;
+const GRAU = '#8e8e8e';
+const FL = '#1c1c1c';
+const SPUR = '#262626';
+const WEISS = '#fff';
+const NS = 'http://www.w3.org/2000/svg';
+const RAUS = 'cubic-bezier(.2,.8,.2,1)'; // schnell los, weich landen
+const WEICH = 'cubic-bezier(.45,0,.2,1)';
+const ZEICHNEN = [0.45, 0.05, 0.3, 1]; // Verlauf zeichnen
+const LEERLAUF_MS = 60000;
+const AUF_S = 0.5; // Ablauf für Aufnahmen: öffnen bei 0,5 s …
+const ZU_S = 3.0; // … schließen bei 3,0 s
+const ABSCHNITT_S = 4; // je Ansicht im Ablauf
+const ZU_MS = 620;
+
+const buehne = document.getElementById('buehne');
+const ebene = document.getElementById('detail');
+const uebersicht = document.getElementById('bild');
+
+// ---------- Bühne: Entwurfsfläche 1280 × 800 auf das Fenster skalieren
+let mass = { k: 1, x: 0, y: 0 };
+function richte() {
+  const k = Math.min(window.innerWidth / 1280, window.innerHeight / 800) || 1;
+  mass = { k, x: (window.innerWidth - 1280 * k) / 2, y: (window.innerHeight - 800 * k) / 2 };
+  buehne.style.transform = `translate(${mass.x}px, ${mass.y}px) scale(${k})`;
+}
+richte();
+window.addEventListener('resize', richte);
+
+// ---------- Adresse
+const P = new URLSearchParams(location.search);
+const tm = /[#&]t=([0-9.]+)/.exec(location.hash);
+const festT = tm ? parseFloat(tm[1]) : null;
+const ablauf = P.has('ablauf');
+
+// ---------- Zustand
+let stand = null;
+let stufe = 'voll';
+let wunsch = null;
+let offen = null;
+let wTimer = 0;
+
+export const verdeckt = () => !!(offen && offen.verdeckt);
+export const istOffen = () => !!offen;
+
+// Neuer Stand: offene Ansicht läuft mit
+export function setzeStand(s) {
+  stand = s;
+  if (wunsch && festT === null) { const w = wunsch; wunsch = null; setTimeout(() => oeffne(w.art, w.arg, false), 900); return; }
+  if (offen && !offen.zu && !offen.gefroren) auffrischen();
+}
+
+// Stufe aus daten.mjs (gewünscht und Drossel)
+export function setzeStufe(st) {
+  if (st === stufe) return;
+  stufe = st;
+  if (!offen || offen.zu) return;
+  for (const x of offen.schleifen) {
+    if (!x.a) continue;
+    const erlaubt = st === 'voll' || (st === 'ruhig' && x.art === 'fluss');
+    if (!erlaubt) { x.a.cancel(); x.a = null; if (x.ruhend) x.ruhend(); else x.el.style.opacity = '0'; }
+  }
+}
+
+// Ohne Bewegung zurück zur Übersicht (Bildschirm aus)
+export function zu() { aufraeumen(); }
+
+// ?zeige= nur, wenn die Seite eine Vorlage zeigt (die es nur mit VORLAGEN=1 gibt)
+export function start(erlaubt) {
+  if (!erlaubt) return;
+  const liste = wunschLesen(P.get('zeige'));
+  if (!liste.length) return;
+  if (festT !== null) { if (stand) standbild(liste, festT); return; }
+  if (stand) setTimeout(() => oeffne(liste[0].art, liste[0].arg, false), 900); else wunsch = liste[0];
+}
+
+// Ein Bild für die Zeit t (s): alle Animationen anhalten und auf ihre Zeit stellen
+function standbild(liste, t) {
+  let w = liste[0];
+  let lokal = t;
+  if (ablauf) {
+    const i = Math.min(liste.length - 1, Math.floor(t / ABSCHNITT_S));
+    w = liste[i];
+    lokal = t - i * ABSCHNITT_S;
+  }
+  const auf = ablauf ? AUF_S : 0;
+  if (lokal < auf) return;
+  const o = oeffne(w.art, w.arg, true);
+  if (!o) return;
+  stelle(o.anims, (lokal - auf) * 1000);
+  if (ablauf && lokal >= ZU_S) {
+    const zuA = schliesse(true);
+    const ms = (lokal - ZU_S) * 1000;
+    if (ms >= ZU_MS) aufraeumen(); else stelle(zuA, ms);
+  }
+}
+function stelle(liste, ms) {
+  for (const a of liste) { a.pause(); a.currentTime = ms; }
+}
+
+// ---------- Bausteine
+function h(tag, cls, eltern, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined && text !== null) e.textContent = text;
+  if (eltern) eltern.appendChild(e);
+  return e;
+}
+function s(tag, a, eltern) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in a) e.setAttribute(k, a[k]);
+  if (eltern) eltern.appendChild(e);
+  return e;
+}
+function lage(e, x, y, w, hh) {
+  e.style.left = `${x}px`; e.style.top = `${y}px`;
+  if (w !== undefined) e.style.width = `${w}px`;
+  if (hh !== undefined) e.style.height = `${hh}px`;
+  return e;
+}
+// Endzustand einer Bewegung fest setzen (ohne Bewegung)
+function endzustand(el, frames) {
+  const f = frames[frames.length - 1];
+  if (f.transform !== undefined) el.style.transform = f.transform;
+  if (f.opacity !== undefined) el.style.opacity = String(f.opacity);
+}
+// Einmalige Bewegung; ohne Bewegung (still) steht sofort der Endzustand
+function anim(o, el, frames, opt) {
+  if (o.still) { endzustand(el, frames); return null; }
+  const a = el.animate(frames, { fill: 'both', ...opt });
+  o.anims.push(a);
+  return a;
+}
+// Endlose Schleife: art 'fluss' läuft in voll und ruhig, 'deko' nur in voll; sonst unsichtbar (ruhend)
+function schleife(o, el, frames, opt, art, ruhend) {
+  const erlaubt = !o.gefroren ? (stufe === 'voll' || (stufe === 'ruhig' && art === 'fluss')) : true;
+  if (!erlaubt || (o.gefroren && o.still)) {
+    if (ruhend) ruhend(); else el.style.opacity = '0';
+    o.schleifen.push({ el, a: null, art, ruhend });
+    return null;
+  }
+  const a = el.animate(frames, { fill: 'both', iterations: Infinity, ...opt });
+  if (!o.still) o.anims.push(a);
+  o.schleifen.push({ el, a, art, ruhend });
+  return a;
+}
+// Läuft beim Schließen rückwärts (Held, Übersicht)
+function umkehrbar(o, el, frames, opt) {
+  anim(o, el, frames, opt);
+  o.umkehr.push({ el, frames });
+}
+// Gestaffeltes Erscheinen; beim Schließen blendet es aus
+function auf(o, el, delay, dy = 18) {
+  anim(o, el, [{ opacity: 0, transform: `translateY(${dy}px)` }, { opacity: 1, transform: 'translateY(0px)' }],
+    { duration: 480, delay, easing: RAUS });
+  o.aus.push(el);
+}
+function blendeEin(o, el, delay, dauer = 420) {
+  anim(o, el, [{ opacity: 0 }, { opacity: 1 }], { duration: dauer, delay, easing: 'linear' });
+  o.aus.push(el);
+}
+const umdrehen = (frames) => frames.slice().reverse().map((f) => {
+  const g = { ...f };
+  if (typeof f.offset === 'number') g.offset = 1 - f.offset;
+  return g;
+});
+
+// Wertblock: Zahl groß, Einheit klein und grau, Bezeichnung darunter. Mit schluessel läuft er mit neuen Ständen mit.
+function fuelleZahl(zl, w) {
+  while (zl.firstChild) zl.removeChild(zl.firstChild);
+  zl.className = `d-zahl${w.grau ? ' grau' : ''}${w.leicht ? ' leicht' : ''}`;
+  if (w.pfeil) { const p = h('span', 'p', zl, w.pfeil); p.style.color = w.grau ? GRAU : w.pfeilFarbe; }
+  zl.appendChild(document.createTextNode(w.zahl));
+  if (w.einheit) h('span', w.einheit === '°' ? 'e grad' : 'e', zl, w.einheit);
+}
+function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett, schluessel, ohneName } = {}) {
+  const b = h('div', `d-wert inhalt${ausr !== 'links' ? ` ${ausr}` : ''}`, eltern);
+  b.style.top = `${y}px`;
+  if (ausr === 'mitte') { b.style.left = `${x - breite / 2}px`; b.style.width = `${breite}px`; } else if (ausr === 'rechts') { b.style.left = `${x - breite}px`; b.style.width = `${breite}px`; } else b.style.left = `${x}px`;
+  const zl = h('div', 'd-zahl', b);
+  zl.style.fontSize = `${gr}px`;
+  if (fett) zl.style.fontWeight = fett;
+  fuelleZahl(zl, w);
+  if (fett) zl.style.fontWeight = w.leicht ? '' : fett;
+  let name = null;
+  if (!ohneName && w.name) name = h('div', 'd-name', b, w.name);
+  if (schluessel) o.felder[schluessel] = { zl, name, fett };
+  return b;
+}
+function setzeWert(f, w) {
+  fuelleZahl(f.zl, w);
+  if (f.fett) f.zl.style.fontWeight = w.leicht ? '' : f.fett;
+  if (f.name && f.name.textContent !== w.name) f.name.textContent = w.name;
+}
+
+// Bogen (Ladestand, Sonnenanteil): zwei Halbkreise, die in je einer Hälfte gedreht werden – nur transform
+const raus3 = (t) => 1 - (1 - t) ** 3;
+function bogen(o, cx, cy, R, sw, farbe, anteil, delay, dauer) {
+  const D = 2 * R + sw;
+  const box = lage(h('div', 'inhalt', ebene), cx - D / 2, cy - D / 2, D, D);
+  const c = D / 2;
+  const halbe = [
+    { links: c, dreh: -c, d: `M${c},${c + R} A${R},${R} 0 0 1 ${c},${c - R}` }, // rechte Hälfte zeigt den gedrehten linken Halbkreis
+    { links: 0, dreh: 0, d: `M${c},${c - R} A${R},${R} 0 0 1 ${c},${c + R}` },
+  ].map((q) => {
+    const hb = lage(h('div', 'd-halb', box), q.links, 0, c, D);
+    const dr = lage(h('div', '', hb), q.dreh, 0, D, D);
+    const sv = s('svg', { viewBox: `0 0 ${D} ${D}`, width: D, height: D }, dr);
+    s('path', { d: q.d, fill: 'none', stroke: farbe, 'stroke-width': sw }, sv);
+    return dr;
+  });
+  const kappe = (el) => { const k = lage(h('div', 'd-kappe', el), c - sw / 2, c - R - sw / 2, sw, sw); k.style.background = farbe; return k; };
+  const anfang = kappe(box);
+  const endeDreh = lage(h('div', '', box), 0, 0, D, D);
+  kappe(endeDreh);
+  const A = 360 * Math.max(0, Math.min(1, anteil));
+  const N = 36;
+  const r = []; const l = []; const e = [];
+  for (let i = 0; i <= N; i++) {
+    const a = A * raus3(i / N);
+    r.push({ transform: `rotate(${Math.min(a, 180).toFixed(2)}deg)` });
+    l.push({ transform: `rotate(${Math.max(0, a - 180).toFixed(2)}deg)` });
+    e.push({ transform: `rotate(${a.toFixed(2)}deg)` });
+  }
+  const opt = { duration: dauer, delay, easing: 'linear' };
+  anim(o, halbe[0], r, opt);
+  anim(o, halbe[1], l, opt);
+  anim(o, endeDreh, e, opt);
+  anim(o, anfang, [{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay, easing: 'linear' });
+  anim(o, endeDreh, [{ opacity: 0 }, { opacity: 1 }], { duration: 120, delay, easing: 'linear' });
+  o.aus.push(box);
+  return box;
+}
+
+// Kleiner Ring mit Anteil (Sonne)
+function kleinerRing(o, rx, ry, anteil, delay) {
+  const spur = lage(h('div', 'd-kappe', ebene), rx - 24, ry - 24, 48, 48);
+  spur.style.border = `6px solid ${SPUR}`;
+  blendeEin(o, spur, delay - 200, 300);
+  if (anteil !== null && anteil > 0) bogen(o, rx, ry, 21, 6, GRUEN, anteil, delay, 900);
+}
+
+// Pille mit Zustandspunkt
+function pille(o, x, y, z, delay, { rechts } = {}) {
+  const p = h('div', 'd-pille inhalt', ebene, z.text);
+  if (rechts) { p.style.right = `${1280 - x}px`; p.style.top = `${y}px`; } else lage(p, x, y);
+  if (z.text === STRICH) p.style.color = GRAU;
+  const hof = h('div', 'd-hof', p); hof.style.background = z.farbe;
+  const pk = h('div', 'd-punkt', p); pk.style.background = z.farbe;
+  if (z.puls) schleife(o, hof, [{ transform: 'scale(1)', opacity: 0.7 }, { transform: 'scale(2.8)', opacity: 0 }], { duration: 1600, delay: delay + 300, easing: 'cubic-bezier(.2,.6,.4,1)' }, 'deko');
+  else hof.style.opacity = '0';
+  auf(o, p, delay);
+  return p;
+}
+
+// Laufende Punkte auf einer waagrechten Speiche (wie in der Übersicht); stufe aus: gleichmäßig verteilt, still
+function fluss(o, x0, x1, y, farbe, n, dauer, delay) {
+  const sp = lage(h('div', 'd-speiche', ebene), x0, y - 1.5, x1 - x0);
+  blendeEin(o, sp, delay - 200, 300);
+  const L = x1 - x0 - 12;
+  for (let i = 0; i < n; i++) {
+    const d = lage(h('div', 'd-fp', ebene), x0 + 6, y);
+    d.style.background = farbe;
+    schleife(o, d, [
+      { transform: 'translateX(0px)', opacity: 0 },
+      { transform: `translateX(${(L * 0.12).toFixed(1)}px)`, opacity: 1, offset: 0.12 },
+      { transform: `translateX(${(L * 0.88).toFixed(1)}px)`, opacity: 1, offset: 0.88 },
+      { transform: `translateX(${L}px)`, opacity: 0 },
+    ], { duration: dauer, delay: delay + i * dauer / n, easing: 'linear' }, 'fluss',
+    () => { d.style.transform = `translateX(${(L * (i + 0.5) / n).toFixed(1)}px)`; d.style.opacity = '1'; });
+    o.aus.push(d);
+  }
+}
+
+// ---------- Symbole (Zeichnung wie in der Übersicht, im 48er-Feld um 0/0)
+function symbol(id, sv, o, ic, IG, ring) {
+  const g = s('g', { fill: 'none', stroke: WEISS, 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, sv);
+  if (ring.zustand === 'fehlt') g.setAttribute('opacity', '0.35');
+  if (id === 'akku') {
+    s('rect', { x: -19, y: -10, width: 34, height: 20, rx: 3.5 }, g);
+    s('rect', { x: 16.5, y: -4.5, width: 3.5, height: 9, rx: 1, fill: WEISS, stroke: 'none' }, g);
+    [0, 1, 2].forEach((i) => {
+      const grund = ring.soc !== null && ring.soc / 100 >= (i + 0.5) / 3 ? 1 : 0.22;
+      const b = s('rect', { x: -15 + i * 9.2, y: -6, width: 7, height: 12, rx: 1.2, fill: WEISS, stroke: 'none', opacity: grund }, g);
+      if (ring.richtung !== 0) {
+        const nr = ring.richtung < 0 ? i : 2 - i;
+        const hell = Math.min(1, grund + 0.6);
+        schleife(o, b, [{ opacity: grund }, { opacity: hell, offset: 0.08 }, { opacity: hell, offset: 0.3 }, { opacity: grund, offset: 0.4 }, { opacity: grund }],
+          { duration: 1150, delay: 700 + nr * 383, easing: 'linear' }, 'deko', () => {});
+      }
+    });
+  } else if (id === 'wp') {
+    s('rect', { x: -19, y: -14, width: 38, height: 27, rx: 4 }, g);
+    s('circle', { cx: -5, cy: -0.5, r: 9, 'stroke-width': 2.1 }, g);
+    [-7, -1, 5].forEach((y) => s('line', { x1: 10, y1: y, x2: 14, y2: y, 'stroke-width': 2.1 }, g));
+    s('line', { x1: -13, y1: 13, x2: -13, y2: 18 }, g);
+    s('line', { x1: 13, y1: 13, x2: 13, y2: 18 }, g);
+    // Lüfterrad als eigene Ebene, damit es sich per transform dreht
+    const e = IG / 48;
+    const RS = 22 * e;
+    const rad = lage(h('div', '', ic), IG / 2 - 5 * e - RS / 2, IG / 2 - 0.5 * e - RS / 2, RS, RS);
+    const rs = s('svg', { viewBox: '-11 -11 22 22', width: RS, height: RS }, rad);
+    for (let i = 0; i < 3; i++) s('ellipse', { cx: 0, cy: -4.5, rx: 2.3, ry: 4.6, fill: WEISS, transform: `rotate(${i * 120})` }, rs);
+    if (ring.w !== null && ring.w > 100) schleife(o, rad, [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 1100, easing: 'linear' }, 'deko', () => {});
+  } else if (id === 'pv') {
+    s('polygon', { points: '-15,3 15,3 19,17 -19,17' }, g);
+    s('line', { x1: -5, y1: 3, x2: -6.4, y2: 17 }, g);
+    s('line', { x1: 5, y1: 3, x2: 6.4, y2: 17 }, g);
+    s('line', { x1: -17, y1: 10, x2: 17, y2: 10 }, g);
+    s('path', { d: 'M-7.5,-2 A7.5,7.5 0 0 1 7.5,-2', fill: WEISS }, g);
+    const an = ring.zustand === 'gibt';
+    for (let i = 0; i < 5; i++) {
+      const w = (-150 + i * 30) * Math.PI / 180;
+      const a = 11.5; const b = a + (an ? 3.2 : 2.2);
+      s('line', { x1: a * Math.cos(w), y1: -2 + a * Math.sin(w), x2: b * Math.cos(w), y2: -2 + b * Math.sin(w), opacity: an ? 1 : 0.45 }, g);
+    }
+  } else if (id === 'netz') {
+    [[0, -20, -11, 20], [0, -20, 11, 20], [-14, -10, 14, -10], [-10, -2, 10, -2], [-6.6, 4, 11, 20], [6.6, 4, -11, 20], [-14, -10, -14, -6], [14, -10, 14, -6]]
+      .forEach((z) => s('line', { x1: z[0], y1: z[1], x2: z[2], y2: z[3] }, g));
+  } else if (id === 'haus') {
+    s('path', { d: 'M-15,0 L0,-14 L15,0 L15,17 L-15,17 Z', fill: WEISS, stroke: 'none' }, g);
+    s('polyline', { points: '-20,2 0,-17 20,2' }, g);
+    s('path', { d: 'M2.5,-5 L-5.5,6 L-0.5,6 L-3,15 L6,3 L1,3 Z', fill: FL, stroke: 'none' }, g);
+  } else if (id === 'wall') {
+    s('path', { d: 'M-16,7 L-12.5,-4 Q-11.5,-8 -7.5,-8 L7.5,-8 Q11.5,-8 12.5,-4 L16,7 L16,14 L-16,14 Z' }, g);
+    s('line', { x1: -12, y1: 1, x2: 12, y2: 1, 'stroke-width': 2.1 }, g);
+    s('circle', { cx: -10, cy: 8, r: 1.9, fill: WEISS, stroke: 'none' }, g);
+    s('circle', { cx: 10, cy: 8, r: 1.9, fill: WEISS, stroke: 'none' }, g);
+    s('rect', { x: -15, y: 14, width: 6, height: 5, rx: 1, fill: WEISS, stroke: 'none' }, g);
+    s('rect', { x: 9, y: 14, width: 6, height: 5, rx: 1, fill: WEISS, stroke: 'none' }, g);
+    s('path', { d: 'M1.5,-21 L-4.5,-13.5 L-0.5,-13.5 L-2.5,-7 L4.5,-15 L0.5,-15 Z', stroke: 'none', fill: ring.w !== null && ring.w > 100 ? ORANGE : '#555' }, g);
+  }
+}
+
+// Held: der Ring aus der Übersicht, groß an seinem neuen Platz gebaut und von der alten Lage aus hineingezogen
+function heldRing(o, id, K, cx, cy, R, ring, icon, mitSpur) {
+  const D = (2 * R * 60) / 54;
+  const box = lage(h('div', 'd-held inhalt', ebene), cx - D / 2, cy - D / 2, D, D);
+  const sv = s('svg', { viewBox: '-60 -60 120 120', width: D, height: D }, box);
+  lage(sv, 0, 0);
+  s('circle', { r: 54, fill: FL }, sv);
+  if (mitSpur) s('circle', { r: 54, fill: 'none', stroke: SPUR, 'stroke-width': 5 }, sv);
+  const farbig = s('circle', { r: 54, fill: 'none', stroke: ring.farbe, 'stroke-width': 5 }, sv);
+  const IG = 120;
+  const ic = lage(h('div', '', box), D / 2 - IG / 2, D / 2 - IG / 2, IG, IG);
+  const isv = s('svg', { viewBox: '-24 -24 48 48', width: IG, height: IG }, ic);
+  lage(isv, 0, 0);
+  symbol(id, isv, o, ic, IG, ring);
+  const s0 = ORT.r / R;
+  const dauer = 720;
+  umkehrbar(o, box, [{ transform: `translate(${(K.x - cx).toFixed(1)}px, ${(K.y - cy).toFixed(1)}px) scale(${s0.toFixed(4)})` },
+    { transform: 'translate(0px, 0px) scale(1)' }], { duration: dauer, easing: RAUS });
+  const f0 = 1.12 / ((IG / 48) * s0);
+  umkehrbar(o, ic, [{ transform: `translate(0px, 0px) scale(${f0.toFixed(4)})` }, { transform: `translate(0px, ${icon.dy}px) scale(${icon.f})` }],
+    { duration: dauer, easing: RAUS });
+  if (mitSpur) umkehrbar(o, farbig, [{ opacity: 1 }, { opacity: 0 }], { duration: 240, delay: 400, easing: 'linear' });
+  o.verbergen.push(...K.ring);
+  return box;
+}
+
+// Beschriftung eines Punktes im Verlauf: ganz über der Kurve (die Fläche darunter gehört zur Kurve), weder Linie
+// noch Fläche noch andere Beschriftungen berührt; unter den möglichen Lagen die nächste am Punkt.
+function platziere(blk, px, py, kurve, belegt, rahmen) {
+  const w = blk.offsetWidth + 8; const hh = blk.offsetHeight + 4;
+  const RAND = 12;
+  let wahl = null; let best = Infinity;
+  for (let x0 = px - w - 160; x0 <= px + 160; x0 += 8) {
+    const x1 = x0 + w;
+    if (x0 < rahmen.x0 || x1 > rahmen.x1) continue;
+    // höchster Punkt der Kurve unter dem Kasten (mit Rand)
+    let oben = Infinity;
+    for (const [x, y] of kurve) if (x >= x0 - RAND && x <= x1 + RAND && y < oben) oben = y;
+    const y0 = Math.min(oben - RAND - hh, py - 18 - hh);
+    if (y0 < rahmen.y0) continue;
+    const box = { x0, x1, y0, y1: y0 + hh };
+    if (belegt.some((q) => q.x0 < box.x1 && q.x1 > box.x0 && q.y0 < box.y1 && q.y1 > box.y0)) continue;
+    const d = Math.hypot((x0 + x1) / 2 - px, box.y1 - py);
+    if (d < best) { best = d; wahl = box; }
+  }
+  // Notfall (kommt wegen der Luft über dem höchsten Wert nicht vor): ganz oben über dem Punkt
+  if (!wahl) { const x0 = Math.max(rahmen.x0, Math.min(rahmen.x1 - w, px - w / 2)); wahl = { x0, x1: x0 + w, y0: rahmen.y0, y1: rahmen.y0 + hh }; }
+  blk.style.left = `${wahl.x0 + 4}px`; blk.style.top = `${wahl.y0 + 2}px`; blk.style.width = `${w - 8}px`;
+  const mitte = (wahl.x0 + wahl.x1) / 2;
+  blk.classList.add(Math.abs(mitte - px) < w / 4 ? 'mitte' : mitte < px ? 'rechts' : 'x');
+  belegt.push(wahl);
+}
+
+// Verlauf wie beim Speicher: Gitter, Achsen, Kurve mit Fläche, die sich mit einem Stift von links nach rechts
+// zeichnet; Beschriftungen erscheinen, wenn der Stift vorbeikommt
+function bezier([x1, y1, x2, y2]) {
+  const b = (a1, a2, t) => 3 * a1 * t * (1 - t) ** 2 + 3 * a2 * t * t * (1 - t) + t ** 3;
+  const tafel = [];
+  for (let i = 0; i <= 400; i++) { const t = i / 400; tafel.push([b(x1, x2, t), b(y1, y2, t)]); }
+  return (p) => { for (const [x, y] of tafel) if (y >= p) return x; return 1; };
+}
+function verlauf(o, v, { X, Y, W, H, titelX = X - 72 }) {
+  const titel = lage(h('div', 'd-klein', ebene, v.titel), titelX, 104);
+  auf(o, titel, 240, 10);
+  const xz = (t) => X + (Math.max(0, Math.min(v.hMax, t)) / v.hMax) * W;
+  const yz = (x) => Y + H - (Math.max(0, Math.min(v.ymax, x)) / v.ymax) * H;
+  const gitter = [];
+  for (let x = 0; x <= v.ymax + 1e-9; x += v.schritt) {
+    gitter.push(lage(h('div', 'd-gitter', ebene), X, yz(x) - 1, W));
+    gitter.push(lage(h('div', 'd-achse rechts', ebene, v.achse(Math.round(x * 10) / 10)), X - 84, yz(x) - 9, 70));
+  }
+  const belegt = [];
+  for (const mk of v.marken) {
+    gitter.push(lage(h('div', 'd-gitter', ebene), xz(mk[0]) - 1, Y, 2, H));
+    gitter.push(lage(h('div', 'd-achse mitte', ebene, mk[1]), xz(mk[0]), Y + H + 18));
+    belegt.push({ x0: xz(mk[0]) - 22, x1: xz(mk[0]) + 22, y0: Y + H + 14, y1: Y + H + 40 });
+  }
+  gitter.forEach((g) => blendeEin(o, g, 260, 360));
+  const RAND = 14;
+  const FW = W + 2 * RAND; const FH = H + 2 * RAND;
+  const fenster = lage(h('div', 'd-fenster inhalt', ebene), X - RAND, Y - RAND, FW, FH);
+  const innen = lage(h('div', '', fenster), 0, 0, FW, FH);
+  const sv = s('svg', { viewBox: `0 0 ${FW} ${FH}`, width: FW, height: FH }, innen);
+  lage(sv, 0, 0);
+  const defs = s('defs', {}, sv);
+  const id = `dFl${Math.random().toString(36).slice(2, 8)}`;
+  const lg = s('linearGradient', { id, x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
+  s('stop', { offset: '0', 'stop-color': WEISS, 'stop-opacity': 0.16 }, lg);
+  s('stop', { offset: '1', 'stop-color': WEISS, 'stop-opacity': 0 }, lg);
+  const pt = v.punkte.map((q) => [xz(q[0]) - X + RAND, yz(q[1]) - Y + RAND]);
+  const linie = `M${pt.map((q) => `${q[0].toFixed(1)},${q[1].toFixed(1)}`).join(' L')}`;
+  s('path', { d: `${linie} L${pt[pt.length - 1][0].toFixed(1)},${H + RAND} L${pt[0][0].toFixed(1)},${H + RAND} Z`, fill: `url(#${id})` }, sv);
+  s('path', { d: linie, fill: 'none', stroke: WEISS, 'stroke-width': 3, 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, sv);
+  const START = 560; const DAUER = 1500;
+  const ease = `cubic-bezier(${ZEICHNEN.join(',')})`;
+  anim(o, fenster, [{ transform: `translateX(${-FW}px)` }, { transform: 'translateX(0px)' }], { duration: DAUER, delay: START, easing: ease });
+  anim(o, innen, [{ transform: `translateX(${FW}px)` }, { transform: 'translateX(0px)' }], { duration: DAUER, delay: START, easing: ease });
+  o.aus.push(fenster);
+  // Kurve in Bühnenmaßen (dicht abgetastet) für Stift und Platzwahl
+  const pb = pt.map((q) => [q[0] + X - RAND, q[1] + Y - RAND]);
+  const kurve = [];
+  for (let i = 1; i < pb.length; i++) {
+    const [ax, ay] = pb[i - 1]; const [bx, by] = pb[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 3));
+    for (let k = 0; k <= n; k++) kurve.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]);
+  }
+  const kurveY = (x) => {
+    for (let i = 1; i < pb.length; i++) {
+      if (pb[i][0] >= x) {
+        const a = pb[i - 1]; const b = pb[i];
+        const f = b[0] > a[0] ? (x - a[0]) / (b[0] - a[0]) : 1;
+        return a[1] + (b[1] - a[1]) * f;
+      }
+    }
+    return pb[pb.length - 1][1];
+  };
+  const x0 = pb[0][0]; const x1 = pb[pb.length - 1][0];
+  const stift = lage(h('div', '', ebene), 0, 0);
+  h('div', 'd-hofstift', stift);
+  h('div', 'd-stift', stift);
+  const N = 80; const kf = [];
+  for (let i = 0; i <= N; i++) {
+    const kante = X - RAND + (FW * i) / N;
+    const x = Math.max(x0, Math.min(x1, kante));
+    kf.push({ transform: `translate(${x.toFixed(1)}px, ${kurveY(x).toFixed(1)}px)`, opacity: i === 0 || i >= N - 4 ? 0 : 1 });
+  }
+  anim(o, stift, kf, { duration: DAUER, delay: START, easing: ease });
+  o.aus.push(stift);
+  const zeit = bezier(ZEICHNEN);
+  const wann = (x) => START + DAUER * zeit((x - (X - RAND)) / FW);
+  const rahmen = { x0: X - 4, x1: X + W + 18, y0: Y - 38, y1: Y + H + 44 };
+  for (const b of v.beschriftungen) {
+    const [px, py] = pb[b.i];
+    const pk = lage(h('div', 'd-punktmarke', ebene), px, py);
+    const blk = wert(o, ebene, 0, 0, { zahl: b.zahl, einheit: b.einheit, name: b.name, grau: false, pfeil: '' }, { gr: 34 });
+    blk.classList.add('d-etikett');
+    platziere(blk, px, py, kurve, belegt, rahmen);
+    const d = wann(px);
+    anim(o, pk, [{ opacity: 0, transform: 'scale(0.2)' }, { opacity: 1, transform: 'scale(1)' }], { duration: 360, delay: d, easing: RAUS });
+    o.aus.push(pk);
+    o.spaeter.push([blk, d + 60]);
+  }
+}
+
+// Ring links mit Verlauf rechts, oder ohne Verlauf mittig mit den Werten darunter
+const MIT = { cx: 250, cy: 384, R: 150 };
+const OHNE = { cx: 640, cy: 318, R: 150 };
+
+// ---------- Ansichten
+const BAU = {};
+
+BAU.speicher = (o, m, T) => {
+  const K = T.knoten.akku;
+  const L = m.verlauf ? MIT : OHNE;
+  heldRing(o, 'akku', K, L.cx, L.cy, L.R, m.ring, { dy: -82, f: 0.62 }, true);
+  if (m.bogen) bogen(o, L.cx, L.cy, L.R, 14, m.bogen.farbe, m.bogen.anteil, 420, 1150);
+  const n = o.reihe;
+  n.push(wert(o, ebene, L.cx, L.cy - 38, m.werte.haupt, { gr: 104, ausr: 'mitte', breite: 260, fett: 800, schluessel: 'haupt' }));
+  if (m.verlauf) {
+    n.push(wert(o, ebene, 160, 636, m.werte.inhalt, { ausr: 'mitte', breite: 210, schluessel: 'inhalt' }));
+    n.push(wert(o, ebene, 362, 636, m.werte.leistung, { ausr: 'mitte', breite: 180, schluessel: 'leistung' }));
+    verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 338 });
+    n.push(wert(o, ebene, 572, 636, m.werte.geladen, { schluessel: 'geladen' }));
+    n.push(wert(o, ebene, 836, 636, m.werte.entladen, { schluessel: 'entladen' }));
+  } else {
+    ['inhalt', 'leistung', 'geladen', 'entladen'].forEach((k, i) => {
+      n.push(wert(o, ebene, 640 + (i - 1.5) * 250, 560, m.werte[k], { ausr: 'mitte', breite: 240, schluessel: k }));
+    });
+  }
+  return { ursprung: K };
+};
+
+BAU.pv = (o, m, T) => {
+  const K = T.knoten.pv;
+  const L = m.verlauf ? MIT : OHNE;
+  heldRing(o, 'pv', K, L.cx, L.cy, L.R, m.ring, { dy: -82, f: 0.62 }, false);
+  const n = o.reihe;
+  n.push(wert(o, ebene, L.cx, L.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt' }));
+  if (m.verlauf) {
+    n.push(wert(o, ebene, L.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
+    verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 338 });
+    n.push(wert(o, ebene, 572, 636, m.werte.erwartetHeute, { schluessel: 'erwartetHeute' }));
+    n.push(wert(o, ebene, 836, 636, m.werte.erwartetMorgen, { schluessel: 'erwartetMorgen' }));
+  } else {
+    ['heute', 'erwartetHeute', 'erwartetMorgen'].forEach((k, i) => {
+      n.push(wert(o, ebene, 640 + (i - 1) * 260, 560, m.werte[k], { ausr: 'mitte', breite: 250, schluessel: k }));
+    });
+  }
+  return { ursprung: K };
+};
+
+BAU.netz = (o, m, T) => {
+  const K = T.knoten.netz;
+  const L = m.verlauf ? MIT : OHNE;
+  heldRing(o, 'netz', K, L.cx, L.cy, L.R, m.ring, { dy: -84, f: 0.58 }, false);
+  const n = o.reihe;
+  n.push(wert(o, ebene, L.cx, L.cy - 34, m.werte.haupt, { gr: 84, ausr: 'mitte', breite: 290, fett: 800, schluessel: 'haupt' }));
+  const phasen = (y, mitte) => ['l1', 'l2', 'l3'].forEach((k, i) => {
+    n.push(wert(o, ebene, mitte + (i - 1) * 104, y, m.werte[k], { gr: 34, ausr: 'mitte', breite: 100, schluessel: k }));
+  });
+  if (m.verlauf) {
+    phasen(636, L.cx);
+    verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 338 });
+    n.push(wert(o, ebene, 572, 636, m.werte.preis, { schluessel: 'preis' }));
+    n.push(wert(o, ebene, 790, 636, m.werte.bezug, { schluessel: 'bezug' }));
+    n.push(wert(o, ebene, 1020, 636, m.werte.eingespeist, { schluessel: 'eingespeist' }));
+  } else {
+    ['preis', 'bezug', 'eingespeist'].forEach((k, i) => {
+      n.push(wert(o, ebene, 640 + (i - 1) * 270, 540, m.werte[k], { ausr: 'mitte', breite: 260, schluessel: k }));
+    });
+    phasen(660, 640);
+  }
+  return { ursprung: K };
+};
+
+BAU.wallbox = (o, m, T) => {
+  const K = T.knoten.wall;
+  heldRing(o, 'wall', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -82, f: 0.62 }, false);
+  const n = o.reihe;
+  n.push(wert(o, ebene, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt' }));
+  n.push(wert(o, ebene, MIT.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
+  // Je Ladepunkt eine Zeile: Name und Zustand, darunter Leistung, Auto, Modus; dann diese Ladung und heute
+  const X = 572; const Y0 = 112; const Hges = 600;
+  const zeile = m.punkte.length ? Math.min(300, Hges / m.punkte.length) : 0;
+  m.punkte.forEach((p, i) => {
+    const y = Y0 + i * zeile;
+    if (i > 0) { const st = lage(h('div', 'd-strich', ebene), X, y - 22, 1240 - X); o.aus.push(st); blendeEin(o, st, 420, 400); }
+    const name = lage(h('div', 'd-zeilenname inhalt', ebene, p.name), X, y);
+    n.push(name);
+    pille(o, 1240, y - 6, p.zustand, 320 + i * 80, { rechts: true });
+    const k = (x) => `p${i}.${x}`;
+    n.push(wert(o, ebene, X, y + 58, p.werte.leistung, { gr: 44, schluessel: k('leistung') }));
+    n.push(wert(o, ebene, X + 236, y + 64, p.werte.auto, { gr: 34, schluessel: k('auto') }));
+    n.push(wert(o, ebene, X + 470, y + 64, p.werte.modus, { gr: 34, schluessel: k('modus') }));
+    if (zeile >= 240) {
+      n.push(wert(o, ebene, X, y + 160, p.werte.ladung, { gr: 34, schluessel: k('ladung') }));
+      n.push(wert(o, ebene, X + 236, y + 160, p.werte.heute, { gr: 34, schluessel: k('heute') }));
+    }
+  });
+  return { ursprung: K };
+};
+
+BAU.haus = (o, m, T) => {
+  const K = T.knoten.haus;
+  heldRing(o, 'haus', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -82, f: 0.62 }, false);
+  const n = o.reihe;
+  n.push(wert(o, ebene, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 300, fett: 800, schluessel: 'haupt' }));
+  n.push(wert(o, ebene, MIT.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
+  // Aufteilung des ganzen Verbrauchs: groß die Summe, darunter ein Balken aus vier Teilen und die Teile mit Farbmarke
+  const X = 572; const BW = 650; const BY = 236; const BH = 20;
+  n.push(wert(o, ebene, X, 112, m.werte.gesamt, { gr: 60, schluessel: 'gesamt' }));
+  const balken = lage(h('div', 'd-balken inhalt', ebene), X, BY, BW, BH);
+  blendeEin(o, balken, 380, 300);
+  let x = 0;
+  const LUECKE = 4;
+  const sichtbar = m.teile.filter((t) => t.anteil > 0);
+  sichtbar.forEach((t, i) => {
+    const bw = Math.max(0, BW * t.anteil - (i < sichtbar.length - 1 ? LUECKE : 0));
+    const f = lage(h('div', 'd-fuell', balken), x, 0, bw, BH);
+    f.style.background = t.farbe;
+    f.style.borderRadius = '0';
+    f.style.transformOrigin = '0 0';
+    anim(o, f, [{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 700, delay: 520 + i * 120, easing: RAUS });
+    x += BW * t.anteil;
+  });
+  m.teile.forEach((t, i) => {
+    const px = X + (i % 2) * 330; const py = 300 + Math.floor(i / 2) * 116;
+    const marke = lage(h('div', 'd-farbmarke', ebene), px, py + 14, 14, 14);
+    marke.style.background = t.farbe;
+    auf(o, marke, 360 + i * 55);
+    n.push(wert(o, ebene, px + 28, py, t.wert, { schluessel: `teil${i}` }));
+  });
+  // Sonnenanteil
+  const strich = lage(h('div', 'd-strich', ebene), X, 560, BW);
+  o.aus.push(strich);
+  blendeEin(o, strich, 420, 400);
+  kleinerRing(o, X + 24, 636 + 20, m.sonne, 900);
+  n.push(wert(o, ebene, X + 64, 636, m.werte.sonne, { schluessel: 'sonne' }));
+  return { ursprung: K };
+};
+
+BAU.wp = (o, m, T) => {
+  const K = T.knoten.wp;
+  const cx = 640; const cy = 318; const R = 142;
+  heldRing(o, 'wp', K, cx, cy, R, m.ring, { dy: -72, f: 0.66 }, false);
+  const n = o.reihe;
+  n.push(wert(o, ebene, cx, cy - 30, m.werte.cop, { gr: 92, ausr: 'mitte', breite: 240, fett: 800, schluessel: 'cop' }));
+  n.push(wert(o, ebene, 200, cy - 46, m.werte.strom, { gr: 60, ausr: 'mitte', breite: 260, schluessel: 'strom' }));
+  n.push(wert(o, ebene, 1080, cy - 46, m.werte.waerme, { gr: 60, ausr: 'mitte', breite: 260, schluessel: 'waerme' }));
+  if (m.stromFliesst) fluss(o, 336, cx - R - 18, cy, ORANGE, 3, 1500, 760);
+  if (m.waermeFliesst) fluss(o, cx + R + 18, 944, cy, m.alt ? GRAU : WEISS, 3, 1500, 900);
+  const pl = lage(h('div', 'd-pille ohne inhalt', ebene, m.betriebsart), cx - 90, cy + R + 34, 180);
+  pl.style.textAlign = 'center';
+  if (m.alt || m.betriebsart === STRICH) pl.style.color = GRAU;
+  o.felder.betriebsart = { text: pl };
+  n.push(pl);
+  const strich = lage(h('div', 'd-strich', ebene), 40, 590, 1200);
+  o.aus.push(strich);
+  blendeEin(o, strich, 420, 400);
+  ['vorlauf', 'ruecklauf', 'aussen', 'verdichter', 'warmwasser', 'abtauen'].forEach((k, i) => {
+    n.push(wert(o, ebene, 140 + i * 200, 634, m.werte[k], { gr: 48, ausr: 'mitte', breite: 190, schluessel: k }));
+  });
+  return { ursprung: K };
+};
+
+BAU.auto = (o, m, T) => {
+  const i = m.nr;
+  if (i < 0 || i >= ORT.autoY.length) return null;
+  const ar = m.seiten;
+  // Bild: groß links, ganz und unverzerrt mit Luft zum Rand, von der Lage in der Übersicht aus hineingezogen
+  const FX = 36; const FB = 660; const FY = 104; const FH = 404;
+  const fw = Math.min(FB, FH * ar); const fh = fw / ar; const fx = FX + (FB - fw) / 2; const fy = FY + FH - fh;
+  // in der Übersicht: preserveAspectRatio meet im Feld autoB × autoH
+  const sw = Math.min(ORT.autoB, ORT.autoH * ar); const sh = sw / ar;
+  const sx = ORT.autoX + (ORT.autoB - sw) / 2; const sy = ORT.autoY[i] + (ORT.autoH - sh) / 2;
+  const schatten = lage(h('div', 'd-schatten', ebene), fx + 30, fy + fh - 58, fw - 60, 92);
+  blendeEin(o, schatten, 380, 500);
+  const img = lage(h('img', 'd-held auto inhalt', ebene), fx, fy, fw, fh);
+  img.alt = '';
+  img.draggable = false;
+  if (m.bild) img.src = `/bild/${m.bild}.png`;
+  if (m.alt) img.style.opacity = '1';
+  umkehrbar(o, img, [{ transform: `translate(${(sx - fx).toFixed(1)}px, ${(sy - fy).toFixed(1)}px) scale(${(sw / fw).toFixed(4)})` },
+    { transform: 'translate(0px, 0px) scale(1)' }], { duration: 740, easing: RAUS });
+  o.verbergen.push(T.autos[i].g);
+
+  const n = o.reihe;
+  const XR = 784;
+  pille(o, XR, 110, m.zustand, 300);
+  n.push(wert(o, ebene, XR - 6, 174, m.werte.soc, { gr: 150, fett: 800, schluessel: 'soc' }));
+  n.push(wert(o, ebene, XR, 336, m.werte.km, { gr: 40, schluessel: 'km' }));
+  const strich = lage(h('div', 'd-strich', ebene), XR, 436, 1240 - XR);
+  o.aus.push(strich);
+  blendeEin(o, strich, 420, 400);
+  const XR2 = 1024;
+  n.push(wert(o, ebene, XR, 468, m.werte.leistung, { gr: 40, schluessel: 'leistung' }));
+  n.push(wert(o, ebene, XR2, 468, m.werte.ziel, { gr: 40, schluessel: 'ziel' }));
+  n.push(wert(o, ebene, XR, 572, m.werte.plan, { gr: 40, schluessel: 'plan' }));
+  n.push(wert(o, ebene, XR, 678, m.werte.kmstand, { gr: 40, schluessel: 'kmstand' }));
+  n.push(wert(o, ebene, XR2, 678, m.werte.stand, { gr: 40, schluessel: 'stand' }));
+
+  // Ladebalken mit Ladeziel unter dem Bild
+  const BX = 40; const BY = 552; const BW = 660; const BH = 12;
+  const balken = lage(h('div', 'd-balken inhalt', ebene), BX, BY, BW, BH);
+  const soc = m.balken.soc;
+  const fuellW = soc === null ? 0 : (BW * Math.max(0, Math.min(100, soc))) / 100;
+  const fuell = lage(h('div', 'd-fuell', balken), 0, 0, fuellW, BH);
+  fuell.style.background = m.balken.farbe;
+  blendeEin(o, balken, 420, 300);
+  anim(o, fuell, [{ transform: `translateX(${-fuellW}px)` }, { transform: 'translateX(0px)' }], { duration: 1000, delay: 520, easing: RAUS });
+  if (m.laedt && fuellW > 80) {
+    const glanz = lage(h('div', 'd-glanz', fuell), 0, 0, undefined, BH);
+    schleife(o, glanz, [{ transform: 'translateX(-70px)', opacity: 0 }, { transform: `translateX(${(fuellW * 0.5).toFixed(0)}px)`, opacity: 1, offset: 0.5 },
+      { transform: `translateX(${fuellW}px)`, opacity: 0 }], { duration: 2000, delay: 1600, easing: 'linear' }, 'deko');
+  }
+  if (m.balken.ziel !== null) {
+    const mx = BX + (BW * Math.max(0, Math.min(100, m.balken.ziel))) / 100;
+    const mk = lage(h('div', 'd-marke', ebene), mx - 1.5, BY - 10, 3, BH + 20);
+    blendeEin(o, mk, 900, 300);
+    const ml = lage(h('div', 'd-achse mitte', ebene, 'Ziel'), mx, BY + BH + 20);
+    blendeEin(o, ml, 950, 300);
+  }
+  // Diese Ladung: angesteckt mit Werten, sonst „nicht angesteckt“
+  const kopfL = lage(h('div', 'd-zeilenname inhalt', ebene, 'Diese Ladung'), BX, 636);
+  n.push(kopfL);
+  if (m.ladungText) {
+    n.push(lage(h('div', 'd-klein inhalt', ebene, m.ladungText), BX, 690));
+  } else {
+    n.push(wert(o, ebene, BX, 678, m.werte.ladungWh, { gr: 40, schluessel: 'ladungWh' }));
+    n.push(wert(o, ebene, BX + 226, 678, m.werte.ladungEur, { gr: 40, schluessel: 'ladungEur' }));
+    kleinerRing(o, BX + 476, 698, m.sonne, 900);
+    n.push(wert(o, ebene, BX + 516, 678, m.werte.ladungSonne, { gr: 40, schluessel: 'ladungSonne' }));
+  }
+  return { ursprung: { x: sx + sw / 2, y: sy + sh / 2 } };
+};
+
+// ---------- Öffnen, Mitlaufen und Schließen
+function kopfzeile(o, titel) {
+  const z = h('div', 'd-zurueck', ebene);
+  const k = h('div', 'd-knopf', z);
+  const sv = s('svg', { viewBox: '0 0 24 24', width: 24, height: 24 }, k);
+  s('polyline', { points: '15,4 7,12 15,20', fill: 'none', stroke: WEISS, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, sv);
+  anim(o, z, [{ opacity: 0, transform: 'translateX(-14px)' }, { opacity: 1, transform: 'translateX(0px)' }], { duration: 420, delay: 160, easing: RAUS });
+  o.aus.push(z);
+  const t = h('div', 'd-titel', ebene, titel);
+  anim(o, t, [{ opacity: 0, transform: 'translateX(-10px)' }, { opacity: 1, transform: 'translateX(0px)' }], { duration: 420, delay: 230, easing: RAUS });
+  o.aus.push(t);
+}
+
+// Baut eine Ansicht in die Ebene; still = ohne Bewegung (Stufe aus oder Neubau beim Mitlaufen)
+function baueAnsicht(o, m, T) {
+  ebene.textContent = '';
+  Object.assign(o, { anims: [], umkehr: [], aus: [], verbergen: [], reihe: [], spaeter: [], felder: {}, schleifen: [] });
+  const bau = BAU[m.art](o, m, T);
+  if (!bau) return null;
+  kopfzeile(o, m.titel);
+  o.reihe.forEach((el, i) => auf(o, el, 300 + i * 55));
+  o.spaeter.forEach(([el, d]) => auf(o, el, d, 10));
+  // Meldung wie in der Übersicht (z. B. „Anzeige ohne Verbindung“, „Werte werden geholt“)
+  const meld = lage(h('div', 'd-meldung', ebene, m.meldung), 40, 770);
+  o.felder.meldung = { text: meld };
+  o.form = form(m);
+  for (const e of o.verbergen) e.style.visibility = 'hidden';
+  return bau;
+}
+
+function oeffne(art, arg, gefroren) {
+  if (offen || !stand || !BAU[art]) return null;
+  const T = teile();
+  if (!T) return null;
+  const m = baueDetail(stand, art, arg);
+  if (!m) return null;
+  ebene.hidden = false;
+  const still = !gefroren && stufe === 'aus';
+  const o = { art, arg, gefroren, still, bereit: false, verdeckt: false, zu: false };
+  offen = o;
+  let bau = null;
+  try { bau = baueAnsicht(o, m, T); } catch (e) { console.error('Detailansicht:', e); }
+  if (!bau) { aufraeumen(); return null; }
+  uebersicht.style.transformOrigin = `${bau.ursprung.x.toFixed(0)}px ${bau.ursprung.y.toFixed(0)}px`;
+  umkehrbar(o, uebersicht, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0.25, transform: 'scale(0.95)', offset: 0.4 }, { opacity: 0, transform: 'scale(0.9)' }],
+    { duration: 520, easing: 'cubic-bezier(.3,.6,.3,1)' });
+  if (!gefroren) {
+    if (still) { o.bereit = true; o.verdeckt = true; uebersicht.style.visibility = 'hidden'; } else {
+      setTimeout(() => { if (offen === o) o.bereit = true; }, 600);
+      setTimeout(() => { if (offen === o && !o.zu) { o.verdeckt = true; uebersicht.style.visibility = 'hidden'; } }, 700);
+    }
+    wecker();
+  }
+  return o;
+}
+
+// Neuer Stand bei offener Ansicht: Texte tauschen; geänderter Aufbau: ohne Bewegung neu bauen
+function auffrischen() {
+  const o = offen;
+  const m = baueDetail(stand, o.art, o.arg);
+  if (!m) { schliesse(false); return; }
+  if (form(m) !== o.form) {
+    const T = teile();
+    if (!T) return;
+    for (const x of o.anims) x.cancel();
+    for (const e of o.verbergen) e.style.visibility = '';
+    o.still = true;
+    try { baueAnsicht(o, m, T); } catch (e) { console.error('Detailansicht:', e); }
+    endzustand(uebersicht, [{ opacity: 0, transform: 'scale(0.9)' }]);
+    o.umkehr.push({ el: uebersicht, frames: [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.9)' }] });
+    return;
+  }
+  const werte = { ...m.werte };
+  (m.punkte || []).forEach((p, i) => { for (const k in p.werte) werte[`p${i}.${k}`] = p.werte[k]; });
+  (m.teile || []).forEach((t, i) => { werte[`teil${i}`] = t.wert; });
+  for (const k in o.felder) {
+    const f = o.felder[k];
+    if (f.zl && werte[k]) setzeWert(f, werte[k]);
+  }
+  if (o.felder.meldung && o.felder.meldung.text.textContent !== m.meldung) o.felder.meldung.text.textContent = m.meldung;
+  if (o.felder.betriebsart) o.felder.betriebsart.text.firstChild.textContent = m.betriebsart;
+}
+
+function schliesse(gefroren) {
+  const o = offen;
+  if (!o || o.zu) return [];
+  o.zu = true;
+  clearTimeout(wTimer);
+  o.verdeckt = false;
+  uebersicht.style.visibility = '';
+  if (!gefroren && stufe === 'aus') { aufraeumen(); return []; }
+  const zuA = [];
+  const a = (el, frames, opt) => { const x = el.animate(frames, { fill: 'both', ...opt }); zuA.push(x); return x; };
+  for (const el of o.aus) a(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'linear' });
+  for (const { el, frames } of o.umkehr) a(el, umdrehen(frames), { duration: 540, delay: 60, easing: WEICH });
+  o.zuAnims = zuA;
+  if (!gefroren) Promise.all(zuA.map((x) => x.finished)).then(() => { if (offen === o) aufraeumen(); }, () => {});
+  return zuA;
+}
+
+function aufraeumen() {
+  const o = offen;
+  if (!o) return;
+  for (const x of o.anims) x.cancel();
+  for (const x of o.schleifen) if (x.a) x.a.cancel();
+  for (const x of o.zuAnims || []) x.cancel();
+  for (const e of o.verbergen) e.style.visibility = '';
+  uebersicht.style.visibility = '';
+  uebersicht.style.transformOrigin = '';
+  uebersicht.style.transform = '';
+  uebersicht.style.opacity = '';
+  ebene.textContent = '';
+  ebene.hidden = true;
+  offen = null;
+  clearTimeout(wTimer);
+}
+
+// Flur-Tablet: nach 60 s ohne Berührung zurück zur Übersicht
+function wecker() {
+  clearTimeout(wTimer);
+  wTimer = setTimeout(() => schliesse(false), LEERLAUF_MS);
+}
+
+// ---------- Tippen
+const RINGE = { akku: 'speicher', wp: 'wp', pv: 'pv', netz: 'netz', wall: 'wallbox', haus: 'haus' };
+function treffer(p) {
+  const T = teile();
+  if (!T || !stand) return;
+  for (const id in T.knoten) {
+    const k = T.knoten[id];
+    if (Math.hypot(p.x - k.x, p.y - k.y) <= 80 && RINGE[id]) { oeffne(RINGE[id], null, false); return; }
+  }
+  const autos = Array.isArray(stand.autos) ? stand.autos : [];
+  for (let i = 0; i < ORT.autoY.length; i++) {
+    const y = ORT.autoY[i];
+    if (p.x >= ORT.autoX - 10 && p.x <= ORT.autoRechts + 20 && p.y >= y - 4 && p.y <= y + ORT.autoH + 4 && autos[i]) {
+      oeffne('auto', autos[i].name, false);
+      return;
+    }
+  }
+}
+
+let unten = null;
+buehne.addEventListener('pointerdown', (e) => {
+  unten = { x: e.clientX, y: e.clientY };
+  if (offen) wecker();
+});
+buehne.addEventListener('pointerup', (e) => {
+  if (!unten || festT !== null) return;
+  const d = Math.hypot(e.clientX - unten.x, e.clientY - unten.y);
+  unten = null;
+  if (d > 24 * mass.k) return;
+  if (offen) {
+    if (!offen.bereit || offen.zu) return;
+    const ziel = e.target instanceof Element ? e.target : null;
+    const zurueck = ziel && ziel.closest('.d-zurueck');
+    const inhalt = ziel && ziel.closest('.inhalt');
+    if (zurueck || !inhalt) schliesse(false);
+    return;
+  }
+  treffer({ x: (e.clientX - mass.x) / mass.k, y: (e.clientY - mass.y) / mass.k });
+});
+

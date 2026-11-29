@@ -1,4 +1,4 @@
-/* Nur Grundlegendes: schwarzer Grund, das Bild füllt das Fenster, Schrift */
+/* Schwarzer Grund, Bühne in der Entwurfsfläche 1280 × 800 (wird per JS auf das Fenster skaliert), Schrift */
 @font-face {
   font-family: Outfit;
   src: url('/schrift/outfit.woff2') format('woff2');
@@ -9,7 +9,69 @@
 :root { color-scheme: dark; }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 100%; height: 100%; overflow: hidden; background: #000; color: #fff;
-  font-family: Outfit, system-ui, sans-serif; }
+  font-family: Outfit, system-ui, sans-serif; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
 svg, img { forced-color-adjust: none; }
-svg { display: block; width: 100vw; height: 100vh; background: #000; }
+svg { display: block; }
 svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
+
+#buehne { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0; overflow: hidden;
+  background: #000; touch-action: manipulation; }
+#bild { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; background: #000; }
+#kopf { position: absolute; left: 0; top: 0; width: 1280px; height: 86px; pointer-events: none; }
+#detail { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; }
+#detail[hidden] { display: none; }
+
+/* ---------- Detailansichten: alles absolut in der Entwurfsfläche, bewegt wird nur transform und opacity */
+#detail div, #detail img, #detail svg { position: absolute; }
+#detail .d-wert div { position: static; }
+.d-zurueck { left: 10px; top: 2px; width: 86px; height: 82px; }
+.d-zurueck .d-knopf { left: 16px; top: 14px; width: 54px; height: 54px; border-radius: 50%; background: #1c1c1c; border: 2px solid #3a3a3a; }
+.d-zurueck svg { left: 13px; top: 13px; width: 24px; height: 24px; }
+.d-titel { left: 100px; top: 27px; font-size: 25px; font-weight: 600; line-height: 30px; color: #fff; white-space: nowrap;
+  max-width: 370px; overflow: hidden; text-overflow: ellipsis; }
+
+.d-wert { white-space: nowrap; line-height: 1; }
+.d-wert.mitte { text-align: center; }
+.d-wert.rechts { text-align: right; }
+.d-zahl { font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.d-zahl .e { font-weight: 400; color: #8e8e8e; font-size: 0.46em; margin-left: 0.2em; letter-spacing: 0; }
+.d-zahl .p { margin-right: 0.18em; }
+.d-zahl .e.grad { font-size: 0.5em; vertical-align: 0.62em; margin-left: 0.04em; }
+.d-zahl.grau { color: #8e8e8e; }
+.d-zahl.leicht { font-weight: 400; color: #6e6e6e; }
+.d-name { color: #8e8e8e; font-size: 20px; margin-top: 12px; line-height: 1; }
+.d-klein { color: #8e8e8e; font-size: 20px; line-height: 1; white-space: nowrap; }
+.d-zeilenname { color: #fff; font-size: 22px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.d-meldung { color: #8e8e8e; font-size: 15px; line-height: 1; white-space: nowrap; }
+.d-farbmarke { border-radius: 4px; }
+
+.d-strich { height: 2px; background: #222; }
+.d-gitter { height: 2px; background: #1a1a1a; }
+.d-held { transform-origin: 50% 50%; }
+.d-held.auto { transform-origin: 0 0; object-fit: contain; }
+.d-schatten { border-radius: 50%; background: radial-gradient(closest-side, rgba(255,255,255,0.10), rgba(255,255,255,0.035) 55%, rgba(255,255,255,0) 100%); }
+
+.d-pille { height: 44px; border-radius: 22px; background: #1c1c1c; padding: 0 20px 0 44px; font-size: 21px; line-height: 44px;
+  font-weight: 600; color: #fff; white-space: nowrap; }
+.d-pille.ohne { padding-left: 20px; }
+.d-pille .d-punkt { left: 18px; top: 15px; width: 14px; height: 14px; border-radius: 50%; }
+.d-pille .d-hof { left: 18px; top: 15px; width: 14px; height: 14px; border-radius: 50%; }
+
+.d-balken { border-radius: 6px; background: #262626; overflow: hidden; }
+.d-balken .d-fuell { left: 0; top: 0; border-radius: 6px; }
+.d-glanz { top: 0; width: 70px; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0.55), rgba(255,255,255,0)); }
+.d-marke { width: 3px; border-radius: 2px; background: #fff; }
+
+.d-halb { overflow: hidden; }
+.d-kappe { border-radius: 50%; }
+.d-fenster { overflow: hidden; }
+.d-stift { width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; }
+.d-hofstift { width: 44px; height: 44px; margin: -22px 0 0 -22px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255,255,255,0.35), rgba(255,255,255,0)); }
+.d-punktmarke { width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #000; border: 3px solid #fff; }
+.d-achse { color: #6e6e6e; font-size: 17px; line-height: 1; white-space: nowrap; }
+.d-achse.mitte { text-align: center; width: 60px; margin-left: -30px; }
+.d-achse.rechts { text-align: right; }
+.d-speiche { height: 3px; border-radius: 2px; background: #8a8a8a; }
+.d-fp { width: 11px; height: 11px; margin: -4px 0 0 -5.5px; border-radius: 50%; }
+.d-etikett { background: #000; border-radius: 8px; padding: 2px 4px 4px; }
