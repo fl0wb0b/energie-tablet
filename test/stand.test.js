@@ -293,7 +293,7 @@ const uhr = (h, m = 0) => { const d = new Date(JETZT); d.setHours(h, m, 0, 0); r
 
 test('Wetter: Temperatur, Bewölkung, alt; Tag aus der Solarprognose von evcc', () => {
   const s = baue(frisch(abend)); // 17:23, Prognose im laufenden Fenster 0 W
-  assert.deepEqual(s.wetter, { temp: 0.7, wolken: 55, tag: false, alt: false });
+  assert.deepEqual(s.wetter, { temp: 0.7, wolken: 55, tag: false, alt: false, code: null });
   assert.equal(baue(frisch(mitSonne(abend, 120))).wetter.tag, true);
   assert.equal(baue(frisch(mitSonne(abend, 0))).wetter.tag, false);
   // Ende der Reihe: das letzte Fenster ist so lang wie das vorletzte
@@ -323,7 +323,7 @@ test('Wetter: ohne Prognose gilt 7 bis 18 Uhr als Tag', () => {
 test('Wetter: alt wie die Außentemperatur, ohne Werte oder WP-App veraltet null, keine Meldung zusätzlich', () => {
   const e = frisch(abend);
   e.roh.wpapp = { ...wpapp, wetter: { temp: { wert: 0.65, t: JETZT - 61 * MIN }, wolken: { wert: 80, t: JETZT } } };
-  assert.deepEqual(baue(e).wetter, { temp: 0.7, wolken: 80, tag: false, alt: true });
+  assert.deepEqual(baue(e).wetter, { temp: 0.7, wolken: 80, tag: false, alt: true, code: null });
   e.roh.wpapp = { raeume: wpapp.raeume };
   assert.equal(baue(e).wetter, null);
   assert.deepEqual(baue(e).meldungen, []);

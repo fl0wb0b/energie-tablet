@@ -1,12 +1,13 @@
 'use strict';
 // Das einzige Modul für ausgehende Abrufe: nur GET, keine Weiterleitungen,
-// wirft nie. Bei Zeitlimit, Verbindungsfehler oder Antwort über 5 MB ist status 0.
+// wirft nie. Bei Zeitlimit, Verbindungsfehler oder Antwort über maxBytes (Vorgabe 5 MB) ist status 0.
 const http = require('node:http');
 const https = require('node:https');
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
-function hole(url, zeitgrenzeMs) {
+function hole(url, zeitgrenzeMs, maxBytes = MAX_BYTES) {
+  const grenze = Number.isFinite(maxBytes) && maxBytes > 0 ? Math.min(maxBytes, MAX_BYTES) : MAX_BYTES;
   return new Promise((resolve) => {
     let fertig = false;
     let req = null;
@@ -34,7 +35,7 @@ function hole(url, zeitgrenzeMs) {
         let summe = 0;
         res.on('data', (d) => {
           summe += d.length;
-          if (summe > MAX_BYTES) { res.destroy(); return fehlschlag(); }
+          if (summe > grenze) { res.destroy(); return fehlschlag(); }
           teile.push(d);
         });
         res.on('end', () => {

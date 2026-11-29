@@ -9,10 +9,13 @@
 // Steht dazu schalter (nicht leer) in den Einstellungen, ist diese Verbindung der einzige Schreibweg der App: nur sie
 // bekommt darfSenden (src/schalten.js), sie sendet den Wachhalte-Befehl (einmal leer, dann alle 30 s ruhig) und die
 // Befehle aus POST /api/schalte. Die Verbindung zum Broker der NAS bekommt nie darfSenden und kann nichts veröffentlichen.
+// Steht WETTER_ADRESSE in der Umgebung (nur https://api.open-meteo.com/…), kommt stündlich die Vorhersage des Wetterdienstes
+// (src/wetterabruf.js); die Adresse erscheint nie im Protokoll oder im Stand.
 const evccmqtt = require('./quellen/evccmqtt.js');
 const wpmqtt = require('./quellen/wpmqtt.js');
 const venusQuelle = require('./quellen/venus.js');
 const schaltenModul = require('./schalten.js');
+const wetterabruf = require('./wetterabruf.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
@@ -197,6 +200,15 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     return { status: 200 };
   }
 
+  // Wetterdienst: eigener Takt (stündlich, nach Fehlschlag 10 min); lokal (127.0.0.1) nur mit VORLAGEN=1
+  const wetter = wetterabruf.erstelle({
+    adresse: umgebung ? umgebung.WETTER_ADRESSE : undefined,
+    hole: (url, grenze, max) => hole(url, grenze, max),
+    ordner: E && E.daten && typeof E.daten.ordner === 'string' ? E.daten.ordner : null,
+    log: melde,
+    lokal: !!umgebung && umgebung.VORLAGEN === '1',
+  });
+
   // Je Quelle höchstens ein Abruf zugleich; ein Takt bei laufendem Abruf entfällt.
   function lauf(quelle) {
     if (gestoppt || laeuft[quelle]) return;
@@ -223,12 +235,13 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
 
   return {
     roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null,
-      schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null }),
+      schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null, wetterdienst: wetter.stand() }),
     zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,
     schalte,
     stopp() {
       gestoppt = true;
+      wetter.stopp();
       for (const t of takte) clearInterval(t);
       for (const t of tasterTimer) clearTimeout(t);
       tasterTimer.clear();

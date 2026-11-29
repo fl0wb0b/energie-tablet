@@ -8,6 +8,7 @@
 const plan = require('./plan.js');
 const { zahl, istObjekt } = require('./quellen/hilfen.js');
 const venusQuelle = require('./quellen/venus.js');
+const wetterdienst = require('./quellen/wetterdienst.js');
 
 // HeishaMon sendet alles etwa alle 300 s neu, dazwischen nur Änderungen: zwei Runden plus Luft
 const WP_ALT_MS = 660000;
@@ -17,6 +18,7 @@ const ZEIT_AB = Date.UTC(2000, 0, 1); // ältere Zeiten (etwa die Nullzeit 0001-
 const TAGE_MIN = 3; // heute, morgen, übermorgen immer
 const TAGE_MAX = 4; // weitere nur, wenn die Vorhersage den Tag ganz enthält; mehr als vier passen nicht in die Ansicht (die Vorhersage reicht etwa vier Tage)
 const SONNE_TAGE = ['today', 'tomorrow', 'dayAfterTomorrow'];
+const DIENST_TAGE = 7; // mit Wetterdienst: sieben Tage, heute zuerst
 // Obergrenzen der Temperaturvorhersage (Gegenlesung wetter): Werte außerhalb verwerfen, Einträge nur bis jetzt + 10 Tage,
 // höchstens so viele Punkte (Rest abschneiden); sonst laufen Achse und Tagesmarken der Seite ins Uferlose
 const TEMP_GRENZE_C = 60;
@@ -163,17 +165,93 @@ function mitternacht(ms, n = 0) {
   return d.getTime();
 }
 
-function baueWetter(jetztWerte, tagHell, a, mitEvcc, jetzt) {
-  const j = istObjekt(jetztWerte) ? jetztWerte : {};
+// Verlauf aus den Stunden des Wetterdienstes: erster Punkt jetzt (zwischen den Stunden gerade gezogen), dann je volle Stunde
+function verlaufDienst(stunden, jetzt) {
+  const p = stunden.filter((e) => e.temp !== null);
+  const aus = [];
+  for (let i = 0; i < p.length; i++) {
+    const e = p[i];
+    if (e.t <= jetzt) {
+      const n = p[i + 1];
+      if (n && n.t > jetzt && n.t - e.t <= 3 * 3600000) aus[0] = [0, runde(e.temp + ((n.temp - e.temp) * (jetzt - e.t)) / (n.t - e.t), 1)];
+      continue;
+    }
+    if (e.t > jetzt + VORHERSAGE_MAX_MS) break;
+    aus.push([runde((e.t - jetzt) / 3600000, 3), runde(e.temp, 1)]);
+  }
+  return aus.filter(Boolean);
+}
+
+// Tageswerte: höchste und tiefste je Tag; dienst: Wetterdienst (null = ohne), sonst aus der Vorhersage von evcc
+function baueWetter(jetztWerte, tagHell, a, mitEvcc, jetzt, dienst) {
+  const wpJ = istObjekt(jetztWerte) ? jetztWerte : null;
+  const dj = dienst && istObjekt(dienst.jetzt) ? dienst.jetzt : null;
+  // jetzt: Werte der WP-App, solange sie frisch ist (fehlende aus dem Wetterdienst); sonst die des Wetterdienstes
+  const wpFrisch = !!wpJ && wpJ.alt !== true;
+  const ausWp = !!wpJ && (wpFrisch || !dj);
+  const nimm = (k, d) => {
+    const x = ausWp ? zahl(wpJ[k]) : null;
+    return x !== null ? x : dj ? zahl(d) : null;
+  };
+  const dTp = dj ? wetterdienst.taupunkt(dj.temp, dj.rh) : null;
+  const j = {
+    temp: nimm('temp', dj && dj.temp), wolken: nimm('wolken', dj && dj.wolken), rh: nimm('rh', dj && dj.rh),
+    wind: nimm('wind', dj && dj.wind), taupunkt: nimm('taupunkt', dTp),
+    alt: ausWp ? wpJ.alt === true : dj ? dienst.alt === true : false,
+  };
   const w = (k, stellen) => runde(zahl(j[k]), stellen);
-  const reihe = mitEvcc ? vorhersage(a, jetzt) : [];
-  // Verlauf: von jetzt bis zum Ende (Stunden ab jetzt); je Abschnitt sein Beginn, dazu das Ende des letzten
-  const zukunft = reihe.filter((e) => e[1] > jetzt);
-  let verlauf = zukunft.map((e) => [runde(Math.max(0, (e[0] - jetzt) / 3600000), 3), runde(e[2], 1)]);
-  if (verlauf.length) verlauf.push([runde((zukunft[zukunft.length - 1][1] - jetzt) / 3600000, 3), verlauf[verlauf.length - 1][1]]);
+  const sol = mitEvcc && a.forecast && istObjekt(a.forecast.solar) ? a.forecast.solar : null;
+  const sonneTag = (i) => (sol && i < SONNE_TAGE.length && istObjekt(sol[SONNE_TAGE[i]]) ? runde(zahl(sol[SONNE_TAGE[i]].energy)) : null);
+  const daten = dienst && istObjekt(dienst.daten) ? dienst.daten : null;
+  let verlauf;
+  let regen = null;
+  const tage = [];
+  let quelle = null;
+  if (daten && Array.isArray(daten.stunden) && daten.stunden.length) {
+    quelle = 'wetterdienst';
+    verlauf = verlaufDienst(daten.stunden, jetzt);
+    // Niederschlag je Stunde ab der laufenden: [von h, bis h, mm, %, Schnee]
+    regen = [];
+    for (const e of daten.stunden) {
+      if (e.t + 3600000 <= jetzt || e.t > jetzt + VORHERSAGE_MAX_MS) continue;
+      const von = runde(Math.max(0, (e.t - jetzt) / 3600000), 3);
+      regen.push([von, runde((e.t + 3600000 - jetzt) / 3600000, 3), e.mm === null ? null : runde(e.mm, 1), e.p, wetterdienst.istSchnee(e.mm, e.schnee)]);
+    }
+    if (!regen.length) regen = null;
+    const heute = mitternacht(jetzt);
+    for (const t of Array.isArray(daten.tage) ? daten.tage : []) {
+      if (t.t < heute || tage.length >= DIENST_TAGE) continue;
+      const i = Math.round((t.t - heute) / 86400000);
+      tage.push({ beginn: t.t, min_c: runde(t.min, 1), max_c: runde(t.max, 1), sonne_wh: sonneTag(i), code: t.code,
+        mm: t.mm === null ? null : runde(t.mm, 1), p: t.p, schnee_cm: t.schnee === null ? null : runde(t.schnee, 1), auf: t.auf, unter: t.unter });
+    }
+  } else {
+    const reihe = mitEvcc ? vorhersage(a, jetzt) : [];
+    // Verlauf: von jetzt bis zum Ende (Stunden ab jetzt); je Abschnitt sein Beginn, dazu das Ende des letzten
+    const zukunft = reihe.filter((e) => e[1] > jetzt);
+    verlauf = zukunft.map((e) => [runde(Math.max(0, (e[0] - jetzt) / 3600000), 3), runde(e[2], 1)]);
+    if (verlauf.length) verlauf.push([runde((zukunft[zukunft.length - 1][1] - jetzt) / 3600000, 3), verlauf[verlauf.length - 1][1]]);
+    if (verlauf.length) quelle = 'evcc';
+    // Je Tag (Ortszeit): tiefste und höchste Temperatur aller Abschnitte, die an diesem Tag beginnen; Sonnenertrag
+    if (mitEvcc) {
+      let ende = -Infinity; // Schleife statt Math.max(...): kein RangeError bei langen Listen
+      for (const e of reihe) if (e[1] > ende) ende = e[1];
+      for (let i = 0; i < TAGE_MAX; i++) {
+        const von = mitternacht(jetzt, i);
+        const bis = mitternacht(jetzt, i + 1);
+        if (i >= TAGE_MIN && ende < bis) break;
+        let tief = Infinity;
+        let hoch = -Infinity;
+        for (const e of reihe) if (e[0] >= von && e[0] < bis) { if (e[2] < tief) tief = e[2]; if (e[2] > hoch) hoch = e[2]; }
+        const da = hoch >= tief;
+        tage.push({ beginn: von, min_c: da ? runde(tief, 1) : null, max_c: da ? runde(hoch, 1) : null, sonne_wh: sonneTag(i),
+          code: null, mm: null, p: null, schnee_cm: null, auf: null, unter: null });
+      }
+    }
+  }
   // gleiche Zeit doppelt (Abschnitte, die sich überdecken): der erste gilt
   verlauf = verlauf.filter((q, i) => i === 0 || q[0] > verlauf[i - 1][0]);
-  if (verlauf.length < 2) verlauf = null;
+  if (verlauf.length < 2) { verlauf = null; if (quelle === 'evcc') quelle = null; }
   let hoch = null;
   let tief = null;
   if (verlauf) {
@@ -183,45 +261,29 @@ function baueWetter(jetztWerte, tagHell, a, mitEvcc, jetzt) {
     hoch = { h: verlauf[iH][0], c: verlauf[iH][1] };
     tief = { h: verlauf[iT][0], c: verlauf[iT][1] };
   }
-  // Je Tag (Ortszeit): tiefste und höchste Temperatur aller Abschnitte, die an diesem Tag beginnen; Sonnenertrag
-  const tage = [];
-  if (mitEvcc) {
-    const sol = a.forecast && istObjekt(a.forecast.solar) ? a.forecast.solar : null;
-    let ende = -Infinity; // Schleife statt Math.max(...): kein RangeError bei langen Listen
-    for (const e of reihe) if (e[1] > ende) ende = e[1];
-    for (let i = 0; i < TAGE_MAX; i++) {
-      const von = mitternacht(jetzt, i);
-      const bis = mitternacht(jetzt, i + 1);
-      if (i >= TAGE_MIN && ende < bis) break;
-      let tief = Infinity;
-      let hoch = -Infinity;
-      for (const e of reihe) if (e[0] >= von && e[0] < bis) { if (e[2] < tief) tief = e[2]; if (e[2] > hoch) hoch = e[2]; }
-      const da = hoch >= tief;
-      const s = sol && i < SONNE_TAGE.length && istObjekt(sol[SONNE_TAGE[i]]) ? runde(zahl(sol[SONNE_TAGE[i]].energy)) : null;
-      tage.push({
-        beginn: von,
-        min_c: da ? runde(tief, 1) : null,
-        max_c: da ? runde(hoch, 1) : null,
-        sonne_wh: s,
-      });
-    }
-  }
+  const t0 = quelle === 'wetterdienst' && tage.length && tage[0].beginn === mitternacht(jetzt) ? tage[0] : null;
   return {
     temp: w('temp', 1),
     wolken: w('wolken', 0),
     rh: w('rh', 0),
     wind: w('wind', 1),
     taupunkt: w('taupunkt', 1),
-    alt: j.alt === true,
+    alt: j.alt,
     tag: tagHell !== false,
     verlauf,
     hoch,
     tief,
     tage,
+    // Wetterdienst: Quelle der Vorhersage, Code jetzt, Niederschlag je Stunde und heute, Vorhersage alt (über 3 h)
+    quelle,
+    code: dj ? dj.code : null,
+    regen,
+    regen_heute: t0 && (t0.mm !== null || t0.p !== null) ? { mm: t0.mm, p: t0.p } : null,
+    vorhersage_alt: quelle === 'wetterdienst' && dienst.alt === true,
   };
 }
 
-function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E, jetzt, venus, venusZeit, wetterJetzt, tagHell }) {
+function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E, jetzt, venus, venusZeit, wetterJetzt, tagHell, dienst }) {
   const mitEvcc = !!ev && istObjekt(a);
   const t = tag || {};
   const z = (k) => (typeof t[k] === 'number' ? t[k] : null);
@@ -334,7 +396,7 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
   };
 
   return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt), pv, netz, wallbox, haus,
-    wetter: baueWetter(wetterJetzt, tagHell, a, mitEvcc, jetzt) };
+    wetter: baueWetter(wetterJetzt, tagHell, a, mitEvcc, jetzt, dienst) };
 }
 
 // Block gleicher Form mit lauter null, falls baue() einmal wirft; /api/stand soll weiter antworten
@@ -356,7 +418,7 @@ function leer({ autos, E } = {}) {
     netz: nur(['w', 'preis_ct', 'preise', 'guenstig', 'teuer', 'stroeme', 'heute_bezug_wh', 'heute_eingespeist_wh', 'seit']),
     wallbox: namen.map((name) => ({ name: titel(name), ...nur(['zustand', 'auto', 'w', 'modus', 'ladung_wh', 'heute_wh']) })),
     haus: nur(['w', 'wp_w', 'warmwasser_w', 'wallbox_w', 'uebrig_w', 'sonne_anteil', 'heute_wh', 'seit']),
-    wetter: nur(['temp', 'wolken', 'rh', 'wind', 'taupunkt', 'alt', 'tag', 'verlauf', 'hoch', 'tief', 'tage']),
+    wetter: nur(['temp', 'wolken', 'rh', 'wind', 'taupunkt', 'alt', 'tag', 'verlauf', 'hoch', 'tief', 'tage', 'quelle', 'code', 'regen', 'regen_heute', 'vorhersage_alt']),
   };
 }
 

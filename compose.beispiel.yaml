@@ -17,6 +17,10 @@ services:
     init: true                        # Docker setzt den Init-Prozess; das Image bringt keinen mit
     environment:
       TZ: Europe/Berlin
+    # Wetterdienst (optional): wetter.env mit genau einer Zeile WETTER_ADRESSE=https://api.open-meteo.com/v1/forecast?… (Rechte 600; enthält die Koordinaten)
+    env_file:
+      - path: ./wetter.env
+        required: false
       # Nur bei Anmeldung am Broker (mqtt.benutzer in config.json): Passwort aus ~/energie-tablet/.env, nie in config.json
       # MQTT_PASSWORT: "${MQTT_PASSWORT:-}"
     # Nur an die LAN-Adresse der NAS (Beispiel 192.0.2.10), nicht an 0.0.0.0. TABLET_IP steht in ~/energie-tablet/.env.

@@ -1,6 +1,6 @@
 'use strict';
 // Nachbildung der Quellen für Probeläufe und Tests: node quellen_nachbildung.js <http-port> [<mqtt-port>]
-// Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc, WP-App, TeslaBtle).
+// Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc, WP-App, TeslaBtle, Wetterdienst unter /v1/forecast).
 // Mit <mqtt-port> läuft dazu ein kleiner MQTT-Broker (nur für Proben und Tests; er sendet als Server PUBLISH):
 // er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
 // Victron-Anlage, erdachte Kennung) ab, sobald abonniert wird, schickt danach im Takt die Momentwerte erneut und zählt
@@ -20,7 +20,30 @@ const WEGE = {
   '/api/state': 'evcc_mittag.json',
   '/api/v1/zustand': 'wpapp.json',
   '/api/proxy/1/status': 'teslable_status.json',
+  '/v1/forecast': 'openmeteo.json', // Wetterdienst (erdacht); nur mit VORLAGEN=1 darf der Dienst http://127.0.0.1 dafür nehmen
 };
+
+// Wetterdienst: die Vorlage beginnt an ihrem Tag; alle Zeiten werden um ganze Tage auf heute (Ortszeit) verschoben
+const zwei = (n) => String(n).padStart(2, '0');
+function aufHeute(text) {
+  const om = JSON.parse(text);
+  const erster = om.hourly && om.hourly.time && om.hourly.time[0];
+  if (typeof erster !== 'string') return text;
+  const [j, m, t] = erster.slice(0, 10).split('-').map(Number);
+  const heute = new Date(); heute.setHours(0, 0, 0, 0);
+  const tage = Math.round((heute.getTime() - new Date(j, m - 1, t).getTime()) / 86400000);
+  const schiebe = (z) => {
+    if (typeof z !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(z)) return z;
+    const d = new Date(Number(z.slice(0, 4)), Number(z.slice(5, 7)) - 1, Number(z.slice(8, 10)) + tage);
+    return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}${z.slice(10)}`;
+  };
+  for (const b of ['hourly', 'daily']) for (const k of ['time', 'sunrise', 'sunset']) if (om[b] && Array.isArray(om[b][k])) om[b][k] = om[b][k].map(schiebe);
+  if (om.current) {
+    const d = new Date(); d.setMinutes(Math.floor(d.getMinutes() / 15) * 15, 0, 0);
+    om.current.time = `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}T${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
+  }
+  return JSON.stringify(om);
+}
 
 function starteHttp(port) {
   const srv = http.createServer((req, res) => {
@@ -28,7 +51,8 @@ function starteHttp(port) {
     const name = Object.prototype.hasOwnProperty.call(WEGE, weg) ? WEGE[weg] : null;
     if (!name) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-    res.end(fs.readFileSync(path.join(V, name)));
+    const inhalt = fs.readFileSync(path.join(V, name));
+    res.end(weg === '/v1/forecast' ? aufHeute(inhalt.toString('utf8')) : inhalt);
   });
   return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
 }

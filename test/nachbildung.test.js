@@ -63,6 +63,29 @@ test('Nachbildung: Sammler mit mqtt gegen den Broker, Broker weg und wieder da',
   assert.ok(!/127\.0\.0\.1|FEHLER/.test(log.join('\n')));
 });
 
+test('Nachbildung: Wetterdienst unter /v1/forecast; der Sammler holt ihn nur mit VORLAGEN=1 von 127.0.0.1', async () => {
+  const web = await starteHttp(0);
+  const q = `http://127.0.0.1:${web.address().port}`;
+  const ordner = path.join(__dirname, 'tmp', 'nachbildung_wetter');
+  fs.mkdirSync(ordner, { recursive: true });
+  const E = { mqtt: { host: '127.0.0.1', port: 9 }, quellen: { wpapp: q, teslable: q }, daten: { ordner } };
+  const log = [];
+  const s = sammler.starte({ E, hole, log: (t) => log.push(t), verbinde: () => ({ ende() {} }), umgebung: { WETTER_ADRESSE: `${q}/v1/forecast?latitude=0&longitude=0`, VORLAGEN: '1' } });
+  const ohne = sammler.starte({ E: { ...E, daten: { ordner: path.join(ordner, 'nicht') } }, hole, log: (t) => log.push(t), verbinde: () => ({ ende() {} }), umgebung: { WETTER_ADRESSE: `${q}/v1/forecast` } });
+  try {
+    await bis(() => s.roh().wetterdienst);
+    assert.equal(s.roh().wetterdienst.daten.tage.length, 7);
+    assert.ok(fs.existsSync(path.join(ordner, 'wetterdienst.json')));
+    assert.equal(ohne.roh().wetterdienst, null);
+    assert.ok(log.includes('Wetterdienst: Adresse nicht erlaubt'));
+    assert.ok(!/127\.0\.0\.1/.test(log.join('\n')));
+  } finally {
+    s.stopp(); ohne.stopp(); web.close();
+    for (const n of fs.readdirSync(ordner)) fs.unlinkSync(path.join(ordner, n));
+    fs.rmdirSync(ordner);
+  }
+});
+
 test('Nachbildung: Broker spielt auch die Themen der Wärmepumpe ab; der Sammler speichert nur die genannten', async () => {
   const b = await starteBroker({ taktMs: 150 });
   const web = await starteHttp(0);

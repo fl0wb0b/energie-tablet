@@ -77,6 +77,13 @@ test('Antwort über 5 MB: status 0', async () => {
   assert.equal((await hole(basis + '/riesig', 2000)).status, 0);
 });
 
+test('eigene Obergrenze (Wetterdienst, Verlauf von evcc: 256 kB): größer → status 0, kleiner → gelesen', async () => {
+  const r = await hole(`${basis}/riesig`, 2000, 256 * 1024);
+  assert.equal(r.status, 0);
+  assert.equal((await hole(`${basis}/json`, 2000, 256 * 1024)).json.a, 1);
+  assert.equal((await hole(`${basis}/json`, 2000, 4)).status, 0, '7 Byte über 4');
+});
+
 test('keine Weiterleitung', async () => {
   const r = await hole(basis + '/weiter', 500);
   assert.equal(r.status, 302);

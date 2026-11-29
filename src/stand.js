@@ -6,6 +6,7 @@ const evcc = require('./quellen/evcc.js');
 const plan = require('./plan.js');
 const teslable = require('./quellen/teslable.js');
 const wpapp = require('./quellen/wpapp.js');
+const wetterdienst = require('./quellen/wetterdienst.js');
 const detail = require('./detail.js');
 const schalten = require('./schalten.js');
 
@@ -116,14 +117,26 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     return eintrag(null, null, false, null);
   });
 
-  // Wetter im Kopf: nur mit Werten der WP-App; Tag aus der Prognose von evcc, wenn evcc frisch ist
+  // Wetter im Kopf. Rangfolge: Temperatur und Bewölkung von der WP-App, solange sie frisch ist (am Haus gemessen), sonst vom
+  // Wetterdienst; Symbol und Wort (WMO-Code) und Tag/Nacht (is_day) vom Wetterdienst, ohne ihn Tag aus der Prognose von evcc.
+  // Wetterdienst älter als 3 h: grau, älter als 24 h: nicht mehr verwendet. Ohne Wetterdienst wie bisher (nur WP-App).
+  const dienst = wetterdienst.auswahl(r.wetterdienst, jetzt);
+  const dj = dienst ? wetterdienst.jetztWerte(dienst.daten, jetzt) : null;
   const wl = wpLesen && wpLesen.wetter;
-  const wetter = wl ? {
-    temp: wl.temp === null ? null : Math.round(wl.temp * 10) / 10,
-    wolken: rund(wl.wolken),
-    tag: istTag(ev ? r.evcc : null, jetzt),
-    alt: wl.alt,
-  } : null;
+  let wetter = null;
+  if (wl || dj) {
+    const wpFrisch = !!wl && wl.temp !== null && !wl.alt;
+    const vonWp = !!wl && (wpFrisch || !dj);
+    const temp = vonWp ? wl.temp : dj.temp;
+    const wolken = vonWp && wl.wolken !== null ? wl.wolken : dj ? dj.wolken : null;
+    wetter = {
+      temp: temp === null ? null : Math.round(temp * 10) / 10,
+      wolken: rund(wolken),
+      tag: dj && typeof dj.tag === 'boolean' ? dj.tag : istTag(ev ? r.evcc : null, jetzt),
+      alt: vonWp ? wl.alt : dienst.alt,
+      code: dj ? dj.code : null,
+    };
+  }
 
   const w = (x) => (ev ? rund(x) : null);
   const ringe = {
@@ -159,7 +172,8 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
       ? schalten.liste(E.schalter, r.schalter, !!(r.schalter && r.schalter.verbunden), jetzt) : null,
     detail: baueDetail({
       a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
-      venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: istTag(ev ? r.evcc : null, jetzt),
+      venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: wetter ? wetter.tag : istTag(ev ? r.evcc : null, jetzt),
+      dienst: dienst ? { ...dienst, jetzt: dj } : null,
     }),
   };
 }

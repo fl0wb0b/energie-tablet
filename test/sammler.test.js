@@ -56,7 +56,7 @@ test('Sammler', async (t) => {
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
-    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null }, 'ohne mqtt keine Werte der Wärmepumpe');
+    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null, wetterdienst: null }, 'ohne mqtt keine Werte der Wärmepumpe');
     assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null });
     assert.equal(s.tick(), 1_000_000);
     assert.equal(w.zaehler.evcc, 1);
@@ -158,6 +158,33 @@ test('Sammler: wirft hole, läuft er weiter; erster misslungener Abruf wird einm
   w.antwort.evcc = { status: 200, json: abend };
   await weiter(5000);
   assert.equal(s.roh().evcc.pvPower, abend.pvPower);
+});
+
+test('Sammler: Wetterdienst nur mit WETTER_ADRESSE in der Umgebung; Adresse nie im Protokoll; Abruf mit 15 s und 256 kB', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_795_969_381_906 });
+  uhr = t.mock.timers;
+  const om = lies('openmeteo.json');
+  const ADR = 'https://api.open-meteo.com/v1/forecast?latitude=12.3456&longitude=65.4321';
+  const w = werkstatt();
+  const geholt = [];
+  const hole = (url, grenze, max) => {
+    if (url.startsWith('https://api.open-meteo.com/')) { geholt.push([url, grenze, max]); return Promise.resolve({ status: 200, json: om }); }
+    return w.hole(url, grenze);
+  };
+  const s = sammler.starte({ E, hole, log: w.log.fn, umgebung: { WETTER_ADRESSE: ADR } });
+  t.after(() => s.stopp());
+  await leeren();
+  assert.deepEqual(geholt, [[ADR, 15000, 262144]]);
+  assert.equal(s.roh().wetterdienst.daten.tage.length, 7);
+  assert.ok(!JSON.stringify(s.roh().wetterdienst).includes('12.3456'));
+  // fremde Adresse: kein Abruf, eine Zeile ohne Adresse
+  const w2 = werkstatt();
+  const s2 = sammler.starte({ E, hole: (u, g) => { assert.ok(!u.includes('boese'), u); return w2.hole(u, g); }, log: w2.log.fn, umgebung: { WETTER_ADRESSE: 'https://boese.example/?latitude=12.3456' } });
+  t.after(() => s2.stopp());
+  await leeren();
+  assert.ok(w2.log.zeilen.includes('Wetterdienst: Adresse nicht erlaubt'));
+  assert.ok(w2.log.zeilen.every((z) => !z.includes('12.3456') && !z.includes('boese')));
+  assert.equal(s2.roh().wetterdienst, null);
 });
 
 test('Sammler: TeslaBtle mit beliebigem JSON wirft nicht und wird roh gehalten', async (t) => {
