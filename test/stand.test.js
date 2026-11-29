@@ -332,3 +332,13 @@ test('Wetter: alt wie die Außentemperatur, ohne Werte oder WP-App veraltet null
   assert.equal(baue(v).wetter, null);
   assert.equal(baue(v).meldungen.length, 1);
 });
+
+test('Zeitstempel von TeslaBtle mehr als 60 s in der Zukunft: alt (Rang 3), bis 60 s frisch', () => {
+  const e = frisch(abend); e.roh.teslable = tbAntwort(-60000, -60001);
+  const s = baue(e);
+  assert.equal(auto(s, 'Model 3').alt, false);
+  assert.equal(auto(s, 'Model 3').stand_t, null);
+  assert.equal(auto(s, 'Model Y').alt, true);
+  assert.equal(auto(s, 'Model Y').stand_t, JETZT + 60001);
+  assert.equal(auto(s, 'Model Y').soc, 64);
+});

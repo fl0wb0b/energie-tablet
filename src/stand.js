@@ -10,6 +10,7 @@ const wpapp = require('./quellen/wpapp.js');
 const GRENZE_MS = { evcc: 30000, wpapp: 120000, teslable: 300000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
 const FRISCH_AUTO_MS = 1800000; // so alt darf der Stand eines Autos höchstens sein, um als aktuell zu gelten
+const ZUKUNFT_AUTO_MS = 60000; // weiter in der Zukunft: Uhr stimmt nicht, der Stand gilt als alt
 const TAG_VON_H = 7; // ohne Solarprognose gilt 7 bis 18 Uhr (Ortszeit) als Tag
 const TAG_BIS_H = 18;
 
@@ -80,7 +81,7 @@ function baue({ roh, zeiten, jetzt, E }) {
     const eintrag = (soc, km, alt, standT) => ({ name: a.name, bild: a.bild, soc: rund(soc), km: rund(km), laedt, alt, stand_t: standT });
     const b = tb && tb[a.name] && tb[a.name].soc !== null && tb[a.name].soc !== undefined ? tb[a.name] : null;
     // 1. frischer Stand von TeslaBtle
-    if (b && typeof b.t === 'number' && jetzt - b.t <= FRISCH_AUTO_MS) return eintrag(b.soc, b.km, false, null);
+    if (b && typeof b.t === 'number' && jetzt - b.t <= FRISCH_AUTO_MS && b.t - jetzt <= ZUKUNFT_AUTO_MS) return eintrag(b.soc, b.km, false, null);
     // 2. evcc, wenn das Auto angesteckt ist
     if (lpAuto && lpAuto.verbunden && lpAuto.soc !== null && !(lpAuto.soc === 0 && lpAuto.km === 0)) {
       return eintrag(lpAuto.soc, lpAuto.km, false, null);
