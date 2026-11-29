@@ -2,8 +2,7 @@
 // Quelle evcc: formt die Antwort von /api/state in die Werte für die Anzeige um.
 // Reine Funktion, kein Abruf. Vorzeichen wie in evcc (Netz + = Bezug, Akku + = Entladen).
 
-const zahl = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
-const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const { zahl, istObjekt } = require('./hilfen.js');
 const titelVon = (x) => (typeof x === 'string' ? x.trim() : '');
 
 function lese(antwort, E) {

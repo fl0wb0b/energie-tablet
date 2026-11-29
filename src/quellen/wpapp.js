@@ -2,8 +2,7 @@
 // Quelle WP-App: formt die Antwort von /api/v1/zustand in Raum- und Außentemperaturen um.
 // Reine Funktion, kein Abruf.
 
-const zahl = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
-const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const { zahl, istObjekt } = require('./hilfen.js');
 
 function lese(antwort, E) {
   let a = antwort;

@@ -3,8 +3,7 @@
 // Reine Funktionen, kein Abruf. Die Fahrgestellnummer verlässt dieses Modul nie über auto().
 
 const MEILE_IN_KM = 1.60934;
-const zahl = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
-const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const { zahl, istObjekt } = require('./hilfen.js');
 
 // full_charge-Antwort: Objekt je Fahrgestellnummer -> [{vin, name}]
 function nummern(fullCharge) {
