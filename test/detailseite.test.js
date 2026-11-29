@@ -41,8 +41,20 @@ test('beispiel.mjs (feste Werte des Entwurfs) ist nicht im Repo und wird nirgend
 
 test('Bildschirm aus schließt die Ansicht; Stufe und Stand gehen an die Ansicht', () => {
   const d = ohneKommentare(lies('daten.mjs'));
-  assert.match(d, /function ruhen\(\) \{\s*ruht = true;\s*Detail\.zu\(\);/);
+  assert.match(d, /function ruhen\(\) \{\s*ruht = true;\s*detailZu\(\);/);
   assert.match(d, /Detail\.setzeStufe\(/);
+  assert.match(d, /stufeAnDetail\(neu\)/);
   assert.match(d, /Detail\.setzeStand\(stand\)/);
   assert.match(d, /if \(Detail\.verdeckt\(\)\) bewegeKopf\(/);
+});
+
+test('Aufrufe an die Detailansicht stehen nur in geschützten Hüllen (try/catch), ein Wurf hält nichts an', () => {
+  const q = lies('daten.mjs');
+  for (const aufruf of ['Detail.setzeStufe(', 'Detail.zu(', 'Detail.setzeStand(']) {
+    const stellen = q.split(aufruf).length - 1;
+    assert.equal(stellen, 1, `${aufruf} nur einmal, in einer Hülle`);
+    const i = q.indexOf(aufruf);
+    const davor = q.slice(Math.max(0, i - 120), i);
+    assert.match(davor, /try\s*\{[^}]*$/, `${aufruf} steht in try`);
+  }
 });

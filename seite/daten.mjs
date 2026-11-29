@@ -105,11 +105,15 @@ function zeige(stand) {
   try { Detail.setzeStand(stand); } catch (e) { melde(e); }
 }
 
+// Aufrufe an die Detailansicht: ein Wurf dort hält Zeichnen, Bilderschleife und Takte nicht an
+function stufeAnDetail(st) { try { Detail.setzeStufe(st); } catch (e) { melde(e); } }
+function detailZu() { try { Detail.zu(); } catch (e) { melde(e); } }
+
 function neuerStand(stand) {
   letzterStand = stand;
   const w = stand && stand.bewegung;
   gewuenscht = STUFEN.includes(w) ? w : 'voll';
-  Detail.setzeStufe(stufeJetzt());
+  stufeAnDetail(stufeJetzt());
   zeige(stand);
   if (festT === null) {
     starteBilder(); // zuerst, damit ein Fehler in bewege den Takt nicht verhindert
@@ -182,7 +186,7 @@ function bild() {
     if (gleitVon) gleitSchritt(jetzt);
     const st = stufeJetzt();
     weiter = st !== 'aus';
-    Detail.setzeStufe(st);
+    stufeAnDetail(st);
     // Übersicht ganz verdeckt (Detailansicht offen): nur der Kopf mit dem Wetter bewegt sich
     if (Detail.verdeckt()) bewegeKopf((jetzt - T0) / 1000, st); else bewege((jetzt - T0) / 1000, st);
   } catch (e) { melde(e); } finally {
@@ -234,7 +238,7 @@ function messung() {
       if (STUFEN.indexOf(neu) > STUFEN.indexOf(st)) {
         drossel = STUFEN.indexOf(neu);
         proSekunde = [];
-        Detail.setzeStufe(neu);
+        stufeAnDetail(neu);
         bewege((jetzt - T0) / 1000, neu); // sofort in die ruhigere Stufe
       }
     }
@@ -250,7 +254,7 @@ function stoppeTimer() {
 
 function ruhen() {
   ruht = true;
-  Detail.zu(); // Bildschirm aus: zurück zur Übersicht, ohne Bewegung
+  detailZu(); // Bildschirm aus: zurück zur Übersicht, ohne Bewegung
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
   taktStart = null;
   stoppeTimer();
@@ -270,7 +274,7 @@ function aufwachen() {
   T0 = jetzt; start = jetzt; letzterEmpfang = null; ausgefallen = false; wartet = true;
   messStart = jetzt; zaehler = 0; proSekunde = []; aktuell = null;
   drossel = 0; // Sitzung = Bildschirm an: neu messen, Stufe wie vom Stand gewünscht
-  Detail.zu();
+  detailZu();
   stoppeTimer();
   setzeAbrufTakt(); // wartet: jede Sekunde
   ausfallTimer = setInterval(pruefeAusfall, 1000);

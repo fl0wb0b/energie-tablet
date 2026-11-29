@@ -87,9 +87,11 @@ function baueWp(elektrisch, wp, wpZeit, jetzt) {
   for (const k of ['Main_Outlet_Temp', 'Main_Inlet_Temp', 'Outside_Temp', 'Compressor_Freq', 'DHW_Temp', 'Defrosting_State',
     'ThreeWay_Valve_State', 'Heatpump_State', 'Operating_Mode_State', 'cop']) w[k] = istObjekt(wp) ? zahl(wp[k]) : null;
   const laeuft = w.Compressor_Freq !== null && w.Compressor_Freq > 0;
+  const alt = istObjekt(wp) && typeof wpZeit === 'number' && jetzt - wpZeit > WP_ALT_MS;
   return {
     w: elektrisch,
-    waerme_w: laeuft && elektrisch !== null && w.cop !== null ? Math.round(elektrisch * w.cop) : null,
+    // bei alten Werten keine Wärmeleistung (Arbeitszahl und Verdichter sind nicht mehr aktuell)
+    waerme_w: !alt && laeuft && elektrisch !== null && w.cop !== null ? Math.round(elektrisch * w.cop) : null,
     cop: runde(w.cop, 2),
     vorlauf: w.Main_Outlet_Temp,
     ruecklauf: w.Main_Inlet_Temp,
@@ -98,7 +100,7 @@ function baueWp(elektrisch, wp, wpZeit, jetzt) {
     warmwasser: w.DHW_Temp,
     abtauen: w.Defrosting_State === null ? null : w.Defrosting_State === 1,
     betriebsart: betriebsart(w),
-    alt: istObjekt(wp) && typeof wpZeit === 'number' && jetzt - wpZeit > WP_ALT_MS,
+    alt,
   };
 }
 

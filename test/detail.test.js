@@ -176,6 +176,7 @@ test('Wärmepumpe: 120 s ohne Nachricht → alt; ohne mqtt alles null', () => {
   e.zeiten.wp = JETZT - 120001;
   const w = stand.baue(e).detail.wp;
   assert.equal(w.alt, true); assert.equal(w.vorlauf, 34.5);
+  assert.equal(w.waerme_w, null, 'alte Werte: keine Wärmeleistung');
   const ohne = eingabe(); ohne.roh.wp = null; ohne.zeiten.wp = null;
   const o = stand.baue(ohne).detail.wp;
   for (const k of ['cop', 'vorlauf', 'ruecklauf', 'aussen', 'verdichter_hz', 'warmwasser', 'abtauen', 'betriebsart', 'waerme_w']) assert.equal(o[k], null, k);

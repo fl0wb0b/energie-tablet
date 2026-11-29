@@ -150,3 +150,9 @@ test('achse und marken', async () => {
   const t = new Date('2026-11-29T17:20:00').getTime();
   assert.deepEqual(marken(t, 24).map((m) => m[1]), ['18', 'Mo', '6', '12']);
 });
+
+test('Wärmepumpe: alt wechselt die Form (Pille und Fluss werden neu gebaut), Wärme bei alten Werten null', async () => {
+  const { baueDetail, form } = await M();
+  const a = kopie(st); a.detail.wp.alt = true;
+  assert.notEqual(form(baueDetail(a, 'wp')), form(baueDetail(st, 'wp')));
+});
