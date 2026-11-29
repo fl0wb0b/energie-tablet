@@ -16,6 +16,7 @@ const BOESE = new Set(['__proto__', 'constructor', 'prototype', '']);
 const TEXT = new Set(['title', 'name', 'vehicleTitle', 'vehicleName', 'siteTitle']);
 const ZAHL = /^-?\d+(\.\d+)?([eE][-+]?\d+)?$/;
 const LISTENPLATZ = /^[1-9]\d{0,3}$/;
+const MAX_TIEFE = 8; // höchstens so viele Teile unterhalb von site/loadpoints/vehicles
 
 function wert(text, schluessel) {
   if (TEXT.has(schluessel)) return text;
@@ -29,17 +30,18 @@ function wert(text, schluessel) {
 
 const knoten = () => ({ hat: false, w: null, k: new Map() });
 
-function baue(n) {
+function baue(n, tiefe = 0) {
+  if (tiefe > MAX_TIEFE + 1) return null; // Absicherung: tiefer kann der Baum nicht werden
   if (n.k.size) {
     const namen = [...n.k.keys()];
     if (namen.every((x) => LISTENPLATZ.test(x))) {
       const anzahl = Number.isInteger(n.w) && n.w >= 0 ? n.w : Math.max(...namen.map(Number));
       const liste = [];
-      for (let i = 1; i <= Math.min(anzahl, MAX_LISTE); i++) liste.push(n.k.has(String(i)) ? baue(n.k.get(String(i))) : null);
+      for (let i = 1; i <= Math.min(anzahl, MAX_LISTE); i++) liste.push(n.k.has(String(i)) ? baue(n.k.get(String(i)), tiefe + 1) : null);
       return liste;
     }
     const o = {};
-    for (const [name, kind] of n.k) o[name] = baue(kind);
+    for (const [name, kind] of n.k) o[name] = baue(kind, tiefe + 1);
     return o;
   }
   return n.hat ? n.w : null;
@@ -57,16 +59,20 @@ function erstelle({ wurzel = 'evcc' } = {}) {
   function nachricht(thema, text, retain, jetztMs) {
     if (typeof thema !== 'string' || !thema.startsWith(vorne)) return;
     const teile = thema.slice(vorne.length).split('/');
+    // Befehlsthemen (…/set) sind keine Werte: verwerfen, bevor etwas gespeichert oder die Zeit gesetzt wird
+    if (teile[teile.length - 1] === 'set') return;
     const s = typeof text === 'string' ? text : String(text);
     if (teile.length === 1 && teile[0] === 'updated') {
       const sek = ZAHL.test(s) ? Number(s) : NaN;
-      if (Number.isFinite(sek) && jetztMs - sek * 1000 <= GRENZE_MS) zeit = jetztMs;
+      // Zeit = updated selbst (höchstens jetzt), nicht der Empfang
+      if (Number.isFinite(sek) && jetztMs - sek * 1000 <= GRENZE_MS) zeit = Math.max(zeit || 0, Math.min(sek * 1000, jetztMs));
       return;
     }
     if (teile.length === 1 && teile[0] === 'status') { status = s; return; }
     const oben = baum[teile[0]];
     if (!oben || !Object.prototype.hasOwnProperty.call(baum, teile[0])) return;
     const pfad = teile.slice(1);
+    if (pfad.length > MAX_TIEFE) return; // zu tief: verwerfen (sonst scheitert das Bauen)
     if (teile[0] === 'site' && (pfad.length === 0 || AUSGESCHLOSSEN.has(pfad[0]))) return;
     if (pfad.some((x) => BOESE.has(x))) return;
     let n = oben;

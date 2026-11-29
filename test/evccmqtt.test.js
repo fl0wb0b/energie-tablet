@@ -106,9 +106,9 @@ test('evccmqtt: Alter: gespeicherte Werte allein zählen nicht, updated nur wenn
   m.nachricht('evcc/updated', String(Math.floor((JETZT - 31000) / 1000)), true, JETZT);
   assert.equal(m.zeit(), null, 'updated älter als 30 s');
   m.nachricht('evcc/updated', String((JETZT - 30000) / 1000), true, JETZT);
-  assert.equal(m.zeit(), JETZT, 'updated genau 30 s');
+  assert.equal(m.zeit(), JETZT - 30000, 'updated genau 30 s: Zeit ist updated selbst, nicht der Empfang');
   m.nachricht('evcc/updated', 'kaputt', false, JETZT + 5000);
-  assert.equal(m.zeit(), JETZT);
+  assert.equal(m.zeit(), JETZT - 30000);
   m.nachricht('evcc/site/pvPower', '10', false, JETZT + 7000);
   assert.equal(m.zeit(), JETZT + 7000, 'Messwert');
   m.nachricht('evcc/status', 'offline', true, JETZT + 9000);
@@ -116,4 +116,36 @@ test('evccmqtt: Alter: gespeicherte Werte allein zählen nicht, updated nur wenn
   assert.equal(m.zeit(), JETZT + 7000, 'status und ausgeschlossene Themen zählen nicht');
   assert.equal(m.status(), 'offline');
   assert.ok(!('updated' in m.zustand()) && !('status' in m.zustand()));
+});
+
+// ---------- Nachbesserung aus der Gegenlesung
+test('Nachbesserung 1: sehr tiefes Thema wird verworfen, der Zustand bleibt baubar', () => {
+  const m = eingespielt();
+  const vorher = JSON.stringify(m.zustand());
+  m.nachricht(`evcc/site/${'a/'.repeat(5000)}x`, '1', false, JETZT + 1000);
+  m.nachricht('evcc/site/a/b/c/d/e/f/g/h/i', '1', false, JETZT + 1000); // 9 Teile unter site
+  assert.equal(JSON.stringify(m.zustand()), vorher);
+  assert.equal(m.zeit(), JETZT, 'verworfene Themen zählen nicht');
+  m.nachricht('evcc/site/a/b/c/d/e/f/g/h', '1', false, JETZT + 2000); // genau 8 Teile: gilt
+  assert.equal(m.zustand().a.b.c.d.e.f.g.h, 1);
+});
+
+test('Nachbesserung 2: Befehlsthemen (letzter Teil set) werden verworfen, mode bleibt Text, Zeit bleibt stehen', () => {
+  const m = eingespielt();
+  const mode = m.zustand().loadpoints[0].mode;
+  m.nachricht('evcc/loadpoints/1/mode/set', 'now', false, JETZT + 5000);
+  m.nachricht('evcc/site/batteryMode/set', 'hold', false, JETZT + 5000);
+  m.nachricht('evcc/set', '1', false, JETZT + 5000);
+  assert.equal(m.zustand().loadpoints[0].mode, mode);
+  assert.equal(typeof m.zustand().loadpoints[0].mode, typeof mode);
+  assert.ok(!('batteryMode' in m.zustand()) || typeof m.zustand().batteryMode !== 'object');
+  assert.equal(m.zeit(), JETZT);
+});
+
+test('Nachbesserung 3: updated setzt die Zeit auf updated × 1000, höchstens jetzt', () => {
+  const m = evccmqtt.erstelle();
+  m.nachricht('evcc/updated', String((JETZT - 20000) / 1000), true, JETZT);
+  assert.equal(m.zeit(), JETZT - 20000);
+  m.nachricht('evcc/updated', String((JETZT + 20000) / 1000), false, JETZT + 1000);
+  assert.equal(m.zeit(), JETZT + 1000, 'updated in der Zukunft: höchstens jetzt');
 });

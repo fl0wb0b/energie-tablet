@@ -93,7 +93,7 @@ test('bilder_holen steht noch drin: kein Mangel, gleich welcher Wert', () => {
 
 test('mqtt: optional; host IPv4 und port Pflicht, benutzer Text, evcc Themenwurzel', () => {
   const m = (x) => pruefe(mit({ mqtt: x })).join('\n');
-  assert.deepEqual(pruefe(mit({ mqtt: { host: '10.0.0.128', port: 1883 } })), []);
+  assert.deepEqual(pruefe(mit({ mqtt: { host: '192.0.2.128', port: 1883 } })), []);
   assert.deepEqual(pruefe(mit({ mqtt: { host: '192.0.2.10', port: 1, benutzer: 'tablet', evcc: 'haus/evcc' } })), []);
   for (const x of ['x', [], null, 5]) assert.match(m(x), /^mqtt: muss ein Objekt sein/, String(x));
   for (const h of [undefined, '', 'nas.local', '256.1.1.1', '10.0.0', '10.0.0.1.2', '010.0.0.1', ' 10.0.0.1', 10]) {
@@ -170,5 +170,22 @@ test('lade: liest Datei, wirft bei Mängeln und kaputtem JSON', () => {
     assert.throws(() => lade(path.join(dir, 'gibtsnicht.json')), /gelesen/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Nachbesserung 6: keine echte Adresse des Heimnetzes im Repo', () => {
+  const wurzel = path.join(__dirname, '..');
+  const dateien = [];
+  const lauf = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (['.git', 'node_modules', 'tmp', 'bild', 'schrift'].includes(e.name)) continue;
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) lauf(p); else dateien.push(p);
+    }
+  };
+  lauf(wurzel);
+  for (const p of dateien) {
+    const t = fs.readFileSync(p, 'utf8');
+    assert.doesNotMatch(t, /\b10\.10\.10\.\d+|\b192\.168\.\d+\.\d+/, path.relative(wurzel, p));
   }
 });

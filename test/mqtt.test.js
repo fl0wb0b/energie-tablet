@@ -78,7 +78,7 @@ function klient(b, mehr = {}) {
 
 test('mqtt: kein Veröffentlichen im Modul; Zeiten wie verlangt', () => {
   assert.deepEqual(Object.keys(mqtt).sort(), ['ZEITEN', 'verbinde']);
-  assert.deepEqual(mqtt.ZEITEN, { aufbauMs: 4000, keepaliveS: 30, pingMs: 30000, pingAusMs: 45000, pausenMs: [1000, 2000, 4000, 8000, 16000, 30000] });
+  assert.deepEqual(mqtt.ZEITEN, { aufbauMs: 4000, keepaliveS: 30, pingMs: 30000, pingAusMs: 45000, pausenMs: [1000, 2000, 4000, 8000, 16000, 30000], haltenMs: 30000 });
 });
 
 test('mqtt: CONNECT mit Clean Session, Kennung, Keepalive 30; SUBSCRIBE QoS 0; Nachrichten in UTF-8', async () => {
@@ -263,4 +263,35 @@ test('mqtt: ende sendet DISCONNECT und verbindet nicht neu; nie ein PUBLISH im B
   assert.ok(alle.every((t) => [1, 8, 12, 14].includes(t)), `nur CONNECT, SUBSCRIBE, PINGREQ, DISCONNECT: ${alle}`);
   assert.deepEqual(pakete(Buffer.concat(b.strom)).map((p) => p.typ), alle);
   await schliesse(b);
+});
+
+// ---------- Nachbesserung aus der Gegenlesung
+test('Nachbesserung 4: SUBACK mit 0x80 (Abo abgelehnt) wird gemeldet, neu verbinden mit Pause', async () => {
+  const zeiten = [];
+  const b = await broker((v, p) => {
+    if (p.typ === 1) { zeiten.push(Date.now()); v.sock.write(CONNACK_OK); }
+    else if (p.typ === 8) v.sock.write(Buffer.from([0x90, 4, p.body[0], p.body[1], 0, 0x80]));
+  });
+  const k = klient(b);
+  try {
+    await bis(() => zeiten.length >= 3, 5000);
+    assert.ok(k.log.includes('MQTT: Abo abgelehnt, neu verbinden'), k.log.join('|'));
+    assert.ok(zeiten[1] - zeiten[0] >= 30 - 10);
+    assert.ok(zeiten[2] - zeiten[1] >= 60 - 10, 'Pause wächst');
+  } finally { k.h.ende(); await schliesse(b); }
+});
+
+test('Nachbesserung 5: Pause erst zurückgesetzt, wenn die Verbindung die Haltezeit überstanden hat', async () => {
+  const zeiten = [];
+  // Broker nimmt an und trennt gleich wieder
+  const b = await broker((v, p) => {
+    if (p.typ === 1) { zeiten.push(Date.now()); v.sock.write(CONNACK_OK); setTimeout(() => v.sock.destroy(), 5); }
+  });
+  const k = klient(b, { zeiten: { ...KURZ, haltenMs: 400 } });
+  try {
+    await bis(() => zeiten.length >= 4, 5000);
+    const a = zeiten.slice(1).map((z, i) => z - zeiten[i]);
+    assert.ok(a[1] >= 60 - 10 && a[2] >= 120 - 10, `Pausen wachsen trotz CONNACK: ${a.join(', ')}`);
+    assert.equal(mqtt.ZEITEN.haltenMs, 30000);
+  } finally { k.h.ende(); await schliesse(b); }
 });

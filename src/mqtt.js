@@ -13,6 +13,7 @@ const ZEITEN = Object.freeze({
   pingMs: 30000, // PINGREQ in diesem Takt
   pingAusMs: 45000, // so lange nach einem PINGREQ ohne PINGRESP: neu verbinden
   pausenMs: Object.freeze([1000, 2000, 4000, 8000, 16000, 30000]), // vor dem n-ten neuen Versuch, danach immer die letzte
+  haltenMs: 30000, // erst wenn eine Verbindung so lange gehalten hat, beginnen die Pausen wieder vorn
 });
 
 const ZEICHEN = 'abcdefghijklmnopqrstuvwxyz0123456789';
@@ -62,7 +63,7 @@ function verbinde({ host, port, benutzer, passwort, themen, beiNachricht, beiZus
   let beendet = false;
   let zustand; // undefined, true, false
   let letzteMeldung = '';
-  let timer = { aufbau: null, ping: null, pingAus: null, neu: null };
+  let timer = { aufbau: null, ping: null, pingAus: null, neu: null, halten: null };
 
   const melde = (t) => {
     if (t === letzteMeldung) return;
@@ -75,8 +76,8 @@ function verbinde({ host, port, benutzer, passwort, themen, beiNachricht, beiZus
     try { if (beiZustand) beiZustand(z); } catch { /* ignorieren */ }
   };
   const halteTimer = () => {
-    clearTimeout(timer.aufbau); clearInterval(timer.ping); clearTimeout(timer.pingAus); clearTimeout(timer.neu);
-    timer = { aufbau: null, ping: null, pingAus: null, neu: null };
+    clearTimeout(timer.aufbau); clearInterval(timer.ping); clearTimeout(timer.pingAus); clearTimeout(timer.neu); clearTimeout(timer.halten);
+    timer = { aufbau: null, ping: null, pingAus: null, neu: null, halten: null };
   };
   const schreibe = (b) => { try { if (sock && !sock.destroyed) sock.write(b); } catch { /* Schließen folgt */ } };
 
@@ -106,8 +107,9 @@ function verbinde({ host, port, benutzer, passwort, themen, beiNachricht, beiZus
         const code = rumpf[1];
         if (code !== 0) return trenne(`Broker lehnt die Anmeldung ab (Code ${code})`);
         verbunden = true;
-        versuch = 0;
         letzteMeldung = '';
+        // Pausen erst nach der Haltezeit zurücksetzen (sonst Neuverbindung im Sekundentakt bei einem Broker, der sofort trennt)
+        timer.halten = setTimeout(() => { if (aktuell()) versuch = 0; }, Z.haltenMs);
         clearTimeout(timer.aufbau);
         schreibe(subscribe(1, themen || []));
         timer.ping = setInterval(() => {
@@ -118,7 +120,10 @@ function verbinde({ host, port, benutzer, passwort, themen, beiNachricht, beiZus
         setzeZustand(true);
         return;
       }
-      if (typ === 9) return; // SUBACK
+      if (typ === 9) { // SUBACK: 0x80 je Thema heißt Abo abgelehnt
+        if (rumpf.length > 2 && rumpf.subarray(2).includes(0x80)) return trenne('Abo abgelehnt');
+        return;
+      }
       if (typ === 13) { clearTimeout(timer.pingAus); timer.pingAus = null; return; } // PINGRESP
       if (typ === 3) {
         const qos = (flags >> 1) & 3;
