@@ -1,0 +1,169 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const server = require('../src/server.js');
+
+const TMP = path.join(__dirname, 'tmp', 'server-test');
+const SEITE = path.join(TMP, 'seite');
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+const STAND = { t: 1234567, ringe: [] };
+
+let s;
+let tickWert;
+let standFn;
+let bildFn;
+
+function anfrage(methode, weg) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: s.port, method: methode, path: weg, agent: false }, (res) => {
+      const teile = [];
+      res.on('data', (d) => teile.push(d));
+      res.on('end', () => {
+        const roh = Buffer.concat(teile);
+        let json = null;
+        try { json = JSON.parse(roh.toString('utf8')); } catch { /* kein JSON */ }
+        resolve({ status: res.statusCode, kopf: res.headers, roh, text: roh.toString('utf8'), json });
+      });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+const get = (weg) => anfrage('GET', weg);
+
+test.before(async () => {
+  fs.rmSync(TMP, { recursive: true, force: true });
+  fs.mkdirSync(path.join(SEITE, 'schrift'), { recursive: true });
+  fs.writeFileSync(path.join(SEITE, 'index.html'), '<!doctype html><title>x</title><p>Hallo</p>');
+  fs.writeFileSync(path.join(SEITE, 'stil.css'), 'body{margin:0}');
+  fs.writeFileSync(path.join(SEITE, 'modell.mjs'), 'export const a = 1;');
+  fs.writeFileSync(path.join(SEITE, 'schrift', 'x.woff2'), Buffer.from([1, 2, 3, 4]));
+  fs.writeFileSync(path.join(SEITE, 'geheim.txt'), 'nein');
+  fs.writeFileSync(path.join(TMP, 'model3.png'), PNG);
+  tickWert = Date.now();
+  standFn = () => STAND;
+  bildFn = (n) => (n === 'model3' ? path.join(TMP, 'model3.png') : null);
+  s = await server.starte({
+    E: { adresse: '127.0.0.1', port: 0 },
+    stand: () => standFn(),
+    bild: (n) => bildFn(n),
+    tick: () => tickWert,
+    seitenOrdner: SEITE,
+  });
+});
+test.after(async () => {
+  await s.stopp();
+  fs.rmSync(TMP, { recursive: true, force: true });
+});
+
+test('Stand als JSON ohne Zwischenspeicher', async () => {
+  const r = await get('/api/stand');
+  assert.equal(r.status, 200);
+  assert.equal(r.json.t, STAND.t);
+  assert.equal(r.kopf['content-type'], 'application/json; charset=utf-8');
+  assert.equal(r.kopf['cache-control'], 'no-store');
+});
+
+test('Seite und Köpfe', async () => {
+  const r = await get('/');
+  assert.equal(r.status, 200);
+  assert.equal(r.kopf['content-type'], 'text/html; charset=utf-8');
+  assert.equal(r.kopf['cache-control'], 'no-cache');
+  assert.equal(r.kopf['content-security-policy'], "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'");
+  assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+  assert.equal(r.kopf['referrer-policy'], 'no-referrer');
+  assert.match(r.text, /Hallo/);
+});
+
+test('statische Dateien mit Inhaltstyp, Abfrageteil wird abgeschnitten', async () => {
+  const c = await get('/stil.css?x=1');
+  assert.equal(c.status, 200);
+  assert.equal(c.kopf['content-type'], 'text/css; charset=utf-8');
+  assert.equal(c.text, 'body{margin:0}');
+  const m = await get('/modell.mjs');
+  assert.equal(m.kopf['content-type'], 'text/javascript; charset=utf-8');
+  const f = await get('/schrift/x.woff2');
+  assert.equal(f.status, 200);
+  assert.equal(f.kopf['content-type'], 'font/woff2');
+  assert.deepEqual([...f.roh], [1, 2, 3, 4]);
+});
+
+test('fehlende feste Datei und fehlende Schrift: 404 mit Köpfen', async () => {
+  for (const p of ['/bewegung.mjs', '/schrift/fehlt.woff2']) {
+    const r = await get(p);
+    assert.equal(r.status, 404, p);
+    assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+  }
+});
+
+test('Pfadtricks und fremde Wege: 404', async () => {
+  for (const p of ['/../package.json', '/%2e%2e/src/main.js', '/src/main.js', '/bild/../../x.png', '/bild/MODEL3.png',
+    '/api/stand/x', '/geheim.txt', '/schrift/../x.woff2', '/schrift/%2e%2e.woff2', '/schrift/a.b.woff2', '/index.html', '/bild/model3.png/x']) {
+    assert.equal((await get(p)).status, 404, p);
+  }
+});
+
+test('andere Methoden: 405 mit Köpfen', async () => {
+  for (const m of ['POST', 'PUT', 'DELETE', 'PATCH']) {
+    const r = await anfrage(m, '/api/stand');
+    assert.equal(r.status, 405, m);
+    assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+    assert.equal(r.kopf['referrer-policy'], 'no-referrer');
+    assert.ok(r.kopf['content-security-policy']);
+  }
+});
+
+test('HEAD wie GET, aber ohne Körper', async () => {
+  const g = await get('/stil.css');
+  const h = await anfrage('HEAD', '/stil.css');
+  assert.equal(h.status, 200);
+  assert.equal(h.kopf['content-type'], g.kopf['content-type']);
+  assert.equal(h.roh.length, 0);
+  const a = await anfrage('HEAD', '/api/stand');
+  assert.equal(a.status, 200);
+  assert.equal(a.roh.length, 0);
+});
+
+test('Bild: gültiger Name mit Datei', async () => {
+  const r = await get('/bild/model3.png');
+  assert.equal(r.status, 200);
+  assert.equal(r.kopf['content-type'], 'image/png');
+  assert.equal(r.kopf['cache-control'], 'public, max-age=86400');
+  assert.deepEqual([...r.roh], [...PNG]);
+});
+
+test('Bild: gültiger Name, aber bild() gibt null: 404', async () => {
+  assert.equal((await get('/bild/unbekannt.png')).status, 404);
+});
+
+test('Gesundheit: 200 bei frischem Tick, 503 bei altem', async () => {
+  tickWert = Date.now() - 1000;
+  const a = await get('/api/gesundheit');
+  assert.equal(a.status, 200);
+  assert.deepEqual(a.json, { ok: true });
+  tickWert = Date.now() - 31000;
+  const b = await get('/api/gesundheit');
+  assert.equal(b.status, 503);
+  assert.deepEqual(b.json, { ok: false });
+  tickWert = 0;
+  assert.equal((await get('/api/gesundheit')).status, 503);
+  tickWert = Date.now();
+});
+
+test('stand() wirft: 500, Server läuft weiter', async () => {
+  standFn = () => { throw new Error('geheim 192.0.2.10'); };
+  const orig = console.log;
+  const zeilen = [];
+  console.log = (...a) => zeilen.push(a.join(' '));
+  try {
+    const r = await get('/api/stand');
+    assert.equal(r.status, 500);
+    assert.deepEqual(r.json, { ok: false });
+    assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+  } finally { console.log = orig; standFn = () => STAND; }
+  assert.equal(zeilen.join('\n').includes('192.0.2.10'), false);
+  assert.equal((await get('/api/stand')).status, 200);
+});
