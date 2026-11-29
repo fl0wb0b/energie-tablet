@@ -31,6 +31,7 @@ async function main() {
       E,
       stand: baueStand,
       tick: s.tick,
+      schalte: s.schalte, // einziger Schreibweg: POST /api/schalte → Schalter der Venus (ohne schalter in den Einstellungen 404)
       seitenOrdner: path.join(__dirname, '..', 'seite'),
     });
   } catch {

@@ -1,0 +1,147 @@
+'use strict';
+// POST /api/schalte: der einzige Weg mit POST. Methode, Herkunft (Origin = eigener Host), Inhaltstyp, Größe, Form;
+// die Antwort bestätigt nur das Absenden. Alles gegen einen Server auf 127.0.0.1 mit nachgebildetem schalte().
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const http = require('node:http');
+const server = require('../src/server.js');
+
+const TMP = path.join(__dirname, 'tmp', 'schalte-http-test');
+let s;
+let antwort = { status: 200 };
+const aufrufe = [];
+
+function anfrage({ methode = 'POST', weg = '/api/schalte', koerper, koepfe = {} }) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: s.port, method: methode, path: weg, agent: false, headers: koepfe }, (res) => {
+      const teile = [];
+      res.on('data', (d) => teile.push(d));
+      res.on('end', () => {
+        const text = Buffer.concat(teile).toString('utf8');
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* kein JSON */ }
+        resolve({ status: res.statusCode, kopf: res.headers, text, json });
+      });
+    });
+    req.on('error', reject);
+    if (koerper !== undefined) req.write(koerper);
+    req.end();
+  });
+}
+const eigen = () => `http://127.0.0.1:${s.port}`;
+const gut = (koerper, mehr = {}) => anfrage({ koerper, koepfe: { 'Content-Type': 'application/json', Origin: eigen(), ...mehr } });
+
+test.before(async () => {
+  fs.mkdirSync(TMP, { recursive: true });
+  fs.writeFileSync(path.join(TMP, 'index.html'), '<!doctype html><title>x</title>');
+  s = await server.starte({
+    E: { adresse: '127.0.0.1', port: 0 },
+    stand: () => ({ t: 1 }),
+    tick: () => Date.now(),
+    seitenOrdner: TMP,
+    schalte: (name, wert) => { aufrufe.push([name, wert]); if (antwort === 'wirft') throw new Error('x'); return antwort; },
+  });
+});
+test.after(async () => {
+  await s.stopp();
+  fs.rmSync(TMP, { recursive: true, force: true });
+});
+
+test('POST mit richtigem Inhalt: 200 {"ok":true}; Name und Wert gehen unverändert an schalte', async () => {
+  aufrufe.length = 0;
+  for (const [koerper, name, wert] of [
+    ['{"name":"Klingel","wert":1}', 'Klingel', 1],
+    ['{"name":"Kinderzimmer Boost","wert":"druck"}', 'Kinderzimmer Boost', 'druck'],
+    ['{"wert":23.5,"name":"Kinderzimmer"}', 'Kinderzimmer', 23.5],
+  ]) {
+    const r = await gut(koerper);
+    assert.equal(r.status, 200, koerper);
+    assert.deepEqual(r.json, { ok: true });
+    assert.deepEqual(aufrufe.at(-1), [name, wert]);
+    assert.equal(r.kopf['content-security-policy'], "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'", 'CSP unverändert');
+    assert.equal(r.kopf['cache-control'], 'no-store');
+  }
+  const r = await gut('{"name":"Klingel","wert":0}', { 'Content-Type': 'application/json; charset=utf-8' });
+  assert.equal(r.status, 200);
+});
+
+test('GET und HEAD auf /api/schalte: 405 mit Allow POST; andere Wege mit POST weiter 405', async () => {
+  for (const m of ['GET', 'HEAD', 'PUT', 'DELETE']) {
+    const r = await anfrage({ methode: m });
+    assert.equal(r.status, 405, m);
+    assert.equal(r.kopf.allow, 'POST');
+  }
+  for (const w of ['/api/stand', '/', '/api/schalte/x', '/api/Schalte', '/api/schalte/', '//api/schalte']) {
+    const r = await anfrage({ weg: w, koerper: '{"name":"Klingel","wert":1}', koepfe: { 'Content-Type': 'application/json', Origin: eigen() } });
+    assert.equal(r.status, 405, w);
+    assert.equal(r.kopf.allow, 'GET, HEAD', w);
+  }
+});
+
+test('Origin fehlt oder passt nicht zum eigenen Host: 403, schalte wird nicht aufgerufen', async () => {
+  aufrufe.length = 0;
+  const k = '{"name":"Klingel","wert":1}';
+  for (const origin of [undefined, 'null', '', `http://127.0.0.2:${s.port}`, `http://127.0.0.1:${s.port + 1}`, `https://127.0.0.1:${s.port}`,
+    'http://127.0.0.1', `http://127.0.0.1:${s.port}/`, `http://localhost:${s.port}`, 'http://boese.example', `http://127.0.0.1:${s.port}.boese.example`]) {
+    const koepfe = { 'Content-Type': 'application/json' };
+    if (origin !== undefined) koepfe.Origin = origin;
+    const r = await anfrage({ koerper: k, koepfe });
+    assert.equal(r.status, 403, String(origin));
+  }
+  // Host ist ein Name (Umleitung über DNS): auch mit passendem Origin abgelehnt
+  const r = await anfrage({ koerper: k, koepfe: { 'Content-Type': 'application/json', Host: `boese.example:${s.port}`, Origin: `http://boese.example:${s.port}` } });
+  assert.equal(r.status, 403);
+  assert.deepEqual(aufrufe, []);
+});
+
+test('falscher Inhaltstyp, kaputtes JSON, falsche Form: 400; Rumpf über 256 Byte: 413', async () => {
+  aufrufe.length = 0;
+  for (const typ of [undefined, 'text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data', 'application/jsonx', 'application/json5']) {
+    const koepfe = { Origin: eigen() };
+    if (typ) koepfe['Content-Type'] = typ;
+    assert.equal((await anfrage({ koerper: '{"name":"Klingel","wert":1}', koepfe })).status, 400, String(typ));
+  }
+  for (const k of ['', '{', 'null', '[]', '"Klingel"', '{"name":"Klingel"}', '{"wert":1}', '{"name":"Klingel","wert":1,"instanz":102}',
+    '{"name":"Klingel","wert":1,"thema":"W/x"}', '{"name":5,"wert":1}', '{"name":"Klingel","wert":{"a":1}}', '{"name":"Klingel","wert":[1]}', '{"name":"Klingel","wert":null}',
+    '{"name":"Klingel","wert":true}', '{"__proto__":{"x":1},"name":"Klingel","wert":1}']) {
+    assert.equal((await gut(k)).status, 400, k);
+  }
+  assert.deepEqual(aufrufe, []);
+  const gross = JSON.stringify({ name: 'Klingel', wert: 1, x: 'y'.repeat(240) });
+  assert.ok(Buffer.byteLength(gross) > 256);
+  assert.equal((await gut(gross)).status, 413);
+  assert.equal((await gut('x'.repeat(5000))).status, 413);
+  const genau = JSON.stringify({ name: 'K'.repeat(256 - 20), wert: 1 });
+  assert.equal(Buffer.byteLength(genau), 256);
+  assert.equal((await gut(genau)).status, 200, '256 Byte gehen');
+});
+
+test('Antwort von schalte: 400/404/429/503 weitergereicht mit {"ok":false}; Wurf → 503', async () => {
+  for (const st of [400, 404, 429, 503]) {
+    antwort = { status: st };
+    const r = await gut('{"name":"Klingel","wert":1}');
+    assert.equal(r.status, st);
+    assert.deepEqual(r.json, { ok: false });
+  }
+  antwort = 'wirft';
+  assert.equal((await gut('{"name":"Klingel","wert":1}')).status, 503);
+  antwort = { status: 'komisch' };
+  assert.equal((await gut('{"name":"Klingel","wert":1}')).status, 503);
+  antwort = { status: 200 };
+});
+
+test('ohne schalte (keine Schalter): POST /api/schalte → 404, GET → 405', async () => {
+  const s2 = await server.starte({ E: { adresse: '127.0.0.1', port: 0 }, stand: () => ({}), tick: () => Date.now(), seitenOrdner: TMP });
+  try {
+    const p = (m, koepfe) => new Promise((ok, nein) => {
+      const req = http.request({ host: '127.0.0.1', port: s2.port, method: m, path: '/api/schalte', agent: false, headers: koepfe }, (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); });
+      req.on('error', nein);
+      if (m === 'POST') req.write('{"name":"Klingel","wert":1}');
+      req.end();
+    });
+    assert.equal(await p('POST', { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${s2.port}` }), 404);
+    assert.equal(await p('GET', {}), 405);
+  } finally { await s2.stopp(); }
+});
