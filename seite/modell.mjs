@@ -58,9 +58,22 @@ function baueRing(id, r) {
   return ring;
 }
 
-function baueAuto(a) {
+const TAG_KURZ = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const gleicherTag = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+
+// Hinweis „Stand HH:MM“ (mit Wochentag, wenn nicht am Tag von jetzt) für Autos mit altem Stand; sonst leer
+function standText(alt, standT, jetzt) {
+  if (!alt) return '';
+  if (!istZahl(standT)) return 'Stand unbekannt';
+  const d = new Date(standT);
+  const tag = istZahl(jetzt) && gleicherTag(d, new Date(jetzt)) ? '' : `${TAG_KURZ[d.getDay()]} `;
+  return `Stand ${tag}${zwei(d.getHours())}:${zwei(d.getMinutes())}`;
+}
+
+function baueAuto(a, jetzt) {
   const soc = a && istZahl(a.soc) ? a.soc : null;
   const km = a && istZahl(a.km) ? a.km : null;
+  const alt = !!a && a.alt === true && soc !== null;
   return {
     name: String((a && a.name) || ''),
     bild: String((a && a.bild) || ''),
@@ -69,6 +82,8 @@ function baueAuto(a) {
     km: km === null ? STRICH : `${Math.round(km)} km`,
     laedt: !!(a && a.laedt) && soc !== null,
     fehlt: soc === null,
+    alt,
+    stand: standText(alt, a && a.stand_t, jetzt),
   };
 }
 
@@ -87,7 +102,7 @@ export function baue(stand) {
   return {
     kopf: kopf(s.t),
     ringe,
-    autos: (Array.isArray(s.autos) ? s.autos : []).map(baueAuto),
+    autos: (Array.isArray(s.autos) ? s.autos : []).map((a) => baueAuto(a, s.t)),
     temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).map((t) => {
       const c = t && istZahl(t.c) ? t.c : null;
       return { name: String((t && t.name) || ''), text: c === null ? STRICH : zahl(c, 1), alt: c === null || !!(t && t.alt) };

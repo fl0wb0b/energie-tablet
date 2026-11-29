@@ -189,6 +189,7 @@ function symbole(K) {
 function autoZeile(y) {
   const g = el('g', {}, S.svg);
   const name = txt(XT, y + 40, '', { 'font-size': 22, fill: GRAU }, g);
+  const stand = txt(X1, y + 40, '', { 'font-size': 15, fill: GRAU, 'text-anchor': 'end' }, g); // „Stand …“ bei altem Stand, rechtsbündig in der Namenszeile
   const soc = el('text', { x: XT, y: y + 92, 'font-size': 56, 'font-weight': 800, fill: WEISS, 'letter-spacing': -1 }, g);
   const zahl = el('tspan', {}, soc);
   el('tspan', { 'font-size': 25, 'font-weight': 400, fill: GRAU, dx: 6, 'letter-spacing': 0 }, soc).textContent = '%';
@@ -197,7 +198,7 @@ function autoZeile(y) {
   el('rect', { x: XT, y: y + 138, width: X1 - XT, height: 4, rx: 2, fill: '#2a2a2a' }, g);
   const balken = el('rect', { x: XT, y: y + 138, width: 0, height: 4, rx: 2, fill: WEISS }, g);
   const glanz = el('rect', { x: XT, y: y + 138, width: 26, height: 4, rx: 2, fill: WEISS, opacity: 0 }, g);
-  return { g, name, soc, zahl, km, ohne, balken, glanz };
+  return { g, name, stand, soc, zahl, km, ohne, balken, glanz };
 }
 
 // Ersatzbild: schlichte Seitenansicht in Grau (Limousine bei „3“, sonst höher gezeichnet)
@@ -399,7 +400,12 @@ function zeichneAutos(m) {
     const bw = auto.socWert === null ? 0 : (X1 - XT) * grenz(auto.socWert, 0, 100) / 100;
     S.bw[i] = bw;
     setze(z.balken, 'width', rund(bw).toFixed(1));
-    z.balken.setAttribute('fill', auto.laedt ? GRUEN : WEISS);
+    // Alter Stand (Auto schläft, Wert von früher): Zahlen und Balken grau, Zeit des Stands rechts in der Namenszeile
+    const alt = !!auto.alt && !auto.fehlt;
+    z.soc.setAttribute('fill', alt ? GRAU : WEISS);
+    z.km.setAttribute('fill', alt ? GRAU : WEISS);
+    z.balken.setAttribute('fill', alt ? GRAU : auto.laedt ? GRUEN : WEISS);
+    z.stand.textContent = alt && auto.stand ? auto.stand : '';
   });
 }
 

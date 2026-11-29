@@ -29,12 +29,12 @@ cat > "$TMP/einstellungen.json" <<JSON
   "quellen": {
     "evcc": "http://127.0.0.1:$P_QUELLE",
     "wpapp": "http://127.0.0.1:$P_QUELLE",
-    "proxy": "http://127.0.0.1:$P_QUELLE"
+    "teslable": "http://127.0.0.1:$P_QUELLE"
   },
   "ladepunkte": {"wp": "Panasonic Leisha", "wallbox": ["EV Charger", "Garage"]},
   "autos": [
-    {"name": "Model 3", "bild": "model3"},
-    {"name": "Model Y", "bild": "modely-2025-base"}
+    {"name": "Model 3", "bild": "model3", "modell": "3"},
+    {"name": "Model Y", "bild": "modely-2025-base", "modell": "Y"}
   ],
   "raeume": {"wohn": "Wohnen", "schlaf": "Schlafen", "ki_oben": "Kind oben", "ki_unten": "Kind unten"},
   "bewegung": "voll",

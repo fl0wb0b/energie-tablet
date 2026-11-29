@@ -76,7 +76,8 @@ test('Ohne Werte: fehlt, Strich, erste Meldung', async () => {
   assert.equal(f.ringe.pv.zustand, 'fehlt'); assert.equal(f.ringe.pv.richtung, 0);
   assert.deepEqual(f.ringe.pv.zeilen, ['–']); assert.deepEqual(f.ringe.akku.zeilen, ['–', '–']);
   for (const id of ['pv', 'akku', 'netz', 'wp', 'wall', 'haus']) assert.equal(f.ringe[id].zustand, 'fehlt', id);
-  assert.equal(f.autos[1].soc, '–'); assert.equal(f.autos[1].km, '–'); assert.equal(f.autos[1].fehlt, true);
+  assert.equal(f.autos[1].soc, '64'); assert.equal(f.autos[1].km, '283 km'); assert.equal(f.autos[1].fehlt, false);
+  assert.equal(f.autos[1].alt, true); assert.equal(f.autos[1].stand, 'Stand Do 17:23');
   assert.equal(f.autos[0].soc, '34'); assert.equal(f.autos[0].fehlt, false);
   assert.match(f.meldung, /antwortet nicht/);
   assert.equal(f.plan, null); assert.equal(f.preis, '–');
@@ -146,5 +147,34 @@ test('K12: null-Einträge in autos und temperaturen werden übersprungen', async
     const m = baue(f(s));
     assert.deepEqual(m.autos.map((a) => a.name), [tag.autos[0].name]);
     assert.deepEqual(m.temperaturen.map((t) => t.name), [tag.temperaturen[0].name]);
+  }
+});
+
+test('Auto: stand-Text mit und ohne Wochentag, unbekannt, leer ohne alt', async () => {
+  const { baue } = await import('../seite/modell.mjs');
+  const t = tag.t; // So 29.11.2026 17:23
+  const mit = (a) => baue({ ...kopie(tag), autos: [{ name: 'A', bild: 'a', soc: 64, km: 283, laedt: false, ...a }] }).autos[0];
+  const gleicherTag = new Date(2026, 10, 29, 6, 5).getTime();
+  assert.equal(mit({ alt: true, stand_t: gleicherTag }).stand, 'Stand 06:05');
+  assert.equal(mit({ alt: true, stand_t: gleicherTag }).alt, true);
+  const donnerstag = new Date(2026, 10, 26, 22, 24).getTime();
+  assert.equal(mit({ alt: true, stand_t: donnerstag }).stand, 'Stand Do 22:24');
+  // Mitternachtsgrenze: 23:59 am Vortag hat den Wochentag, 00:00 heute nicht
+  assert.equal(mit({ alt: true, stand_t: new Date(2026, 10, 28, 23, 59).getTime() }).stand, 'Stand Sa 23:59');
+  assert.equal(mit({ alt: true, stand_t: new Date(2026, 10, 29, 0, 0).getTime() }).stand, 'Stand 00:00');
+  assert.equal(mit({ alt: true, stand_t: null }).stand, 'Stand unbekannt');
+  assert.equal(mit({ alt: true }).stand, 'Stand unbekannt');
+  assert.equal(mit({ alt: false, stand_t: donnerstag }).stand, '');
+  assert.equal(mit({ alt: false, stand_t: donnerstag }).alt, false);
+  assert.equal(mit({}).stand, '');
+  assert.equal(mit({ alt: 'ja', stand_t: donnerstag }).alt, false); // nur echtes true gilt
+  assert.ok(Number.isFinite(t));
+});
+
+test('wartend und ohneVerbindung zeigen kein stand und nicht alt', async () => {
+  const { baue, wartend, ohneVerbindung } = await import('../seite/modell.mjs');
+  for (const f of [wartend, ohneVerbindung]) {
+    const m = baue(f(fehlt)); // fehlt hat ein altes Auto
+    assert.ok(m.autos.every((a) => a.stand === '' && a.alt === false && a.fehlt));
   }
 });
