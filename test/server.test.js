@@ -43,6 +43,7 @@ test.before(async () => {
   fs.writeFileSync(path.join(SEITE, 'geheim.txt'), 'nein');
   fs.writeFileSync(path.join(SEITE, 'detail.mjs'), 'export const d = 1;');
   fs.writeFileSync(path.join(SEITE, 'detailmodell.mjs'), 'export const m = 1;');
+  fs.writeFileSync(path.join(SEITE, 'schaltmodell.mjs'), 'export const k = 1;');
   fs.writeFileSync(path.join(SEITE, 'beispiel.mjs'), 'export const b = 1;');
   fs.mkdirSync(path.join(SEITE, 'bild'), { recursive: true });
   fs.writeFileSync(path.join(SEITE, 'bild', 'model3.png'), PNG);
@@ -95,7 +96,7 @@ test('statische Dateien mit Inhaltstyp, Abfrageteil wird abgeschnitten', async (
 });
 
 test('Detailansichten: detail.mjs und detailmodell.mjs werden geliefert, beispiel.mjs (Entwurf) nicht', async () => {
-  for (const p of ['/detail.mjs', '/detailmodell.mjs']) {
+  for (const p of ['/detail.mjs', '/detailmodell.mjs', '/schaltmodell.mjs']) {
     const r = await get(p);
     assert.equal(r.status, 200, p);
     assert.equal(r.kopf['content-type'], 'text/javascript; charset=utf-8');

@@ -124,6 +124,8 @@ export function baue(stand) {
     wetter: wetter(s.wetter),
     plan: s.plan || null,
     preis: istZahl(s.preis_ct) ? `${zahl(s.preis_ct, 1)} ct` : STRICH,
+    // Knopf „Schalten“ oben rechts nur mit Schaltern im Stand
+    schalter: Array.isArray(s.schalter) && s.schalter.some((x) => x !== null && typeof x === 'object' && typeof x.name === 'string'),
     meldung: typeof meldungen[0] === 'string' ? meldungen[0] : '',
   };
 }
@@ -155,6 +157,9 @@ function ohneWerte(stand, meldung) {
     preis_ct: null,
     bewegung: s.bewegung || null,
     meldungen: [meldung],
+    // Die Schalter behalten Namen und Art (der Knopf bleibt), ohne Zustand und grau: nicht bedienbar
+    schalter: Array.isArray(s.schalter) ? s.schalter.filter((x) => istObjekt(x) && typeof x.name === 'string')
+      .map((x) => ({ name: x.name, art: x.art, symbol: x.symbol, an: null, wert: null, min: x.min, max: x.max, schritt: x.schritt, alt: true })) : null,
     // Die Wallbox-Ansicht behält ihre Ladepunkte (Namen vom letzten Stand), die Werte fehlen
     detail: { wallbox: namenWallbox(s).map((name) => ({ name, zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null })) },
   };

@@ -4,7 +4,7 @@
 # macht mit Firefox ohne Fenster die Bilder aus den Vorlagen stand_detail / stand_detail_ohne_plan und den Film
 # detail_oeffnen.mp4 (Übersicht → Speicher → zurück → Auto → zurück, 8 s), räumt auf.
 # Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
-#         dazu Wetter und Speicher mit 768 × 480 wie am Tablet)
+#         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -36,6 +36,12 @@ cat > "$TMP/config.json" <<JSON
   "adresse": "127.0.0.1",
   "mqtt": {"host": "127.0.0.1", "port": $P_MQTT, "evcc": "evcc", "wp": "panasonic_heat_pump", "cop": "panasonic/cop"},
   "venus": {"host": "127.0.0.1", "port": $P_MQTT, "akku": 512},
+  "schalter": [
+    {"name": "Klingel", "instanz": 103, "art": "schalter", "symbol": "klingel"},
+    {"name": "Kindersicherung", "instanz": 104, "art": "schalter", "symbol": "schloss"},
+    {"name": "Kinderzimmer Boost", "instanz": 101, "art": "taster", "symbol": "boost"},
+    {"name": "Kinderzimmer", "instanz": 100, "art": "temperatur", "min": 20, "max": 24, "schritt": 0.5, "symbol": "temperatur"}
+  ],
   "quellen": {
     "wpapp": "http://127.0.0.1:$P_QUELLE",
     "teslable": "http://127.0.0.1:$P_QUELLE"
@@ -98,6 +104,43 @@ wz() {
   ls -l "$AUS"/wz_*.png
 }
 
+# Bereich „Schalten“ (Vorlagen stand_schalten*, Klingel an / aus, ohne Verbindung)
+sch() {
+  local S="vorlage=stand_schalten"
+  bild "$AUS/sch_uebersicht.png" "/?$S#t=2.6" 0 & b0=$!
+  bild "$AUS/sch_bereich.png" "/?$S&zeige=schalten#t=4" 1 & b1=$!
+  bild "$AUS/sch_unterwegs.png" "/?vorlage=stand_schalten_aus&zeige=schalten&unterwegs=Klingel@4#t=4.5" 2 & b2=$!
+  bild "$AUS/sch_ohne_verbindung.png" "/?vorlage=stand_schalten_alt&zeige=schalten#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  FENSTER=768,480 bild "$AUS/sch_bereich_768.png" "/?$S&zeige=schalten#t=4" 0 & b0=$!
+  bild "$AUS/sch_wp.png" "/?$S&zeige=wp#t=4" 1 & b1=$!
+  bild "$AUS/sch_live.png" "/#t=2.6" 2 & b2=$!
+  wait $b0 $b1 $b2
+  ls -l "$AUS"/sch_*.png
+}
+
+# Film: Übersicht → Schalten (0,5 s) → Klingel antippen (2,2 s, unterwegs) → bestätigt (3,4 s) → zurück (4,6 s), 6 s
+schfilm() {
+  local FPS=30 N=180 D="$TMP/schfilm"
+  mkdir -p "$D"
+  weg() { # Bildnummer → Weg
+    awk -v i="$1" -v f="$FPS" 'BEGIN{ t=i/f;
+      if (t < 2.2) printf "/?vorlage=stand_schalten_aus&zeige=schalten&ablauf=1#t=%.4f", t;
+      else if (t < 3.4) printf "/?vorlage=stand_schalten_aus&zeige=schalten&unterwegs=Klingel@10#t=%.4f", 10 + t - 2.2;
+      else if (t < 4.6) printf "/?vorlage=stand_schalten&zeige=schalten&bestaetigt=Klingel@10#t=%.4f", 10 + t - 3.4;
+      else printf "/?vorlage=stand_schalten&zeige=schalten&ablauf=1#t=%.4f", 3.0 + t - 4.6 }'
+  }
+  arbeiter() {
+    local n="$1" i
+    for ((i=n; i<N; i+=4)); do bild "$D/f_$(printf %03d "$i").png" "$(weg "$i")" "$n"; done
+  }
+  arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
+  wait $a0 $a1 $a2 $a3
+  echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/sch_oeffnen.mp4" && ls -l "$AUS/sch_oeffnen.mp4"
+}
+
 film() {
   local FPS=30 N=240 D="$TMP/film"
   mkdir -p "$D"
@@ -120,8 +163,10 @@ case "${1:-alles}" in
   film) film ;;
   alles) bilder; film ;;
   wz) wz ;;
+  sch) sch ;;
+  schfilm) schfilm ;;
   bild) bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2

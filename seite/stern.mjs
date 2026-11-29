@@ -2,6 +2,7 @@
 // Kein Abruf, keine Bewegung. Maße, Farben und Symbole wie im Prototyp (entwurf_stern.html).
 import { FARBE } from './modell.mjs';
 import * as B from './bewegung.mjs';
+import { KNOPF, PREIS_X } from './schaltmodell.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const GRUEN = FARBE.gibt;
@@ -96,6 +97,15 @@ export function aufbau(svg) {
   const preis = el('text', { x: 1240, y: 50, 'text-anchor': 'end', 'font-size': 21, fill: GRAU }, kopfSvg);
   el('tspan', {}, preis).textContent = 'Strom ';
   S.preis = el('tspan', { fill: WEISS, 'font-weight': 700 }, preis);
+  S.preisText = preis;
+  // Knopf „Schalten“ ganz rechts (nur mit Schaltern im Stand): runde Fläche wie das Zurück-Zeichen, zwei Schalter im Linienstil
+  S.knopf = el('g', { display: 'none' }, kopfSvg);
+  S.knopfKreis = el('circle', { cx: KNOPF.x, cy: KNOPF.y, r: KNOPF.r - 1, fill: FL, stroke: '#3a3a3a', 'stroke-width': 2 }, S.knopf);
+  const sy = el('g', { transform: `translate(${KNOPF.x} ${KNOPF.y})`, fill: 'none', stroke: WEISS, 'stroke-width': 2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, S.knopf);
+  el('rect', { x: -10.5, y: -10, width: 21, height: 8.5, rx: 4.25 }, sy);
+  el('circle', { cx: 6.25, cy: -5.75, r: 2.3, fill: WEISS, stroke: 'none' }, sy);
+  el('rect', { x: -10.5, y: 1.5, width: 21, height: 8.5, rx: 4.25 }, sy);
+  el('circle', { cx: -6.25, cy: 5.75, r: 2.3 }, sy);
   el('line', { x1: 0, y1: 84, x2: 1280, y2: 84, stroke: '#262626', 'stroke-width': 2 }, kopfSvg);
   wetterAufbau(kopfSvg);
 
@@ -178,6 +188,9 @@ function wetterAufbau(svg) {
   const wort = el('tspan', { dx: 9, 'font-size': 17, 'font-weight': 400, fill: GRAU }, t);
   S.wetter = { g, sym, sonne, dreh, mond, hinten, vorne, temp, wort, t, w: null };
 }
+
+// Für den Bereich „Schalten“: Kreis des Knopfs im Kopf (hell, solange der Bereich offen ist)
+export const schaltKnopf = () => (S && S.knopfKreis ? S.knopfKreis : null);
 
 // Für die Wetter-Ansicht: Umriss des Wetters im Kopf (Bühnenmaß, der Kopf ist 1:1), Mitte des Symbols und die Gruppe;
 // ohne Wetter im Kopf null
@@ -319,6 +332,8 @@ export function zeichne(m) {
   for (const id in m.ringe) S.wG[id] = m.ringe[id].w;
   text(S.kopf, m.kopf);
   text(S.preis, m.preis);
+  setze(S.knopf, 'display', m.schalter ? 'inline' : 'none');
+  setze(S.preisText, 'x', m.schalter ? PREIS_X : 1240);
   zeichneKnoten(m);
   zeichneAutos(m);
   zeichnePlan(m);

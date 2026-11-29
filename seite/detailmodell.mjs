@@ -439,7 +439,7 @@ export function form(m) {
   });
 }
 
-// ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | netz | wallbox | wall | haus | wetter | auto:<Name>
+// ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | netz | wallbox | wall | haus | wetter | schalten | auto:<Name>
 // Bühne 1280 × 800 in die sichtbare Fläche einpassen. Die Quellen (window.innerWidth, visualViewport, 100vw-Messlatte,
 // clientWidth) können sich im WebView von Fully widersprechen (am Tablet meldete eine davon 1280 statt 768, die Seite war
 // nur zu einem Teil zu sehen): es gilt je Richtung die kleinste brauchbare Angabe, ohne Angabe die Entwurfsgröße.
@@ -460,6 +460,7 @@ export function wunsch(text) {
     const t = z.trim();
     if (t === 'akku') return { art: 'speicher' };
     if (t === 'wall') return { art: 'wallbox' };
+    if (t === 'schalten') return { art: 'schalten' }; // neunte Ansicht (Modell in schaltmodell.mjs)
     if (t.startsWith('auto:') && t.length > 5) return { art: 'auto', arg: t.slice(5) };
     return ARTEN.includes(t) && t !== 'auto' ? { art: t } : null;
   }).filter(Boolean);

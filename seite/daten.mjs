@@ -1,4 +1,5 @@
 // Holt den Stand, baut das Modell, zeichnet und taktet die Bewegung. Kein Abruf in den anderen Modulen.
+// Einziger Schreibweg: schalte(name, wert) → POST /api/schalte (für den Bereich „Schalten“ in detail.mjs).
 import { baue, ausfall, ohneVerbindung, wartend } from './modell.mjs';
 import { aufbau, zeichne, zeigeZahlen, bewege, bewegeKopf } from './stern.mjs';
 import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from './bewegung.mjs';
@@ -157,6 +158,20 @@ async function runde(erzwingen) {
     neuerStand(stand);
   }
 }
+
+// Schalten: Name und Wert an den Dienst; er entscheidet, was an die Anlage geht. Danach den Stand bald neu holen,
+// damit die Bestätigung schnell da ist (die Fläche wartet höchstens 5 s). Ergebnis: Absenden bestätigt ja/nein.
+async function schalte(name, wert) {
+  if (festT !== null || ruht) return false;
+  const ctl = new AbortController();
+  const frist = setTimeout(() => ctl.abort(), ABRUF_MS);
+  try {
+    const antwort = await fetch('/api/schalte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, wert }), cache: 'no-store', signal: ctl.signal });
+    if (antwort.ok) for (const ms of [300, 1000, 2000, 3500]) setTimeout(() => { if (!ruht) runde(true); }, ms);
+    return antwort.ok;
+  } catch { return false; } finally { clearTimeout(frist); }
+}
+try { Detail.setzeSender(schalte); } catch (e) { melde(e); }
 
 // Genau ein Abruf-Zeitgeber: bis zum ersten Empfang nach dem Aufwachen jede Sekunde, danach alle 5 s
 function setzeAbrufTakt() {

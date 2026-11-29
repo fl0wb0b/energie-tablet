@@ -208,3 +208,20 @@ test('Wetter: wartend und ohne Verbindung ohne Wetter', async () => {
   assert.equal(baue(wartend(tag)).wetter, null);
   assert.equal(baue(ohneVerbindung(tag)).wetter, null);
 });
+
+// ---------- Schalten (Zweig schalten)
+test('schalter: Knopf nur mit nicht leerer Liste; ohne Verbindung und wartend bleiben die Namen, alles grau', async () => {
+  const { baue, ohneVerbindung, wartend } = await import('../seite/modell.mjs');
+  const s = vorlage('stand_schalten.json');
+  assert.equal(baue(s).schalter, true);
+  assert.equal(baue(tag).schalter, false);
+  assert.equal(baue({ ...s, schalter: [] }).schalter, false);
+  assert.equal(baue({ ...s, schalter: null }).schalter, false);
+  for (const f of [ohneVerbindung, wartend]) {
+    const o = f(s);
+    assert.deepEqual(o.schalter.map((x) => [x.name, x.art, x.alt, x.an, x.wert]), [['Klingel', 'schalter', true, null, null], ['Kindersicherung', 'schalter', true, null, null],
+      ['Kinderzimmer Boost', 'taster', true, null, null], ['Kinderzimmer', 'temperatur', true, null, null]]);
+    assert.equal(baue(o).schalter, true, 'der Knopf bleibt');
+    assert.equal(f(tag).schalter, null);
+  }
+});

@@ -77,3 +77,9 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 .d-speiche { height: 3px; border-radius: 2px; background: #8a8a8a; }
 .d-fp { width: 11px; height: 11px; margin: -4px 0 0 -5.5px; border-radius: 50%; }
 .d-etikett { background: #000; border-radius: 8px; padding: 2px 4px 4px; }
+
+/* ---------- Schalten: große Ringe, Name und Zustand darunter, „−“/„+“ bei der Solltemperatur */
+.d-mittig { text-align: center; overflow: hidden; text-overflow: ellipsis; }
+.d-taste { border-radius: 50%; background: #1c1c1c; border: 2px solid #3a3a3a; }
+.d-schaltwert { text-align: center; font-weight: 700; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.d-schein { border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, rgba(255,255,255,0.16), rgba(255,255,255,0.05) 60%, rgba(255,255,255,0) 100%); }

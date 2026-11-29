@@ -7,7 +7,8 @@
 // Für Standbilder (nur zusammen mit ?vorlage=, also nur mit VORLAGEN=1): ?zeige=<art>[,<art>] öffnet beim Laden;
 // mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s.
 import { FARBE } from './modell.mjs';
-import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, WOLKE, MOND } from './stern.mjs';
+import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, WOLKE, MOND, schaltKnopf } from './stern.mjs';
+import * as SM from './schaltmodell.mjs';
 import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE } from './detailmodell.mjs';
 
 const GRUEN = FARBE.gibt;
@@ -16,6 +17,8 @@ const GRAU = '#8e8e8e';
 const FL = '#1c1c1c';
 const SPUR = '#262626';
 const WEISS = '#fff';
+const RUHE = FARBE.ruht;
+const KNOPF_RAND = '#3a3a3a';
 const NS = 'http://www.w3.org/2000/svg';
 const RAUS = 'cubic-bezier(.2,.8,.2,1)'; // schnell los, weich landen
 const WEICH = 'cubic-bezier(.45,0,.2,1)';
@@ -67,6 +70,13 @@ let stufe = 'voll';
 let wunsch = null;
 let offen = null;
 let wTimer = 0;
+// Schalten: gewünschte Zustände je Name {ziel, seit}, „nicht geschaltet“ bis, Sender aus daten.mjs (POST /api/schalte)
+let sender = null;
+const ausstehend = new Map();
+const fehlBis = new Map();
+const tempTimer = new Map();
+let schaltTakt = 0;
+let probe = null; // nur Standbilder: {unterwegs: {name, ms}, bestaetigt: {name, ms}}
 
 export const verdeckt = () => !!(offen && offen.verdeckt);
 export const istOffen = () => !!offen;
@@ -78,6 +88,17 @@ export function setzeStand(s) {
   if (wunsch && festT === null) { const w = wunsch; wunsch = null; setTimeout(() => oeffne(w.art, w.arg, false), 900); return; }
   if (offen && !offen.zu && !offen.gefroren) auffrischen();
 }
+
+// Modell und Form je Art; „Schalten“ kommt aus schaltmodell.mjs
+function modellFuer(art, arg) {
+  if (art !== 'schalten') return baueDetail(stand, art, arg);
+  const m = SM.modell(stand);
+  if (!m.flaechen.length) return null;
+  const mel = stand && Array.isArray(stand.meldungen) ? stand.meldungen : [];
+  m.meldung = typeof mel[0] === 'string' ? mel[0] : '';
+  return m;
+}
+const formFuer = (m) => (m && m.art === 'schalten' ? JSON.stringify(['schalten', m.flaechen.map((f) => [f.name, f.art, f.symbol, f.alt]), m.hinweis]) : form(m));
 
 // Stufe aus daten.mjs (gewünscht und Drossel)
 export function setzeStufe(st) {
@@ -94,12 +115,21 @@ export function setzeStufe(st) {
 // Ohne Bewegung zurück zur Übersicht (Bildschirm aus)
 export function zu() { aufraeumen(); }
 
+// Sender für den Bereich „Schalten“: fn(name, wert) → Promise<boolean> (Absenden bestätigt)
+export function setzeSender(fn) { sender = typeof fn === 'function' ? fn : null; }
+
 // ?zeige= nur, wenn die Seite eine Vorlage zeigt (die es nur mit VORLAGEN=1 gibt)
 export function start(erlaubt) {
   if (!erlaubt) return;
   const liste = wunschLesen(P.get('zeige'));
   if (!liste.length) return;
-  if (festT !== null) { if (stand) standbild(liste, festT); return; }
+  if (festT !== null) {
+    // Standbilder des Bereichs „Schalten“: &unterwegs=<Name>@<s> bzw. &bestaetigt=<Name>@<s> (nur mit Vorlage und #t)
+    const pr = (k) => { const m = /^(.{1,40})@([0-9.]{1,6})$/.exec(P.get(k) || ''); return m ? { name: m[1], ms: parseFloat(m[2]) * 1000 } : null; };
+    probe = { unterwegs: pr('unterwegs'), bestaetigt: pr('bestaetigt') };
+    if (stand) standbild(liste, festT);
+    return;
+  }
   if (stand) setTimeout(() => oeffne(liste[0].art, liste[0].arg, false), 900); else wunsch = liste[0];
 }
 
@@ -114,6 +144,11 @@ function standbild(liste, t) {
   }
   const auf = ablauf ? AUF_S : 0;
   if (lokal < auf) return;
+  if (w.art === 'schalten' && probe && probe.unterwegs) {
+    const f = SM.modell(stand).flaechen.find((x) => x.name === probe.unterwegs.name);
+    const ziel = !f ? null : f.art === 'schalter' ? (f.an ? 0 : 1) : f.art === 'temperatur' ? SM.naechster(f, null, 1) : null;
+    if (ziel !== null) ausstehend.set(f.name, { ziel, seit: Date.now() });
+  }
   const o = oeffne(w.art, w.arg, true);
   if (!o) return;
   stelle(o.anims, (lokal - auf) * 1000);
@@ -768,6 +803,205 @@ BAU.auto = (o, m, T) => {
   return { ursprung: { x: sx + sw / 2, y: sy + sh / 2 } };
 };
 
+// ---------- Schalten: virtuelle Schalter der Venus. Je Schalter ein großer Ring mit Symbol, Name und Zustand darunter;
+// Solltemperatur mit dem Wert im Ring und „−“/„+“ daneben. Die Ringe wachsen aus dem Knopf im Kopf. Ein Tipp schaltet
+// sofort (ohne Rückfrage): die Fläche zeigt den gewünschten Zustand „unterwegs“ (halb hell, pulsiert), bis der Stand
+// ihn bestätigt; nach 5 s ohne Bestätigung zurück mit „nicht geschaltet“. Namen nur über textContent.
+function schaltSymbol(art, g) {
+  const F = { fill: 'currentColor', stroke: 'none' };
+  if (art === 'klingel') {
+    s('path', { d: 'M-12,9 L12,9 L9.5,5 L9.5,-3 A9.5,9.5 0 0 0 -9.5,-3 L-9.5,5 Z' }, g);
+    s('path', { d: 'M-3.5,12.5 A3.5,3.5 0 0 0 3.5,12.5' }, g);
+    s('line', { x1: 0, y1: -12.5, x2: 0, y2: -15 }, g);
+  } else if (art === 'schloss') {
+    s('rect', { x: -11, y: -3, width: 22, height: 17, rx: 3 }, g);
+    s('path', { d: 'M-6.5,-3 L-6.5,-8.5 A6.5,6.5 0 0 1 6.5,-8.5 L6.5,-3' }, g);
+    s('circle', { cx: 0, cy: 4, r: 2.2, ...F }, g);
+    s('line', { x1: 0, y1: 5.5, x2: 0, y2: 9 }, g);
+  } else if (art === 'boost') {
+    s('path', { d: 'M0,-16 C5,-9 11,-4 11,4 A11,11 0 0 1 -11,4 C-11,-2 -7,-6 -5,-10 C-3.5,-6 -2,-4 0,-3 C1.5,-8 0.5,-12 0,-16 Z' }, g);
+    s('path', { d: 'M0,13 A4.5,4.5 0 0 1 -4.5,8.5 C-4.5,5 -1.5,3 0,0.5 C1.5,3 4.5,5 4.5,8.5 A4.5,4.5 0 0 1 0,13 Z', ...F }, g);
+  } else if (art === 'temperatur') {
+    s('path', { d: 'M-3.5,-14 A3.5,3.5 0 0 1 3.5,-14 L3.5,3.5 A7.5,7.5 0 1 1 -3.5,3.5 Z' }, g);
+    s('circle', { cx: 0, cy: 9.5, r: 3.6, ...F }, g);
+    s('line', { x1: 0, y1: 8, x2: 0, y2: -6 }, g);
+    s('line', { x1: 7.5, y1: -12, x2: 11, y2: -12 }, g);
+    s('line', { x1: 7.5, y1: -7, x2: 11, y2: -7 }, g);
+  } else {
+    // allgemeines Schaltersymbol
+    s('rect', { x: -15, y: -8, width: 30, height: 16, rx: 8 }, g);
+    s('circle', { cx: 7, cy: 0, r: 4.5, ...F }, g);
+  }
+}
+
+function taste(o, x, y, plus, nr) {
+  const t = lage(h('div', 'inhalt', ebene), x - SM.TASTE_R, y - SM.TASTE_R, 2 * SM.TASTE_R, 2 * SM.TASTE_R);
+  t.dataset.tat = plus ? 'plus' : 'minus';
+  t.dataset.nr = String(nr);
+  // innen: Fläche und Zeichen; nur sie wird gesperrt dargestellt (das Erscheinen bewegt die äußere Ebene)
+  const innen = lage(h('div', 'd-taste', t), 0, 0, 2 * SM.TASTE_R, 2 * SM.TASTE_R);
+  const sv = lage(s('svg', { viewBox: '-12 -12 24 24', width: 30, height: 30 }, innen), SM.TASTE_R - 17, SM.TASTE_R - 17);
+  s('line', { x1: -8, y1: 0, x2: 8, y2: 0, stroke: WEISS, 'stroke-width': 2.6, 'stroke-linecap': 'round' }, sv);
+  if (plus) s('line', { x1: 0, y1: -8, x2: 0, y2: 8, stroke: WEISS, 'stroke-width': 2.6, 'stroke-linecap': 'round' }, sv);
+  o.reihe.push(t);
+  return innen;
+}
+
+BAU.schalten = (o, m) => {
+  const L = SM.lage(m.flaechen.map((f) => f.art));
+  const K = SM.KNOPF;
+  o.m = m;
+  o.flaechen = [];
+  m.flaechen.forEach((f, i) => {
+    const p = L[i];
+    const D = (2 * p.R * 60) / 54;
+    // Licht hinter einem eingeschalteten Ring
+    const hof = lage(h('div', 'd-schein', ebene), p.cx - D * 0.78, p.cy - D * 0.78, D * 1.56, D * 1.56);
+    hof.style.opacity = '0';
+    const box = lage(h('div', 'd-held inhalt', ebene), p.cx - D / 2, p.cy - D / 2, D, D);
+    box.dataset.tat = 'tippe';
+    box.dataset.nr = String(i);
+    const puls = lage(h('div', '', box), 0, 0, D, D);
+    const sv = lage(s('svg', { viewBox: '-60 -60 120 120', width: D, height: D }, puls), 0, 0);
+    s('circle', { r: 54, fill: FL }, sv);
+    const kreis = s('circle', { r: 54, fill: 'none', stroke: RUHE, 'stroke-width': 5 }, sv);
+    const blitz = s('circle', { r: 54, fill: 'none', stroke: WEISS, 'stroke-width': 5, opacity: 0 }, sv);
+    const temp = f.art === 'temperatur';
+    // Symbol: mittig; bei der Solltemperatur klein über dem Wert
+    const IS = temp ? D * 0.2 : D * 0.42;
+    const isv = lage(s('svg', { viewBox: '-24 -24 48 48', width: IS, height: IS }, puls), D / 2 - IS / 2, temp ? D * 0.17 : D / 2 - IS / 2);
+    const sym = s('g', { fill: 'none', stroke: 'currentColor', 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, isv);
+    schaltSymbol(f.symbol, sym);
+    let wert = null;
+    if (temp) {
+      wert = lage(h('div', 'd-schaltwert', puls), 0, D * 0.4, D);
+      wert.style.fontSize = `${Math.round(D * 0.25)}px`;
+      wert.style.lineHeight = `${Math.round(D * 0.25)}px`;
+    }
+    // Ring wächst aus dem Knopf im Kopf
+    const s0 = K.r / (D / 2);
+    umkehrbar(o, box, [{ transform: `translate(${(K.x - p.cx).toFixed(1)}px, ${(K.y - p.cy).toFixed(1)}px) scale(${s0.toFixed(4)})` },
+      { transform: 'translate(0px, 0px) scale(1)' }], { duration: 720, delay: i * 60, easing: RAUS });
+    o.zuletzt.push({ el: box, frames: [{ opacity: 1 }, { opacity: 0 }] });
+    const nb = Math.min(240, p.breite - 16);
+    const name = lage(h('div', 'd-zeilenname d-mittig inhalt', ebene, f.name), p.cx - nb / 2, p.nameY, nb);
+    const wort = lage(h('div', 'd-klein d-mittig inhalt', ebene, ''), p.cx - nb / 2, p.wortY, nb);
+    o.reihe.push(name, wort);
+    const minus = temp ? taste(o, p.cx - p.taste, p.cy, false, i) : null;
+    const plus = temp ? taste(o, p.cx + p.taste, p.cy, true, i) : null;
+    o.aus.push(hof);
+    o.flaechen.push({ name: f.name, nameEl: name, art: f.art, hof, box, puls, kreis, blitz, sv, isv, wert, wort, minus, plus, pulsA: null });
+  });
+  const hin = lage(h('div', 'd-klein d-mittig', ebene, m.hinweis), 240, SM.hinweisY(m.flaechen.length), 800);
+  o.felder.hinweis = { text: hin };
+  o.reihe.push(hin);
+  schaltZeige(o);
+  // Standbild: Bestätigung als Übergang (Licht und volle Helligkeit kommen)
+  if (o.gefroren && probe && probe.bestaetigt) {
+    const fl = o.flaechen.find((x) => x.name === probe.bestaetigt.name);
+    if (fl) {
+      anim(o, fl.puls, [{ opacity: 0.6 }, { opacity: 1 }], { duration: 360, delay: probe.bestaetigt.ms, easing: 'linear' });
+      anim(o, fl.hof, [{ opacity: 0 }, { opacity: 1 }], { duration: 480, delay: probe.bestaetigt.ms, easing: 'linear' });
+    }
+  }
+  return { ursprung: { x: K.x, y: K.y } };
+};
+
+// Zustand aller Flächen aus Stand und Wünschen setzen (ohne Neubau)
+function schaltZeige(o) {
+  if (!o || o.art !== 'schalten' || !o.m) return;
+  const jetzt = Date.now();
+  o.m.flaechen.forEach((f, i) => {
+    const fl = o.flaechen[i];
+    if (!fl || fl.name !== f.name) return;
+    const a = SM.anzeige(f, ausstehend.get(f.name) || null, fehlBis.get(f.name), jetzt);
+    const farbe = a.hell ? WEISS : GRAU;
+    fl.kreis.setAttribute('stroke', a.hell ? WEISS : RUHE);
+    fl.sv.style.color = farbe;
+    fl.isv.style.color = farbe;
+    fl.box.style.opacity = f.alt ? '0.45' : '';
+    if (!(o.gefroren && probe && probe.bestaetigt && probe.bestaetigt.name === f.name)) fl.hof.style.opacity = a.hell && !a.unterwegs ? '1' : '0';
+    if (fl.wert) { fl.wert.textContent = a.wertText; fl.wert.style.color = a.hell ? WEISS : GRAU; }
+    if (fl.wort.textContent !== a.wort) fl.wort.textContent = a.wort;
+    fl.wort.style.color = a.fehl || (a.hell && f.art === 'schalter') ? WEISS : GRAU;
+    fl.nameEl.style.color = f.alt ? GRAU : '';
+    if (fl.minus) fl.minus.style.opacity = a.minus ? '' : '0.3';
+    if (fl.plus) fl.plus.style.opacity = a.plus ? '' : '0.3';
+    // unterwegs: halb hell, leichtes Pulsieren (nur opacity); Stufe aus: still halb hell
+    if (a.unterwegs && !fl.pulsA) {
+      if (o.still || stufe === 'aus') fl.puls.style.opacity = '0.6';
+      else {
+        const versatz = o.gefroren && probe && probe.unterwegs && probe.unterwegs.name === f.name ? probe.unterwegs.ms : 0;
+        fl.pulsA = fl.puls.animate([{ opacity: 0.45 }, { opacity: 0.8 }, { opacity: 0.45 }], { duration: 1400, delay: versatz, iterations: Infinity, easing: 'ease-in-out', fill: 'both' });
+        if (o.gefroren) o.anims.push(fl.pulsA);
+        o.schleifen.push({ el: fl.puls, a: fl.pulsA, art: 'fluss', ruhend: () => { fl.puls.style.opacity = '0.6'; } });
+      }
+    } else if (!a.unterwegs) {
+      if (fl.pulsA) { fl.pulsA.cancel(); fl.pulsA = null; }
+      if (!(o.gefroren && probe && probe.bestaetigt && probe.bestaetigt.name === f.name)) fl.puls.style.opacity = '';
+    }
+  });
+  if (o.felder.hinweis && o.felder.hinweis.text.textContent !== o.m.hinweis) o.felder.hinweis.text.textContent = o.m.hinweis;
+}
+
+// Wünsche prüfen: bestätigt → fertig; nach 5 s ohne Bestätigung → „nicht geschaltet“
+function pruefeAusstehend() {
+  const jetzt = Date.now();
+  const liste = SM.modell(stand).flaechen;
+  for (const [name, a] of [...ausstehend]) {
+    const f = liste.find((x) => x.name === name);
+    if (!f || f.alt) { ausstehend.delete(name); continue; }
+    if (SM.bestaetigt(f, a)) ausstehend.delete(name);
+    else if (jetzt - a.seit >= SM.UNTERWEGS_MS && !tempTimer.has(name)) { ausstehend.delete(name); fehlBis.set(name, jetzt + SM.FEHL_MS); }
+  }
+  for (const [name, bis] of [...fehlBis]) if (jetzt >= bis) fehlBis.delete(name);
+  if (offen && offen.art === 'schalten' && !offen.zu) schaltZeige(offen);
+}
+
+function sendeSchalter(name, wert) {
+  const fehl = () => { ausstehend.delete(name); fehlBis.set(name, Date.now() + SM.FEHL_MS); pruefeAusstehend(); };
+  if (!sender) { fehl(); return; }
+  let p;
+  try { p = Promise.resolve(sender(name, wert)); } catch { p = Promise.resolve(false); }
+  p.then((ok) => { if (ok !== true) fehl(); else pruefeAusstehend(); }, fehl);
+}
+
+// Tipp auf eine Fläche („tippe“) oder auf „−“/„+“
+function schaltTipp(tat, nr) {
+  const o = offen;
+  if (!o || o.art !== 'schalten' || !o.m) return;
+  const f = o.m.flaechen[nr];
+  const fl = o.flaechen[nr];
+  if (!f || !fl || f.alt) return;
+  const jetzt = Date.now();
+  const a = ausstehend.get(f.name) || null;
+  fehlBis.delete(f.name);
+  if (f.art === 'schalter' && tat === 'tippe') {
+    const an = SM.anzeige(f, a, null, jetzt).hell;
+    ausstehend.set(f.name, { ziel: an ? 0 : 1, seit: jetzt });
+    schaltZeige(o);
+    sendeSchalter(f.name, an ? 0 : 1);
+  } else if (f.art === 'taster' && tat === 'tippe') {
+    if (!o.still && stufe !== 'aus') fl.blitz.animate([{ opacity: 0 }, { opacity: 1, offset: 0.15 }, { opacity: 0 }], { duration: 900, easing: 'ease-out' });
+    sendeSchalter(f.name, 'druck');
+    schaltZeige(o);
+  } else if (f.art === 'temperatur' && (tat === 'minus' || tat === 'plus')) {
+    const n = SM.naechster(f, a, tat === 'plus' ? 1 : -1);
+    if (n === null) return;
+    ausstehend.set(f.name, { ziel: n, seit: jetzt });
+    schaltZeige(o);
+    // mehrere Tipps hintereinander: nur der letzte Wert geht hinaus (600 ms nach dem letzten Tipp)
+    clearTimeout(tempTimer.get(f.name));
+    tempTimer.set(f.name, setTimeout(() => {
+      tempTimer.delete(f.name);
+      const z = ausstehend.get(f.name);
+      if (!z) return;
+      z.seit = Date.now();
+      sendeSchalter(f.name, z.ziel);
+    }, 600));
+  }
+}
+
 // ---------- Wetter
 // Symbol im Linienstil des Kopfes (Sonne/Mond, Wolken), je Teil eine eigene Ebene, damit es sich per transform bewegt
 function himmelTeil(ic, IG, l, zeichne) {
@@ -901,7 +1135,7 @@ function baueAnsicht(o, m, T) {
   // Meldung wie in der Übersicht (z. B. „Anzeige ohne Verbindung“, „Werte werden geholt“)
   const meld = lage(h('div', 'd-meldung', ebene, m.meldung), 40, 770);
   o.felder.meldung = { text: meld };
-  o.form = form(m);
+  o.form = formFuer(m);
   for (const e of o.verbergen) e.style.visibility = 'hidden';
   // Teile des Kopfes (Wetter), die zum Held geworden sind: Kinder mit visibility=visible würden ein verstecktes
   // Elternteil durchbrechen, daher über opacity
@@ -913,7 +1147,7 @@ function oeffne(art, arg, gefroren) {
   if (offen || !stand || !BAU[art]) return null;
   const T = teile();
   if (!T) return null;
-  const m = baueDetail(stand, art, arg);
+  const m = modellFuer(art, arg);
   if (!m) return null;
   ebene.hidden = false;
   const still = !gefroren && stufe === 'aus';
@@ -922,6 +1156,11 @@ function oeffne(art, arg, gefroren) {
   let bau = null;
   try { bau = baueAnsicht(o, m, T); } catch (e) { console.error('Detailansicht:', e); }
   if (!bau) { aufraeumen(); return null; }
+  if (art === 'schalten') {
+    o.knopf = schaltKnopf();
+    if (o.knopf) o.knopf.setAttribute('stroke', WEISS);
+    if (!gefroren) { clearInterval(schaltTakt); schaltTakt = setInterval(pruefeAusstehend, 250); }
+  }
   uebersicht.style.transformOrigin = `${bau.ursprung.x.toFixed(0)}px ${bau.ursprung.y.toFixed(0)}px`;
   umkehrbar(o, uebersicht, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0.25, transform: 'scale(0.95)', offset: 0.4 }, { opacity: 0, transform: 'scale(0.9)' }],
     { duration: 520, easing: 'cubic-bezier(.3,.6,.3,1)' });
@@ -938,9 +1177,9 @@ function oeffne(art, arg, gefroren) {
 // Neuer Stand bei offener Ansicht: Texte tauschen; geänderter Aufbau: ohne Bewegung neu bauen
 function auffrischen() {
   const o = offen;
-  const m = baueDetail(stand, o.art, o.arg);
+  const m = modellFuer(o.art, o.arg);
   if (!m) { schliesse(false); return; }
-  if (form(m) !== o.form) {
+  if (formFuer(m) !== o.form) {
     const T = teile();
     if (!T) return;
     for (const x of o.anims) x.cancel();
@@ -949,6 +1188,12 @@ function auffrischen() {
     try { baueAnsicht(o, m, T); } catch (e) { console.error('Detailansicht:', e); }
     endzustand(uebersicht, [{ opacity: 0, transform: 'scale(0.9)' }]);
     o.umkehr.push({ el: uebersicht, frames: [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.9)' }] });
+    return;
+  }
+  if (o.art === 'schalten') {
+    o.m = m;
+    pruefeAusstehend();
+    if (o.felder.meldung && o.felder.meldung.text.textContent !== m.meldung) o.felder.meldung.text.textContent = m.meldung;
     return;
   }
   const werte = { ...m.werte };
@@ -968,12 +1213,14 @@ function schliesse(gefroren) {
   if (!o || o.zu) return [];
   o.zu = true;
   clearTimeout(wTimer);
+  if (o.knopf) o.knopf.setAttribute('stroke', KNOPF_RAND);
   o.verdeckt = false;
   uebersicht.style.visibility = '';
   if (!gefroren && stufe === 'aus') { aufraeumen(); return []; }
   const zuA = [];
   const a = (el, frames, opt) => { const x = el.animate(frames, { fill: 'both', ...opt }); zuA.push(x); return x; };
-  for (const el of o.aus) a(el, [{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'linear' });
+  // von der gerade gesetzten Deckkraft aus (gesperrte Tasten, Licht hinter dem Ring), sonst 1
+  for (const el of o.aus) a(el, [{ opacity: el.style.opacity === '' ? 1 : Number(el.style.opacity) }, { opacity: 0 }], { duration: 200, easing: 'linear' });
   for (const { el, frames } of o.umkehr) a(el, umdrehen(frames), { duration: 540, delay: 60, easing: WEICH });
   for (const { el, frames } of o.zuletzt) a(el, frames, { duration: 160, delay: 440, easing: 'linear' });
   o.zuAnims = zuA;
@@ -995,6 +1242,9 @@ function aufraeumen() {
   uebersicht.style.opacity = '';
   ebene.textContent = '';
   ebene.hidden = true;
+  if (o.knopf) o.knopf.setAttribute('stroke', KNOPF_RAND);
+  clearInterval(schaltTakt);
+  schaltTakt = 0;
   offen = null;
   clearTimeout(wTimer);
 }
@@ -1037,14 +1287,25 @@ buehne.addEventListener('pointerup', (e) => {
   const d = Math.hypot(e.clientX - unten.x, e.clientY - unten.y);
   unten = null;
   if (d > 24 * mass.k) return;
+  // Knopf „Schalten“ im Kopf (der Kopf nimmt selbst keine Berührung an): öffnet den Bereich, auch aus einer anderen Ansicht
+  const p = { x: (e.clientX - mass.x) / mass.k, y: (e.clientY - mass.y) / mass.k };
+  if (stand && SM.hatSchalter(stand) && SM.imKnopf(p)) {
+    if (offen && (!offen.bereit || offen.zu)) return;
+    if (offen && offen.art === 'schalten') { schliesse(false); return; }
+    if (offen) aufraeumen();
+    oeffne('schalten', null, false);
+    return;
+  }
   if (offen) {
     if (!offen.bereit || offen.zu) return;
     const ziel = e.target instanceof Element ? e.target : null;
+    const tat = offen.art === 'schalten' && ziel ? ziel.closest('[data-tat]') : null;
+    if (tat) { schaltTipp(tat.dataset.tat, Number(tat.dataset.nr)); return; }
     const zurueck = ziel && ziel.closest('.d-zurueck');
     const inhalt = ziel && ziel.closest('.inhalt');
     if (zurueck || !inhalt) schliesse(false);
     return;
   }
-  treffer({ x: (e.clientX - mass.x) / mass.k, y: (e.clientY - mass.y) / mass.k });
+  treffer(p);
 });
 
