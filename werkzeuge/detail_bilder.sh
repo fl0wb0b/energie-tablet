@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Standbilder und Film der Detailansichten: startet den Dienst nur auf 127.0.0.1 mit der Nachbildung der Quellen
-# (HTTP für WP-App, TeslaBtle, den Wetterdienst, den Verlauf von evcc und den Abfallkalender, Broker für evcc und die Wärmepumpe; nichts aus dem Netz) und VORLAGEN=1,
+# (HTTP für WP-App, TeslaBtle, den Wetterdienst, den Verlauf von evcc und den Abfallkalender, Broker für evcc und die Wärmepumpe, Geräte auf
+# 127.0.0.1 über GERAETE_PORT; nichts aus dem Netz) und VORLAGEN=1,
 # macht mit Firefox ohne Fenster die Bilder aus den Vorlagen stand_detail / stand_detail_ohne_plan und den Film
 # detail_oeffnen.mp4 (Übersicht → Speicher → zurück → Auto → zurück, 8 s), räumt auf.
 # Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
 #         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
 #         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png; au: dieselben mit Autarkie als au_*.png;
-#         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png; wb: Wallbox steuern, wb_*.png)
+#         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png; wb: Wallbox steuern, wb_*.png; li: Lichter und Geräte im Bereich „Schalten“, li_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -31,6 +32,7 @@ freier_port() { python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",
 P_DIENST="$(freier_port)"
 P_QUELLE="$(freier_port)"
 P_MQTT="$(freier_port)"
+P_GERAETE="$(freier_port)"
 
 cat > "$TMP/config.json" <<JSON
 {
@@ -56,13 +58,19 @@ cat > "$TMP/config.json" <<JSON
   ],
   "raeume": {"wohn": "Wohnen", "schlaf": "Schlafen", "ki_oben": "Kind oben", "ki_unten": "Kind unten"},
   "feuchte": {"ki_oben": {"venus": 103}, "ki_unten": {"venus": 104}, "schlaf": {"venus": 106}, "wohn": {"shelly": "ht-wohn"}},
+  "geraete": [
+    {"name": "Sofa", "art": "homekit", "host": "127.0.0.1", "kanal": 1, "symbol": "licht", "gruppe": "Licht"},
+    {"name": "Esstisch", "art": "homekit", "host": "127.0.0.1", "kanal": 2, "symbol": "licht", "gruppe": "Licht"},
+    {"name": "LED-Streifen", "art": "rgbw2", "host": "127.0.0.1", "kanal": 0, "symbol": "licht", "gruppe": "Licht", "dimmbar": true},
+    {"name": "Gefrierschrank", "art": "tasmota", "host": "127.0.0.1", "nur_lesen": true, "symbol": "kaelte", "gruppe": "Haus", "warnen": {"aus": true, "ohne_antwort_min": 15}}
+  ],
   "bewegung": "voll",
   "daten": {"ordner": "$TMP/daten"}
 }
 JSON
 
-"${NODE[@]}" "$HIER/werkzeuge/quellen_nachbildung.js" "$P_QUELLE" "$P_MQTT" & PIDS+=($!)
-EINSTELLUNGEN="$TMP/config.json" VORLAGEN=1 WETTER_ADRESSE="http://127.0.0.1:$P_QUELLE/v1/forecast?latitude=0&longitude=0" ABFALL_ADRESSE="http://127.0.0.1:$P_QUELLE/abfall.ics" "${NODE[@]}" "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
+"${NODE[@]}" "$HIER/werkzeuge/quellen_nachbildung.js" "$P_QUELLE" "$P_MQTT" "$P_GERAETE" & PIDS+=($!)
+EINSTELLUNGEN="$TMP/config.json" VORLAGEN=1 GERAETE_PORT="$P_GERAETE" WETTER_ADRESSE="http://127.0.0.1:$P_QUELLE/v1/forecast?latitude=0&longitude=0" ABFALL_ADRESSE="http://127.0.0.1:$P_QUELLE/abfall.ics" "${NODE[@]}" "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
 for _ in $(seq 1 50); do
   python3 -c 'import socket,sys;s=socket.socket();s.settimeout(0.3);s.connect(("127.0.0.1",int(sys.argv[1])))' "$P_DIENST" 2>/dev/null && break
   sleep 0.2
@@ -186,6 +194,21 @@ wb() {
   ls -l "$AUS"/wb_*.png
 }
 
+# Lichter, Steckdosen, Gefrierschrank im Bereich „Schalten“ (Vorlagen stand_li*: vier Venus-Schalter, acht Lichter, Gefrierschrank), li_*.png
+li() {
+  bild "$AUS/li_bereich.png" "/?vorlage=stand_li&zeige=schalten#t=4" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/li_bereich_768.png" "/?vorlage=stand_li&zeige=schalten#t=4" 1 & b1=$!
+  bild "$AUS/li_gedimmt.png" "/?vorlage=stand_li_gedimmt&zeige=schalten#t=4" 2 & b2=$!
+  bild "$AUS/li_warnung.png" "/?vorlage=stand_li_warnung#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/li_gesperrt.png" "/?vorlage=stand_li_gesperrt&zeige=schalten#t=4" 0 & b0=$!
+  bild "$AUS/li_seiten.png" "/?vorlage=stand_li_viele&zeige=schalten#t=4" 1 & b1=$!
+  bild "$AUS/li_unterwegs.png" "/?vorlage=stand_li&zeige=schalten&unterwegs=Esstisch@4#t=4.5" 2 & b2=$!
+  FENSTER=768,480 bild "$AUS/li_warnung_768.png" "/?vorlage=stand_li_warnung#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  ls -l "$AUS"/li_*.png
+}
+
 # Film: Übersicht → Schalten (0,5 s) → Klingel antippen (2,2 s, unterwegs) → bestätigt (3,4 s) → zurück (4,6 s), 6 s
 schfilm() {
   local FPS=30 N=180 D="$TMP/schfilm"
@@ -232,6 +255,7 @@ case "${1:-alles}" in
   wz) wz ;;
   sch) sch ;;
   wb) sleep 4; wb ;;
+  li) sleep 4; li ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;
