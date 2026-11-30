@@ -734,7 +734,8 @@ BAU.wallbox = (o, m, T) => {
     const k = (x) => `p${i}.${x}`;
     n.push(wert(o, ebene, X, y + 58, p.werte.leistung, { gr: 44, schluessel: k('leistung') }));
     n.push(wert(o, ebene, X + 236, y + 64, p.werte.auto, { gr: 34, schluessel: k('auto') }));
-    const st = p.steuerung;
+    // die Reihe der Lademodi braucht 300 px je Ladepunkt: bei mehr als zwei Ladepunkten ohne Flächen (wie ohne Steuerung)
+    const st = zeile >= 280 ? p.steuerung : null;
     if (!st) {
       o.wb.push(null);
       n.push(wert(o, ebene, X + 470, y + 64, p.werte.modus, { gr: 34, schluessel: k('modus') }));
