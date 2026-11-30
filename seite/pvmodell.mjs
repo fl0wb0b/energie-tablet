@@ -22,6 +22,8 @@ export const UMSCHALTER = Object.freeze([
   Object.freeze({ seite: 'verlauf', text: 'Verlauf', x: 262, y: 14, b: 104, h: 56 }),
 ]);
 export const SEITEN = ['felder', 'verlauf'];
+// „an“ erst ab 5 W: ein Wechsel zwischen 0 und wenigen Watt (Rauschen der Wechselrichter bei Dämmerung) baut die Seite nicht neu
+export const AN_AB_W = 5;
 
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
@@ -30,8 +32,8 @@ const f3 = (x) => x.toFixed(3);
 // Stärke 0 … 1 aus dem Anteil an der Nennleistung: ab 60 % voll, Winterwerte sollen sich sichtbar unterscheiden
 export const staerke = (anteil) => (istZahl(anteil) ? Math.pow(Math.min(1, Math.max(0, anteil / 0.6)), 0.75) : 0);
 
-// Seiten der Ansicht: mit Feldern zuerst „Felder“, sonst nur „Verlauf“
-export const seiten = (felder) => (istObjekt(felder) ? ['felder', 'verlauf'] : ['verlauf']);
+// Seiten der Ansicht: „Felder“ (zuerst) nur, wenn die Zeichnung mindestens ein Teil hat, sonst nur „Verlauf“
+export const seiten = (felder) => (istObjekt(felder) && istObjekt(felder.zeichnung) && anzahl(felder.zeichnung.teile) > 0 ? ['felder', 'verlauf'] : ['verlauf']);
 // Gewünschte Seite (beim Öffnen aus ?zeige=pv:verlauf) → gültige Seite
 export function startSeite(felder, wunsch) {
   const l = seiten(felder);
@@ -107,7 +109,7 @@ const kwpText = (kwp) => `${zahl(kwp, kwp >= 10 ? 2 : 1)} kWp`;
 
 // Farben und Deckkräfte eines Werts (an = Leistung über 0 und nicht alt; sonst grau wie in der Nacht)
 export function stil(w) {
-  const an = !!w && w.alt !== true && istZahl(w.w) && w.w > 0;
+  const an = !!w && w.alt !== true && istZahl(w.w) && w.w >= AN_AB_W;
   const st = an ? staerke(w.anteil) : 0;
   return {
     an,
@@ -126,7 +128,7 @@ export function stil(w) {
 export function form(felder) {
   if (!istObjekt(felder)) return 'ohne';
   const werte = Array.isArray(felder.werte) ? felder.werte : [];
-  return JSON.stringify([werte.map((w) => [w.name, w.gruppe, w.felder, stil(w).an, w.alt === true]), istZahl(felder.summe_w) && felder.summe_w > 0,
+  return JSON.stringify([werte.map((w) => [w.name, w.gruppe, w.felder, stil(w).an, w.alt === true]), istZahl(felder.summe_w) && felder.summe_w >= AN_AB_W,
     istZahl(felder.heute_kwh) && felder.heute_kwh > 0, istObjekt(felder.zeichnung) ? [anzahl(felder.zeichnung.teile), anzahl(felder.zeichnung.marken)] : null]);
 }
 
@@ -232,7 +234,7 @@ export function modell(felder) {
     y += 24;
     for (const i of g.werte) { liste.push({ art: 'zeile', wert: i, y }); y += zh; }
   });
-  const summeAn = istZahl(felder.summe_w) && felder.summe_w > 0;
+  const summeAn = istZahl(felder.summe_w) && felder.summe_w >= AN_AB_W;
   const kwp = istZahl(felder.kwp) ? zahl(felder.kwp, 1) : STRICH;
   const summe = {
     an: summeAn,

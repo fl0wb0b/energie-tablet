@@ -210,3 +210,40 @@ test('detailmodell: Ansicht „PV“ trägt die Felder des Stands; ?zeige=pv:ver
   assert.deepEqual(wunsch('pv:felder,pv'), [{ art: 'pv', arg: 'felder' }, { art: 'pv' }]);
   assert.deepEqual(wunsch('pv:x'), []);
 });
+
+// ---------- Nachbesserung aus der Gegenlesung
+test('an erst ab 5 W: ein Wechsel zwischen 0 und wenigen Watt baut die Seite nicht neu, nur Deckkräfte und Texte', async () => {
+  const { form, stil, modell } = await M();
+  const t = felder('tag');
+  for (const wenig of [0, 1, 2.5, 4]) {
+    const z = kopie(t);
+    z.werte[3].w = wenig; z.werte[3].anteil = wenig / 2400;
+    const n = kopie(t);
+    n.werte[3].w = 0; n.werte[3].anteil = 0;
+    assert.equal(form(z), form(n), `${wenig} W: dieselbe Form wie 0 W`);
+    assert.equal(stil(z.werte[3]).an, false);
+    assert.equal(modell(z).werte[3].an, false);
+  }
+  const fuenf = kopie(t);
+  fuenf.werte[3].w = 5; fuenf.werte[3].anteil = 5 / 2400;
+  assert.equal(stil(fuenf.werte[3]).an, true, 'ab 5 W an');
+  assert.notEqual(form(fuenf), form((() => { const x = kopie(t); x.werte[3].w = 0; return x; })()));
+  // Summe: von 0 auf wenige Watt bleibt die Form
+  const nacht = kopie(felder('nacht'));
+  const wenigSumme = kopie(nacht);
+  wenigSumme.summe_w = 3;
+  assert.equal(form(wenigSumme), form(nacht));
+  assert.equal(modell(wenigSumme).summe.an, false);
+});
+
+test('Seiten: „Felder“ nur mit einer Zeichnung, die mindestens ein Teil hat', async () => {
+  const { seiten, startSeite, nachbar } = await M();
+  const f = felder('tag');
+  assert.deepEqual(seiten(f), ['felder', 'verlauf']);
+  for (const ohne of [{ werte: [] }, { werte: [], zeichnung: null }, { werte: [], zeichnung: {} }, { werte: [], zeichnung: { teile: [] } }, { werte: [], zeichnung: { teile: 'x' } }]) {
+    assert.deepEqual(seiten(ohne), ['verlauf'], JSON.stringify(ohne));
+    assert.equal(startSeite(ohne, 'felder'), 'verlauf');
+    assert.equal(nachbar(ohne, 'verlauf', 100), null);
+  }
+  assert.deepEqual(seiten({ werte: [], zeichnung: { teile: [{ feld: 1 }] } }), ['felder', 'verlauf']);
+});
