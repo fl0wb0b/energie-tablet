@@ -1,6 +1,7 @@
 'use strict';
 // Nachbildung der Quellen für Probeläufe und Tests: node quellen_nachbildung.js <http-port> [<mqtt-port>]
-// Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc, WP-App, TeslaBtle).
+// Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc, WP-App, TeslaBtle) und unter /abfall.ics den erdachten
+// Abfallkalender (abfall_beispiel.ics; für lokale Läufe ABFALL_ADRESSE=http://127.0.0.1:<port>/abfall.ics, nur mit VORLAGEN=1).
 // Mit <mqtt-port> läuft dazu ein kleiner MQTT-Broker (nur für Proben und Tests; er sendet als Server PUBLISH):
 // er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
 // Victron-Anlage, erdachte Kennung) ab, sobald abonniert wird, schickt danach im Takt die Momentwerte erneut und zählt
@@ -26,6 +27,10 @@ const WEGE = {
 function starteHttp(port) {
   const srv = http.createServer((req, res) => {
     const weg = (req.url || '').split('?')[0];
+    if (weg === '/abfall.ics') {
+      res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8' });
+      return res.end(fs.readFileSync(path.join(V, 'abfall_beispiel.ics')));
+    }
     const name = Object.prototype.hasOwnProperty.call(WEGE, weg) ? WEGE[weg] : null;
     if (!name) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });

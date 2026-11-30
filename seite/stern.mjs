@@ -3,6 +3,7 @@
 import { FARBE } from './modell.mjs';
 import * as B from './bewegung.mjs';
 import { KNOPF, PREIS_X } from './schaltmodell.mjs';
+import * as AbfallKopf from './abfallkopf.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const GRUEN = FARBE.gibt;
@@ -80,7 +81,8 @@ export function teile() {
 export function zusatzTeile() {
   if (!S) return null;
   const n = S.m && Array.isArray(S.m.temperaturen) ? S.m.temperaturen.length : 0;
-  return { temp: { g: S.temp, n, ort: (i) => (i >= 0 && i < n ? { x: X0 + i * (PW / n) + PW / n / 2, y: 743, gr: 27 } : null) } };
+  return { temp: { g: S.temp, n, ort: (i) => (i >= 0 && i < n ? { x: X0 + i * (PW / n) + PW / n / 2, y: 743, gr: 27 } : null) },
+    abfall: S.abfall ? S.abfall.g : null };
 }
 
 export function aufbau(svg) {
@@ -116,6 +118,7 @@ export function aufbau(svg) {
   el('circle', { cx: -6.25, cy: 5.75, r: 2.3 }, sy);
   el('line', { x1: 0, y1: 84, x2: 1280, y2: 84, stroke: '#262626', 'stroke-width': 2 }, kopfSvg);
   wetterAufbau(kopfSvg);
+  S.abfall = AbfallKopf.aufbau(kopfSvg); // Hinweis auf den nächsten Abholtermin, links im Kopf
 
   // ---------- Stern
   const speichen = el('g', {}, svg);
@@ -347,6 +350,7 @@ export function zeichne(m) {
   zeichnePlan(m);
   zeichneTemperaturen(m);
   zeichneWetter(m);
+  AbfallKopf.zeichne(S.abfall, m.abfall);
   text(S.meldung, m.meldung.length > MELDUNG_MAX ? `${m.meldung.slice(0, MELDUNG_MAX - 1)}…` : m.meldung);
   bewege(S.T, S.stufe);
 }

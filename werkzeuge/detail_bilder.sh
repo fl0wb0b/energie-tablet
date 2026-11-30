@@ -59,7 +59,7 @@ cat > "$TMP/config.json" <<JSON
 JSON
 
 "${NODE[@]}" "$HIER/werkzeuge/quellen_nachbildung.js" "$P_QUELLE" "$P_MQTT" & PIDS+=($!)
-EINSTELLUNGEN="$TMP/config.json" VORLAGEN=1 "${NODE[@]}" "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
+EINSTELLUNGEN="$TMP/config.json" VORLAGEN=1 ABFALL_ADRESSE="http://127.0.0.1:$P_QUELLE/abfall.ics" "${NODE[@]}" "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
 for _ in $(seq 1 50); do
   python3 -c 'import socket,sys;s=socket.socket();s.settimeout(0.3);s.connect(("127.0.0.1",int(sys.argv[1])))' "$P_DIENST" 2>/dev/null && break
   sleep 0.2

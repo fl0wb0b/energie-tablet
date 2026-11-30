@@ -9,6 +9,7 @@ const wpapp = require('./quellen/wpapp.js');
 const detail = require('./detail.js');
 const schalten = require('./schalten.js');
 const raeume = require('./raeume.js');
+const abfall = require('./quellen/abfall.js');
 
 const GRENZE_MS = { evcc: 30000, wpapp: 120000, teslable: 300000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
@@ -160,6 +161,7 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     temperaturen,
     wetter,
     preis_ct: ev ? ev.preis_ct : null,
+    abfall: abfall.stand(r.abfall, jetzt), // Abfallkalender: {termine, alt} oder null (nie Daten); nie die Adresse
     bewegung: E ? E.bewegung : null,
     meldungen,
     // Schalter der Venus nur mit venus und nicht leerer Liste; ohne Instanz, Kennung, Adresse

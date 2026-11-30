@@ -1,18 +1,22 @@
-// Zusätzliche Detailansichten („Räume“): Modell aus eigenen reinen Modulen, Zeichnung hier mit den Bausteinen aus
+// Zusätzliche Detailansichten („Räume“, „Abfall“): Modell aus eigenen reinen Modulen, Zeichnung hier mit den Bausteinen aus
 // detail.mjs (H: ebene, h, s, lage, anim, auf, blendeEin, umkehrbar, wert, RAUS). Bewegt wird ausschließlich transform
 // und opacity (Web Animations), Text nur über textContent. Öffnen, Mitlaufen und Schließen macht detail.mjs.
 import * as RM from './raeumemodell.mjs';
+import * as AM from './abfallmodell.mjs';
 import { zusatzTeile } from './stern.mjs';
+import { KOPF_ABFALL } from './abfallkopf.mjs';
 
 const GRAU = '#8e8e8e';
 const WEISS = '#fff';
 const SPUR = '#3a3a3a';
+const FL = '#1c1c1c';
+const RAND = '#262626';
 
-export const ARTEN = ['raeume'];
+export const ARTEN = ['raeume', 'abfall'];
 
 // Modell je Art (null: Ansicht gibt es gerade nicht); Meldung wie in den übrigen Ansichten
 export function modell(stand, art) {
-  const m = art === 'raeume' ? RM.modell(stand) : null;
+  const m = art === 'raeume' ? RM.modell(stand) : art === 'abfall' ? AM.modell(stand) : null;
   if (!m) return null;
   const mel = stand && Array.isArray(stand.meldungen) ? stand.meldungen : [];
   m.meldung = typeof mel[0] === 'string' ? mel[0] : '';
@@ -21,9 +25,22 @@ export function modell(stand, art) {
 
 // Tippen in der Übersicht: Temperaturzeile unten rechts → „Räume“ (nur mit Räumen im Stand)
 export const imRaeume = (p, stand) => RM.imTempZeile(p) && RM.modell(stand) !== null;
+// Hinweis auf den Abholtermin im Kopf links → „Abfall“ (nur, wenn er zu sehen ist)
+export const imAbfall = (p, stand) => AM.imHinweis(p, stand);
+
+// Jede Ansicht: der Hinweis im Kopf links tritt zurück (dort stehen Zurück-Zeichen und Titel) und kommt beim Schließen wieder
+export function kopfAus(o, H) {
+  const Z = zusatzTeile();
+  const g = Z && Z.abfall;
+  if (!g || o.ausKopf.includes(g)) return;
+  H.anim(o, g, [{ opacity: 1 }, { opacity: 0 }], { duration: 160, easing: 'linear' });
+  o.ausKopf.push(g);
+  o.zuletzt.push({ el: g, frames: [{ opacity: 0 }, { opacity: 1 }] });
+}
 
 export function baue(o, m, T, H) {
   if (m.art === 'raeume') return raeume(o, m, H);
+  if (m.art === 'abfall') return abfall(o, m, H);
   return null;
 }
 
@@ -111,4 +128,79 @@ function raeume(o, m, H) {
   }
   if (Z && Z.temp) o.verbergen.push(Z.temp.g);
   return { ursprung: { x: 1015, y: 740 } };
+}
+
+// ---------- Abfall: die Tonne aus dem Kopf wächst zu einem Ring (nächster Termin groß), rechts die folgenden Termine
+function tonne(H, eltern, groesse, farbe, breite = 2.3) {
+  const sv = H.s('svg', { viewBox: '-24 -24 48 48', width: groesse, height: groesse }, eltern);
+  H.lage(sv, 0, 0);
+  const g = H.s('g', { fill: 'none', stroke: farbe, 'stroke-width': breite, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, sv);
+  for (const d of AM.TONNE) H.s('path', { d }, g);
+  return sv;
+}
+
+const ABFALL = { cx: 250, cy: 318, R: 150, X: 572, Y: 156, ZEILE: 94 };
+function abfall(o, m, H) {
+  const A = ABFALL;
+  const n = m.naechster;
+  // Held: Ring mit der Tonne in der Farbe der Sorte, aus der Tonne im Kopf
+  const D = (2 * A.R * 60) / 54;
+  const box = H.lage(H.h('div', 'd-held inhalt', H.ebene), A.cx - D / 2, A.cy - D / 2, D, D);
+  const sv = H.s('svg', { viewBox: '-60 -60 120 120', width: D, height: D }, box);
+  H.lage(sv, 0, 0);
+  H.s('circle', { r: 54, fill: FL }, sv);
+  const rand = H.s('circle', { r: 54, fill: 'none', stroke: n.farbe, 'stroke-width': 5, opacity: m.alt ? 0.5 : 1 }, sv);
+  const IG = 120;
+  const ic = H.lage(H.h('div', '', box), D / 2 - IG / 2, D / 2 - IG / 2, IG, IG);
+  tonne(H, ic, IG, n.farbe, 2);
+  const K = KOPF_ABFALL;
+  const s0 = 16 / A.R;
+  H.umkehrbar(o, box, [{ transform: `translate(${(K.x - A.cx).toFixed(1)}px, ${(K.y - A.cy).toFixed(1)}px) scale(${s0.toFixed(4)})` },
+    { transform: 'translate(0px, 0px) scale(1)' }], { duration: 720, easing: H.RAUS });
+  const f0 = K.k / ((IG / 48) * s0);
+  H.umkehrbar(o, ic, [{ transform: `scale(${f0.toFixed(4)})` }, { transform: 'scale(1.45)' }], { duration: 720, easing: H.RAUS });
+  H.umkehrbar(o, rand, [{ opacity: 0 }, { opacity: m.alt ? 0.5 : 1 }], { duration: 300, delay: 300, easing: 'linear' });
+  o.zuletzt.push({ el: box, frames: [{ opacity: 1 }, { opacity: 0 }] });
+  const kopf = zusatzTeile();
+  if (kopf && kopf.abfall) {
+    o.ausKopf.push(kopf.abfall);
+    o.zuletzt.push({ el: kopf.abfall, frames: [{ opacity: 0 }, { opacity: 1 }] });
+  }
+  // unter dem Ring: wann groß, Bezeichnung, Datum
+  const r = o.reihe;
+  const grau = m.alt; // der nächste Termin ist der Hauptwert: hell, nur bei altem Kalender grau
+  const wann = H.lage(H.h('div', 'd-schaltwert inhalt', H.ebene, n.wann), A.cx - 240, A.cy + A.R + 34, 480);
+  wann.style.fontSize = '62px';
+  wann.style.lineHeight = '62px';
+  wann.style.fontWeight = '800';
+  if (grau) wann.style.color = GRAU;
+  r.push(wann);
+  const art = H.lage(H.h('div', 'd-zeilenname d-mittig inhalt', H.ebene, n.art), A.cx - 240, A.cy + A.R + 114, 480);
+  art.style.fontSize = '28px';
+  if (m.alt) art.style.color = GRAU;
+  r.push(art);
+  r.push(H.lage(H.h('div', 'd-klein d-mittig inhalt', H.ebene, n.datum), A.cx - 240, A.cy + A.R + 156, 480));
+  // rechts: die folgenden Termine
+  r.push(H.lage(H.h('div', 'd-klein inhalt', H.ebene, m.ueberschrift), A.X, 104));
+  if (!m.liste.length) r.push(H.lage(H.h('div', 'd-klein inhalt', H.ebene, 'keine weiteren Termine im Kalender'), A.X, A.Y + 20));
+  m.liste.forEach((e, i) => {
+    const y = A.Y + i * A.ZEILE;
+    if (i > 0) { const st = H.lage(H.h('div', 'd-strich', H.ebene), A.X, y - 18, 1240 - A.X); H.blendeEin(o, st, 420, 400); }
+    const ring = H.lage(H.h('div', 'd-kappe inhalt', H.ebene), A.X, y + 2, 56, 56);
+    ring.style.background = FL;
+    ring.style.border = `3px solid ${RAND}`;
+    const ic2 = H.lage(H.h('div', '', ring), 3, 3, 44, 44);
+    tonne(H, ic2, 44, m.alt ? GRAU : e.farbe, 2.2);
+    r.push(ring);
+    const t = H.lage(H.h('div', 'd-zeilenname inhalt', H.ebene, e.art), A.X + 80, y + 6);
+    if (m.alt) t.style.color = GRAU;
+    r.push(t);
+    r.push(H.lage(H.h('div', 'd-klein inhalt', H.ebene, e.datum), A.X + 80, y + 38));
+    const w = H.lage(H.h('div', 'd-zeilenname inhalt', H.ebene, e.wann), 1240 - 300, y + 18, 300);
+    w.style.textAlign = 'right';
+    w.style.fontSize = '26px';
+    if (m.alt || !e.bald) { w.style.color = GRAU; w.style.fontWeight = '400'; }
+    r.push(w);
+  });
+  return { ursprung: { x: K.x, y: K.y } };
 }

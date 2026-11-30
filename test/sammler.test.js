@@ -56,7 +56,7 @@ test('Sammler', async (t) => {
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
-    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null, feuchte: null }, 'ohne mqtt keine Werte der Wärmepumpe');
+    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null, feuchte: null, abfall: null }, 'ohne mqtt keine Werte der Wärmepumpe');
     assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null });
     assert.equal(s.tick(), 1_000_000);
     assert.equal(w.zaehler.evcc, 1);

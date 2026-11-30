@@ -1,6 +1,6 @@
 # energie-tablet
 
-Kleiner Node.js-Dienst (Node 22+, ohne fremde Pakete). Er sammelt Werte aus evcc, der Wärmepumpe (HeishaMon), der WP-App und TeslaBtle im Heimnetz und liefert daraus eine Anzeige für ein Wand-Tablet. Er liest bei der WP-App und TeslaBtle mit GET-Abrufen, bei evcc und der Wärmepumpe als Abonnent am MQTT-Broker; dort veröffentlicht er nie etwas. **Einziger Schreibweg** (nur mit `schalter` in den Einstellungen): virtuelle Schalter der Victron-Anlage über deren Broker, ausgelöst am Tablet (Abschnitt „Schalten“). Er braucht keine Verbindung ins Internet.
+Kleiner Node.js-Dienst (Node 22+, ohne fremde Pakete). Er sammelt Werte aus evcc, der Wärmepumpe (HeishaMon), der WP-App und TeslaBtle im Heimnetz und liefert daraus eine Anzeige für ein Wand-Tablet. Er liest bei der WP-App und TeslaBtle mit GET-Abrufen, bei evcc und der Wärmepumpe als Abonnent am MQTT-Broker; dort veröffentlicht er nie etwas. **Einziger Schreibweg** (nur mit `schalter` in den Einstellungen): virtuelle Schalter der Victron-Anlage über deren Broker, ausgelöst am Tablet (Abschnitt „Schalten“). Ins Internet ruft er genau eine Adresse ab: den Abfallkalender (nur mit `ABFALL_ADRESSE`, Abschnitt „Abfallkalender“); ohne sie braucht er keine Verbindung ins Internet.
 
 ## Quellen
 
@@ -17,6 +17,14 @@ Je Auto gilt die Rangfolge: 1. TeslaBtle, wenn der Stand des Autos höchstens 30
 Wetter im Kopf (`wetter` in `/api/stand`: `temp`, `wolken`, `tag`, `alt` oder `null`): Symbol, Außentemperatur und „klar“ (unter 20 % Bewölkung), „wolkig“ (20 bis 70 %) oder „bedeckt“ (darüber). Tag, wenn die Solarprognose von evcc im laufenden Zeitfenster über 0 W liegt, ohne Prognose 7 bis 18 Uhr; nachts Mond statt Sonne. Älter als eine Stunde: grau wie die Außentemperatur.
 
 Farben: Grün gibt ab, Orange nimmt auf. Beim Akku gilt (Wunsch des Nutzers): lädt = Grün mit Pfeil nach oben, entlädt = Orange mit Pfeil nach unten – Ring, Speiche, Pfeil und Detailansicht.
+
+## Abfallkalender
+
+Das iCal-Abo des Entsorgers (`src/quellen/abfall.js`). Die Adresse ist geheim (persönliche Kennungen) und kommt nur aus der Umgebungsvariablen `ABFALL_ADRESSE` (im Paket aus `abfall.env`), nie aus `config.json`; sie erscheint nie im Stand, im Protokoll, in Meldungen oder Fehlertexten. Abgerufen wird nur, wenn sie mit `https://` beginnt (für lokale Läufe mit `VORLAGEN=1` auch `http://127.0.0.1…`): beim Start, danach alle 12 Stunden, nach einem Fehlschlag nach 30 Minuten wieder; Zeitgrenze 15 s, höchstens 512 kB, nur Status 200, keiner Weiterleitung wird gefolgt. Fehler: nur die Protokollzeile „Abfallkalender: Abruf ohne Ergebnis“ (einmal je Wechsel), keine Meldung in der Fußzeile; der übrige Dienst hängt nie daran. Übernommen werden nur Datum (`DTSTART`, ganztägig oder mit Uhrzeit, dann der Tag in Ortszeit) und Bezeichnung (`SUMMARY`, entwertet, höchstens 40 Zeichen); Anschrift, Beschreibung und Kennungen werden verworfen. Höchstens 20 Termine ab heute; die letzte gute Liste steht in `<daten.ordner>/abfall.json`, damit ein Neustart ohne Internet nicht leer dasteht.
+
+Stand: `abfall` = `{termine: [{art, tag, in_tagen, sorte}], alt}` oder `null` (nie Daten); `in_tagen` 0 = heute, `sorte` `rest`, `bio`, `gelb`, `papier` oder `sonst` (aus der Bezeichnung), `alt` nach 3 Tagen ohne guten Abruf.
+
+Seite: im Kopf links die Tonne in der Farbe der Sorte (Rest grau, Bio braun, Gelb gelb, Papier blau, sonst weiß) und der nächste Termin („heute Restabfall“, „morgen Papier“, sonst „Do Bioabfall“; mehrere Arten am selben Tag mit „ + “, zu lang „+n“); heute und morgen hell, später grau; ohne Termine bleibt die Stelle leer, in den Detailansichten tritt der Hinweis zurück. Antippen (Tippfläche links im Kopf, 86 px hoch) öffnet die Ansicht „Abfall“: die Tonne wächst zu einem Ring mit dem nächsten Termin groß, rechts die folgenden Termine mit Datum und Abstand. Aufbereitung: `seite/abfallmodell.mjs`, Kopf: `seite/abfallkopf.mjs`, Ansicht: `seite/detailzusatz.mjs`.
 
 ## Schalten (einziger Schreibweg)
 
@@ -46,7 +54,7 @@ Speicher mit `venus`: unter dem Ring bzw. in der zweiten Reihe „Zelle min“, 
 
 Daten: `detail` in `/api/stand` (`src/detail.js`) mit `autos` (je Name), `speicher` (mit `zelle_min_v`, `zelle_max_v`, `spannung_v`, `zellen_alt`), `wp`, `pv`, `netz`, `wallbox` (Liste je Ladepunkt aus `ladepunkte.wallbox`), `haus`, `wetter` (`temp`, `wolken`, `rh`, `wind`, `taupunkt`, `alt`, `tag`, `verlauf` in Stunden ab jetzt, `hoch`, `tief`, `tage` mit `beginn`, `min_c`, `max_c`, `sonne_wh`); was es nicht gibt, ist `null`. Energie in Wh, Zeiten in ms, Verläufe in Stunden ab jetzt. „heute“ kommt aus dem Tageszähler (`src/tageszaehler.js`): Leistung × Zeit bei jedem Lauf von `stand.baue` (der Dienst baut den Stand dafür zusätzlich alle 10 s), Lücken über 60 s zählen nicht, Mitternacht beginnt bei 0, Stand jede Minute in `<daten.ordner>/tageszaehler.json`; hat er den Tag nicht ab Mitternacht gesehen, steht `seit` dabei und die Seite schreibt „seit HH:MM“.
 
-Aufbereitung für die Seite: `seite/detailmodell.mjs` (reine Funktionen), Zeichnung und Bewegung: `seite/detail.mjs`. Für Standbilder (nur mit `VORLAGEN=1`, zusammen mit `?vorlage=`): `?zeige=<art>[,<art>]` (`speicher`, `wp`, `pv`, `netz`, `wallbox`, `haus`, `wetter`, `auto:<Name>`), mit `#t=<s>` und `&ablauf=1` (je Ansicht 4 s: öffnen bei 0,5 s, zurück bei 3,0 s).
+Aufbereitung für die Seite: `seite/detailmodell.mjs` (reine Funktionen), Zeichnung und Bewegung: `seite/detail.mjs`. Für Standbilder (nur mit `VORLAGEN=1`, zusammen mit `?vorlage=`): `?zeige=<art>[,<art>]` (`speicher`, `wp`, `pv`, `netz`, `wallbox`, `haus`, `wetter`, `raeume`, `abfall`, `auto:<Name>`), mit `#t=<s>` und `&ablauf=1` (je Ansicht 4 s: öffnen bei 0,5 s, zurück bei 3,0 s).
 
 Fahrzeugbilder: `seite/bild/model3.png` und `seite/bild/modely.png` (freigestellt), ausgeliefert unter `/bild/<name>.png`; ein anderer Bildname zeigt einen gezeichneten Umriss.
 
@@ -65,7 +73,7 @@ Datei `config.json` (im Container `/config/config.json`, sonst Pfad in der Umgeb
 
 Tests: `npm test`
 
-Proben: `werkzeuge/quellen_nachbildung.js <http-port> [<mqtt-port>]` bildet die Quellen auf 127.0.0.1 nach, mit `<mqtt-port>` auch einen kleinen Broker (der wie die Venus auf `R/<K>/keepalive` die Schalter aus `test/vorlagen/venus_schalter.json` schickt und `W/…` als `N/…` zurückspiegelt), der `test/vorlagen/evcc_mqtt.json`, `wp_mqtt.json`, `venus_mqtt.json` (Zellspannungen, erdachte Kennung) und `feuchte_mqtt.json` (Luftfeuchte) abspielt und `updated` weiterzählt. `werkzeuge/standbild.sh` (Bilder Tag, Nacht, laufender Dienst, Broker weg), `werkzeuge/video.sh` und `werkzeuge/detail_bilder.sh` (Standbilder und Film der Detailansichten) nutzen ihn; lokale Läufe nur mit Quellen auf 127.0.0.1.
+Proben: `werkzeuge/quellen_nachbildung.js <http-port> [<mqtt-port>]` bildet die Quellen auf 127.0.0.1 nach, mit `<mqtt-port>` auch einen kleinen Broker (der wie die Venus auf `R/<K>/keepalive` die Schalter aus `test/vorlagen/venus_schalter.json` schickt und `W/…` als `N/…` zurückspiegelt), der `test/vorlagen/evcc_mqtt.json`, `wp_mqtt.json`, `venus_mqtt.json` (Zellspannungen, erdachte Kennung) und `feuchte_mqtt.json` (Luftfeuchte); unter `/abfall.ics` liefert sie den erdachten Kalender `test/vorlagen/abfall_beispiel.ics` abspielt und `updated` weiterzählt. `werkzeuge/standbild.sh` (Bilder Tag, Nacht, laufender Dienst, Broker weg), `werkzeuge/video.sh` und `werkzeuge/detail_bilder.sh` (Standbilder und Film der Detailansichten) nutzen ihn; lokale Läufe nur mit Quellen auf 127.0.0.1.
 
 ## Container
 

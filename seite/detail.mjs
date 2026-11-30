@@ -1140,6 +1140,7 @@ function baueAnsicht(o, m, T) {
   o.reihe.forEach((el, i) => auf(o, el, 300 + i * 55));
   o.spaeter.forEach(([el, d]) => auf(o, el, d, 10));
   // Meldung wie in der Übersicht (z. B. „Anzeige ohne Verbindung“, „Werte werden geholt“)
+  Z.kopfAus(o, HELFER); // Hinweis auf den Abholtermin im Kopf: dort stehen jetzt Zurück-Zeichen und Titel
   const meld = lage(h('div', 'd-meldung', ebene, m.meldung), 40, 770);
   o.felder.meldung = { text: meld };
   o.form = formFuer(m);
@@ -1274,7 +1275,8 @@ function treffer(p) {
     const k = T.knoten[id];
     if (Math.hypot(p.x - k.x, p.y - k.y) <= 80 && RINGE[id]) { oeffne(RINGE[id], null, false); return; }
   }
-  // Temperaturzeile unten rechts → „Räume“
+  // Hinweis auf den Abholtermin im Kopf links → „Abfall“; Temperaturzeile unten rechts → „Räume“
+  if (Z.imAbfall(p, stand)) { oeffne('abfall', null, false); return; }
   if (Z.imRaeume(p, stand)) { oeffne('raeume', null, false); return; }
   const autos = Array.isArray(stand.autos) ? stand.autos : [];
   for (let i = 0; i < ORT.autoY.length; i++) {

@@ -14,6 +14,7 @@ const wpmqtt = require('./quellen/wpmqtt.js');
 const venusQuelle = require('./quellen/venus.js');
 const schaltenModul = require('./schalten.js');
 const feuchteQuelle = require('./quellen/feuchte.js');
+const abfallQuelle = require('./quellen/abfall.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
@@ -76,6 +77,11 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
 
   // Luftfeuchte je Raum (optional): Venus-Fühler über die Verbindung zur Venus, Shelly über die zur NAS; nur abonniert
   const fe = E && E.feuchte && typeof E.feuchte === 'object' ? feuchteQuelle.erstelle({ feuchte: E.feuchte, ordner: E.daten && E.daten.ordner }) : null;
+
+  // Abfallkalender (optional, nur mit ABFALL_ADRESSE https://…): eigener Takt, der übrige Dienst hängt nie daran.
+  // Die Adresse ist geheim und steht nur hier im Arbeitsspeicher (nie im Stand, nie im Protokoll).
+  const abfallAdresse = abfallQuelle.adresse(umgebung);
+  const ab = abfallAdresse ? abfallQuelle.starte({ adresse: abfallAdresse, ordner: E && E.daten && E.daten.ordner, hole, log: melde }) : null;
 
   // evcc über MQTT: nur abonnieren, nie veröffentlichen. Passwort nur aus der Umgebung, nie ins Protokoll.
   // Die Wärmepumpe (HeishaMon, Arbeitszahl) kommt über dieselbe Verbindung, ebenfalls nur abonniert.
@@ -230,7 +236,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   return {
     roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null,
       schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null,
-      feuchte: fe ? fe.werte() : null }),
+      feuchte: fe ? fe.werte() : null, abfall: ab ? ab.daten() : null }),
     zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,
     schalte,
@@ -244,6 +250,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
       if (broker) { try { broker.ende(); } catch { /* ignorieren */ } }
       if (venusBroker) { try { venusBroker.ende(); } catch { /* ignorieren */ } }
       if (fe) fe.stopp();
+      if (ab) ab.stopp();
     },
   };
 }

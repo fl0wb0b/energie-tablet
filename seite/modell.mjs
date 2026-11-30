@@ -7,6 +7,8 @@ const STRICH = '–';
 const WOCHENTAGE = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.'];
 export const KEINE_VERBINDUNG = 'Anzeige ohne Verbindung';
 
+import { hinweis as abfallHinweis } from './abfallmodell.mjs';
+
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const zwei = (n) => String(n).padStart(2, '0');
 
@@ -122,6 +124,7 @@ export function baue(stand) {
       return { name: String((t && t.name) || ''), text: c === null ? STRICH : zahl(c, 1), alt: c === null || !!(t && t.alt) };
     }),
     wetter: wetter(s.wetter),
+    abfall: abfallHinweis(s.abfall), // nächster Abholtermin im Kopf links oder null
     plan: s.plan || null,
     preis: istZahl(s.preis_ct) ? `${zahl(s.preis_ct, 1)} ct` : STRICH,
     // Knopf „Schalten“ oben rechts nur mit Schaltern im Stand

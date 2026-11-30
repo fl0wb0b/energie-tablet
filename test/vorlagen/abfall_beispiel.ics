@@ -1,0 +1,77 @@
+BEGIN:VCALENDAR
+PRODID:-//Beispiel//Abfall//DE
+VERSION:2.0
+CALSCALE:GREGORIAN
+METHOD:PUBLISH
+X-WR-CALNAME:Abfallkalender Beispiel
+BEGIN:VEVENT
+CLASS:PUBLIC
+DTSTAMP:20261129T120000Z
+DTSTART;VALUE=DATE:20261201
+DTEND;VALUE=DATE:20261202
+X-MICROSOFT-CDO-ALLDAYEVENT:TRUE
+LOCATION:Musterstraße 1\, 12345 Musterort
+SUMMARY:Restabfall
+DESCRIPTION:Bitte die Tonne bis 6 Uhr bereitstellen. Dies ist eine lange Beschreibung\, die im echten Kalender über
+ mehrere Zeilen gefaltet ist.
+TRANSP:TRANSPARENT
+STATUS:CONFIRMED
+UID:beispiel-0@example.invalid
+END:VEVENT
+BEGIN:VEVENT
+CLASS:PUBLIC
+DTSTAMP:20261129T120000Z
+DTSTART;VALUE=DATE:20261203
+DTEND;VALUE=DATE:20261204
+X-MICROSOFT-CDO-ALLDAYEVENT:TRUE
+LOCATION:Musterstraße 1\, 12345 Musterort
+SUMMARY:Bioabfall
+DESCRIPTION:Bitte die Tonne bis 6 Uhr bereitstellen. Dies ist eine lange Beschreibung\, die im echten Kalender über
+ mehrere Zeilen gefaltet ist.
+TRANSP:TRANSPARENT
+STATUS:CONFIRMED
+UID:beispiel-1@example.invalid
+END:VEVENT
+BEGIN:VEVENT
+CLASS:PUBLIC
+DTSTAMP:20261129T120000Z
+DTSTART;VALUE=DATE:20261208
+DTEND;VALUE=DATE:20261209
+X-MICROSOFT-CDO-ALLDAYEVENT:TRUE
+LOCATION:Musterstraße 1\, 12345 Musterort
+SUMMARY:Gelbe Tonne
+DESCRIPTION:Bitte die Tonne bis 6 Uhr bereitstellen. Dies ist eine lange Beschreibung\, die im echten Kalender über
+ mehrere Zeilen gefaltet ist.
+TRANSP:TRANSPARENT
+STATUS:CONFIRMED
+UID:beispiel-2@example.invalid
+END:VEVENT
+BEGIN:VEVENT
+CLASS:PUBLIC
+DTSTAMP:20261129T120000Z
+DTSTART;VALUE=DATE:20261210
+DTEND;VALUE=DATE:20261211
+X-MICROSOFT-CDO-ALLDAYEVENT:TRUE
+LOCATION:Musterstraße 1\, 12345 Musterort
+SUMMARY:Papier
+DESCRIPTION:Bitte die Tonne bis 6 Uhr bereitstellen. Dies ist eine lange Beschreibung\, die im echten Kalender über
+ mehrere Zeilen gefaltet ist.
+TRANSP:TRANSPARENT
+STATUS:CONFIRMED
+UID:beispiel-3@example.invalid
+END:VEVENT
+BEGIN:VEVENT
+CLASS:PUBLIC
+DTSTAMP:20261129T120000Z
+DTSTART;VALUE=DATE:20261217
+DTEND;VALUE=DATE:20261218
+X-MICROSOFT-CDO-ALLDAYEVENT:TRUE
+LOCATION:Musterstraße 1\, 12345 Musterort
+SUMMARY:Bioabfall
+DESCRIPTION:Bitte die Tonne bis 6 Uhr bereitstellen. Dies ist eine lange Beschreibung\, die im echten Kalender über
+ mehrere Zeilen gefaltet ist.
+TRANSP:TRANSPARENT
+STATUS:CONFIRMED
+UID:beispiel-4@example.invalid
+END:VEVENT
+END:VCALENDAR
