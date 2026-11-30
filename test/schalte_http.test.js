@@ -145,3 +145,33 @@ test('ohne schalte (keine Schalter): POST /api/schalte → 404, GET → 405', as
     assert.equal(await p('GET', {}), 405);
   } finally { await s2.stopp(); }
 });
+
+test('Wallbox über denselben Weg: {ladepunkt, modus} und {ladepunkt, ziel} gehen an wallbox; 200/403/502 weitergereicht; andere Formen 400', async () => {
+  const an = [];
+  let wb = { status: 200 };
+  const s3 = await server.starte({ E: { adresse: '127.0.0.1', port: 0 }, stand: () => ({}), tick: () => Date.now(), seitenOrdner: TMP,
+    wallbox: async (b) => { an.push(b); await new Promise((r) => setTimeout(r, 20)); return wb; } });
+  const p = (koerper, origin = `http://127.0.0.1:${s3.port}`) => new Promise((ok, nein) => {
+    const req = http.request({ host: '127.0.0.1', port: s3.port, method: 'POST', path: '/api/schalte', agent: false, headers: { 'Content-Type': 'application/json', Origin: origin } },
+      (res) => { const t = []; res.on('data', (d) => t.push(d)); res.on('end', () => ok({ status: res.statusCode, text: Buffer.concat(t).toString() })); });
+    req.on('error', nein);
+    req.end(koerper);
+  });
+  try {
+    assert.deepEqual(await p('{"ladepunkt":"Garage","modus":"now"}'), { status: 200, text: '{"ok":true}' });
+    assert.deepEqual(await p('{"ziel":80,"ladepunkt":"EV Charger"}'), { status: 200, text: '{"ok":true}' });
+    assert.deepEqual(an, [{ ladepunkt: 'Garage', modus: 'now' }, { ladepunkt: 'EV Charger', ziel: 80 }]);
+    for (const st of [400, 403, 404, 429, 502, 503]) { wb = { status: st }; assert.equal((await p('{"ladepunkt":"Garage","modus":"pv"}')).status, st); }
+    wb = { status: 200 };
+    assert.equal((await p('{"ladepunkt":"Garage","modus":"pv"}', 'http://boese.example')).status, 403, 'Herkunft');
+    const n = an.length;
+    for (const k of ['{"ladepunkt":"Garage"}', '{"ladepunkt":"Garage","modus":"now","ziel":80}', '{"ladepunkt":"Garage","modus":1}', '{"ladepunkt":"Garage","ziel":"80"}',
+      '{"ladepunkt":"","modus":"now"}', `{"ladepunkt":"${'x'.repeat(61)}","modus":"now"}`, '{"ladepunkt":5,"modus":"now"}', '{"ladepunkt":"Garage","modus":"now","n":4}',
+      '{"ladepunkt":"Garage","ziel":null}', '{"ladepunkt":"Garage","pfad":"/api/batterymode"}', '{"modus":"now"}']) {
+      assert.equal((await p(k)).status, 400, k);
+    }
+    assert.equal(an.length, n);
+    // Venus-Form ohne schalte: 404 (die Wallbox nimmt sie nicht)
+    assert.equal((await p('{"name":"Klingel","wert":1}')).status, 404);
+  } finally { await s3.stopp(); }
+});

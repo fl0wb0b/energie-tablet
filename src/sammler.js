@@ -14,10 +14,15 @@
 // Ins Internet gehen genau zwei Adressen: der Wetterdienst (WETTER_ADRESSE) und der Abfallkalender (ABFALL_ADRESSE, src/quellen/abfall.js).
 // Steht quellen.evcc in den Einstellungen (auch mit mqtt), kommt der Verlauf von evcc für Autarkie und Tageswerte
 // (src/verlaufabruf.js, nur GET /api/history/flow); evcc/site/historyUpdated über MQTT stößt „heute“ an.
+// Mit quellen.evcc kann die App außerdem die Ladepunkte der Wallbox steuern (Lademodus, Ladeziel): zweiter Schreibweg, nur per
+// HTTP an evcc und nur über src/evccsteuern.js (steuereWallbox, ausgelöst durch POST /api/schalte); nie über MQTT.
+// Alle Schreibwege teilen sich eine Bremse (src/bremse.js).
 const evccmqtt = require('./quellen/evccmqtt.js');
 const wpmqtt = require('./quellen/wpmqtt.js');
 const venusQuelle = require('./quellen/venus.js');
 const schaltenModul = require('./schalten.js');
+const evccsteuern = require('./evccsteuern.js');
+const bremseModul = require('./bremse.js');
 const wetterabruf = require('./wetterabruf.js');
 const verlaufabruf = require('./verlaufabruf.js');
 const feuchteQuelle = require('./quellen/feuchte.js');
@@ -44,6 +49,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   let gestoppt = false;
 
   const melde = (text) => { try { if (log) log(text); } catch { /* Protokoll darf nie stören */ } };
+  const bremse = bremseModul.erstelle(); // gemeinsam für Venus-Schalter, Wallbox und Geräte
 
   // Protokoll nur beim Wechsel; status nur bei Fehlschlag
   function wechsel(quelle, istGut, status) {
@@ -162,7 +168,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   }
   if (ve) {
     venus = venusQuelle.erstelle({ akku: ve.akku });
-    if (schalterE) schalt = schaltenModul.erstelle({ schalter: schalterE, log: melde });
+    if (schalterE) schalt = schaltenModul.erstelle({ schalter: schalterE, log: melde, bremse });
     try {
       venusBroker = (verbinde || require('./mqtt.js').verbinde)({
         host: ve.host,
@@ -222,6 +228,17 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     return { status: 200 };
   }
 
+  // Wallbox steuern (nur mit quellen.evcc): Nummer des Ladepunkts frisch aus dem aktuellen Zustand von evcc (MQTT oder
+  // HTTP), Prüfung und Senden in src/evccsteuern.js. {status}: 200, 400, 403, 404, 429, 502, 503
+  const wallbox = typeof q.evcc === 'string' && q.evcc !== '' ? evccsteuern.erstelle({ E, bremse, log: melde }) : null;
+  async function steuereWallbox(anfrage) {
+    if (!wallbox) return { status: 404 };
+    if (gestoppt) return { status: 503 };
+    const r = await wallbox.steuere(anfrage, baum ? baum.zustand() : evccRoh, baum ? baum.zeit() : zeit.evcc);
+    if (r.status === 200 && !baum && !gestoppt) lauf('evcc'); // neuer Zustand ohne MQTT gleich holen
+    return r;
+  }
+
   // Wetterdienst: eigener Takt (stündlich, nach Fehlschlag 10 min); lokal (127.0.0.1) nur mit VORLAGEN=1
   const wetter = wetterabruf.erstelle({
     adresse: umgebung ? umgebung.WETTER_ADRESSE : undefined,
@@ -262,6 +279,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,
     schalte,
+    steuereWallbox,
     stopp() {
       gestoppt = true;
       wetter.stopp();

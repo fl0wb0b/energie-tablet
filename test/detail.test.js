@@ -217,16 +217,29 @@ test('Netz: Preis jetzt, Preise der nächsten 24 Stunden mit günstigster und te
 test('Wallbox: je Ladepunkt aus der Konfiguration Name, Zustand, Auto, Leistung, Modus, Ladung, heute', () => {
   const w = stand.baue(eingabe()).detail.wallbox;
   assert.deepEqual(w, [
-    { name: 'EV Charger', zustand: 'lädt', auto: 'Model 3', w: 2300, modus: 'Sonne', ladung_wh: 6400, heute_wh: 9100 },
-    { name: 'Garage', zustand: 'frei', auto: null, w: 0, modus: 'aus', ladung_wh: 0, heute_wh: 0 },
+    { name: 'EV Charger', zustand: 'lädt', auto: 'Model 3', w: 2300, modus: 'Sonne', ladung_wh: 6400, heute_wh: 9100, modus_roh: 'pv', ziel: 80, steuerung: null },
+    { name: 'Garage', zustand: 'frei', auto: null, w: 0, modus: 'aus', ladung_wh: 0, heute_wh: 0, modus_roh: 'off', ziel: null, steuerung: null },
   ]);
+  // modus_roh so, wie evcc ihn meldet; ziel nur mit angestecktem Auto, das einen Ladestand meldet (wirksames Ziel, sonst limitSoc)
+  const roh = (m) => { const e = eingabe(); lp(e.roh.evcc, 'Garage').mode = m; return stand.baue(e).detail.wallbox[1].modus_roh; };
+  assert.equal(roh('smart'), 'smart'); assert.equal(roh('now'), 'now'); assert.equal(roh(''), null); assert.equal(roh(5), null);
+  const ziel = (x) => { const e = eingabe(); Object.assign(lp(e.roh.evcc, 'EV Charger'), x); return stand.baue(e).detail.wallbox[0].ziel; };
+  assert.equal(ziel({ effectiveLimitSoc: undefined, limitSoc: 90 }), 90);
+  assert.equal(ziel({ effectiveLimitSoc: 0, limitSoc: 0 }), null);
+  assert.equal(ziel({ connected: false }), null);
+  assert.equal(ziel({ vehicleSoc: undefined }), null);
+  // mit quellen.evcc: steuerung mit den Modi; gesperrt, wenn der Ladepunkt nicht eindeutig ist
+  const mit = eingabe(); mit.E = { ...mit.E, quellen: { ...(mit.E.quellen || {}), evcc: 'http://127.0.0.1:1' } };
+  assert.deepEqual(stand.baue(mit).detail.wallbox[1].steuerung, { modi: ['off', 'pv', 'minpv', 'now', 'smart'], gesperrt: false });
+  mit.roh.evcc.loadpoints.push({ ...lp(mit.roh.evcc, 'Garage') });
+  assert.deepEqual(stand.baue(mit).detail.wallbox[1].steuerung, { modi: ['off', 'pv', 'minpv', 'now', 'smart'], gesperrt: true });
   const modus = (m) => { const e = eingabe(); lp(e.roh.evcc, 'Garage').mode = m; return stand.baue(e).detail.wallbox[1].modus; };
   assert.equal(modus('minpv'), 'Min + Sonne'); assert.equal(modus('now'), 'schnell'); assert.equal(modus('smart'), 'smart'); assert.equal(modus(undefined), null);
   const e = eingabe(); Object.assign(lp(e.roh.evcc, 'Garage'), { connected: true, vehicleTitle: 'Model Y' });
   assert.equal(stand.baue(e).detail.wallbox[1].zustand, 'angesteckt');
   assert.equal(stand.baue(e).detail.wallbox[1].auto, 'Model Y');
   const f = eingabe(); f.roh.evcc.loadpoints = f.roh.evcc.loadpoints.filter((l) => l.title !== 'Garage');
-  assert.deepEqual(stand.baue(f).detail.wallbox[1], { name: 'Garage', zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null });
+  assert.deepEqual(stand.baue(f).detail.wallbox[1], { name: 'Garage', zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null, modus_roh: null, ziel: null, steuerung: null });
 });
 
 test('Haus: Verbrauch wie der Ring, Aufteilung mit Warmwasser, Eigenstrom', () => {

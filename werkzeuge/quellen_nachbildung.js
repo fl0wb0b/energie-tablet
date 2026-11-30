@@ -13,10 +13,16 @@
 // suppress-republish nicht). W/<K>/switch/… spiegelt er als N/<K>/switch/… zurück und merkt sich den Wert.
 // empfangen() zählt die Pakete der Klienten je Art (3 = PUBLISH: ein Klient, der nur liest, sendet keines);
 // veroeffentlicht() listet jedes empfangene PUBLISH mit den Abos der sendenden Verbindung.
+// Wallbox (mit starteHttp(port, {evcc: true}), so auch beim Aufruf von der Befehlszeile): /api/state bekommt je Ladepunkt
+// einen erdachten Lademodus (EV Charger smart, Garage off, die Wärmepumpen pv) und bei BWWP und Panasonic Leisha
+// chargerFeatureHeating; POST /api/loadpoints/<n>/mode/<modus> und …/limitsoc/<prozent> nimmt sie an (nur was
+// src/evccsteuern.js erlaubt, sonst 404), merkt sich den Wert, spiegelt ihn in /api/state und über den Broker
+// (evcc/loadpoints/<n>/mode bzw. …/limitSoc und effectiveLimitSoc); befehle() listet die angenommenen POST.
 const http = require('node:http');
 const net = require('node:net');
 const fs = require('node:fs');
 const path = require('node:path');
+const { erlaubt: evccErlaubt } = require('../src/evccsteuern.js');
 
 const V = path.join(__dirname, '..', 'test', 'vorlagen');
 const WEGE = {
@@ -49,9 +55,42 @@ function aufHeute(text) {
   return JSON.stringify(om);
 }
 
-function starteHttp(port) {
+// Erdachte Lademodi und Kennzeichen der Heizgeräte je Ladepunkt (Nummer ab 1 wie in evcc_mittag.json)
+const LADEPUNKTE_START = { 1: { mode: 'smart' }, 2: { mode: 'pv', chargerFeatureHeating: true }, 3: { mode: 'pv', chargerFeatureHeating: true }, 4: { mode: 'off' } };
+function evccLage() {
+  const lage = {};
+  for (const [n, x] of Object.entries(LADEPUNKTE_START)) lage[n] = { ...x };
+  return lage;
+}
+// Themen für den Broker aus der Lage (gespeichert, wie evcc)
+const evccThemen = (lage) => Object.entries(lage).flatMap(([n, x]) => Object.entries(x).map(([k, v]) => ({ topic: `evcc/loadpoints/${n}/${k}`, payload: String(v), retain: true })));
+
+function starteHttp(port, { evcc = false, beiBefehl } = {}) {
+  const lage = evcc ? evccLage() : null;
+  const befehle = [];
   const srv = http.createServer((req, res) => {
     const weg = (req.url || '').split('?')[0];
+    if (req.method === 'POST') {
+      req.resume();
+      const url = req.url || '';
+      if (!lage || !evccErlaubt('POST', url)) { res.writeHead(404); return res.end(); }
+      const t = url.split('/');
+      const n = t[3];
+      if (!lage[n]) { res.writeHead(404); return res.end(); }
+      befehle.push(url);
+      const neu = t[4] === 'mode' ? { mode: t[5] } : { limitSoc: Number(t[5]), effectiveLimitSoc: Number(t[5]) };
+      Object.assign(lage[n], neu);
+      if (typeof beiBefehl === 'function') beiBefehl(n, neu);
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ result: t[5] }));
+    }
+    if (weg === '/api/state' && lage) {
+      const a = JSON.parse(fs.readFileSync(path.join(V, WEGE[weg]), 'utf8'));
+      const z = a.result || a;
+      (z.loadpoints || []).forEach((lp, i) => { if (lage[i + 1]) Object.assign(lp, lage[i + 1]); });
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(JSON.stringify(a));
+    }
     if (weg === '/abfall.ics') {
       res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8' });
       return res.end(fs.readFileSync(path.join(V, 'abfall_beispiel.ics')));
@@ -62,6 +101,8 @@ function starteHttp(port) {
     const inhalt = fs.readFileSync(path.join(V, name));
     res.end(weg === '/v1/forecast' ? aufHeute(inhalt.toString('utf8')) : inhalt);
   });
+  srv.befehle = () => [...befehle];
+  srv.evccThemen = () => (lage ? evccThemen(lage) : []);
   return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
 }
 
@@ -85,11 +126,11 @@ function passt(filter, thema) {
 
 // starteBroker({port, vorlage, wp, venus, schalter, taktMs, wurzel}) → Promise<{port, stopp(), verbindungen(), empfangen(), veroeffentlicht()}>
 function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp = path.join(V, 'wp_mqtt.json'), venus = path.join(V, 'venus_mqtt.json'),
-  schalter = path.join(V, 'venus_schalter.json'), feuchte = path.join(V, 'feuchte_mqtt.json'), taktMs = 10000, wurzel = 'evcc' } = {}) {
+  schalter = path.join(V, 'venus_schalter.json'), feuchte = path.join(V, 'feuchte_mqtt.json'), taktMs = 10000, wurzel = 'evcc', zusatz = [] } = {}) {
   const lies = (p) => (p ? JSON.parse(fs.readFileSync(p, 'utf8')) : []);
   const sch = lies(schalter);
   // gespeicherte Themen der Schalter (Serial) kommen beim Abonnieren, die übrigen nur nach keepalive
-  const themen = [...lies(vorlage), ...lies(wp), ...lies(venus), ...sch.filter((t) => t.retain), ...lies(feuchte)];
+  const themen = [...lies(vorlage), ...lies(wp), ...lies(venus), ...sch.filter((t) => t.retain), ...lies(feuchte), ...zusatz];
   const schaltStand = new Map(sch.filter((t) => !t.retain).map((t) => [t.topic, t.payload]));
   const serial = sch.find((t) => /^N\/[^/]+\/system\/0\/Serial$/.test(t.topic));
   const kennung = serial ? serial.topic.split('/')[1] : null;
@@ -169,6 +210,13 @@ function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp =
     verbindungen: () => anzahl,
     empfangen: () => ({ ...arten }),
     veroeffentlicht: () => gesendet.map((g) => ({ ...g, filter: [...g.filter] })),
+    // ein Thema als Broker selbst veröffentlichen (gespeichert: neue Abonnenten bekommen es auch)
+    veroeffentliche: (thema, text) => {
+      const alt = themen.findIndex((t) => t.topic === thema);
+      if (alt >= 0) themen.splice(alt, 1);
+      themen.push({ topic: thema, payload: String(text), retain: true });
+      anAlle(thema, String(text));
+    },
     stopp: () => new Promise((fertig) => {
       clearInterval(takt);
       for (const k of klienten) k.sock.destroy();
@@ -185,8 +233,11 @@ if (require.main === module) {
     console.log('Aufruf: node quellen_nachbildung.js <http-port> [<mqtt-port>]');
     process.exit(1);
   }
-  starteHttp(port);
-  if (mqttPort !== null) starteBroker({ port: mqttPort });
+  let broker = null;
+  const beiBefehl = (n, neu) => { if (broker) for (const [k, v] of Object.entries(neu)) broker.veroeffentliche(`evcc/loadpoints/${n}/${k}`, v); };
+  starteHttp(port, { evcc: true, beiBefehl }).then((web) => {
+    if (mqttPort !== null) starteBroker({ port: mqttPort, zusatz: web.evccThemen() }).then((b) => { broker = b; });
+  });
 }
 
 module.exports = { starteBroker, starteHttp, passt };

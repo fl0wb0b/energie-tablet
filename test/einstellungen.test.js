@@ -248,3 +248,13 @@ test('Nachbesserung 6: keine echte Adresse des Heimnetzes im Repo', () => {
     assert.doesNotMatch(t, /\b10\.10\.10\.\d+|\b192\.168\.\d+\.\d+/, path.relative(wurzel, p));
   }
 });
+
+// ---------- wallbox_modi (Zweig paket_b)
+test('wallbox_modi: optional, nicht leere Teilmenge der fünf Modi ohne Doppelte; Meldung nennt nur den Pfad', () => {
+  assert.deepEqual(pruefe(mit({ wallbox_modi: ['off', 'pv', 'minpv', 'now', 'smart'] })), []);
+  assert.deepEqual(pruefe(mit({ wallbox_modi: ['pv', 'now'] })), []);
+  for (const x of [[], ['fast'], ['pv', 'pv'], 'pv', null, [1], ['PV'], ['pv', 'off', 'x']]) {
+    const m = pruefe(mit({ wallbox_modi: x })).join('\n');
+    assert.match(m, /^wallbox_modi: muss eine nicht leere Liste ohne Doppelte aus off, pv, minpv, now, smart sein$/m, JSON.stringify(x));
+  }
+});

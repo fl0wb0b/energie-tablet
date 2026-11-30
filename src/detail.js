@@ -10,6 +10,7 @@ const { zahl, istObjekt } = require('./quellen/hilfen.js');
 const venusQuelle = require('./quellen/venus.js');
 const wetterdienst = require('./quellen/wetterdienst.js');
 const optimizer = require('./optimizer.js');
+const evccsteuern = require('./evccsteuern.js');
 
 // HeishaMon sendet alles etwa alle 300 s neu, dazwischen nur Änderungen: zwei Runden plus Luft
 const WP_ALT_MS = 660000;
@@ -361,10 +362,14 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     seit,
   };
 
-  // Wallbox: je Ladepunkt aus der Konfiguration
+  // Wallbox: je Ladepunkt aus der Konfiguration. steuerung (nur mit quellen.evcc): Modi aus wallbox_modi und ob die Flächen
+  // gesperrt sind (evcc alt, Ladepunkt nicht eindeutig oder als Heizgerät gekennzeichnet; dieselbe Prüfung wie beim Befehl)
+  const mitSteuerung = !!(E && E.quellen && typeof E.quellen.evcc === 'string' && E.quellen.evcc !== '');
+  const modi = evccsteuern.modiAus(E);
+  const steuerung = (name) => (mitSteuerung ? { modi, gesperrt: !mitEvcc || evccsteuern.lage(name, a, jetzt, jetzt, E).status !== 200 } : null);
   const wallbox = (Array.isArray(cfg.wallbox) ? cfg.wallbox : []).map((name) => {
     const l = lps.find((x) => titel(x.title) === titel(name));
-    if (!l) return { name: titel(name), zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null };
+    if (!l) return { name: titel(name), zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null, modus_roh: null, ziel: null, steuerung: steuerung(name) };
     const w = runde(zahl(l.chargePower));
     const verbunden = l.connected === true;
     const fz = titel(l.vehicleTitle);
@@ -376,6 +381,9 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
       modus: typeof l.mode === 'string' && l.mode !== '' ? (Object.prototype.hasOwnProperty.call(MODUS, l.mode) ? MODUS[l.mode] : l.mode) : null,
       ladung_wh: runde(zahl(l.sessionEnergy)),
       heute_wh: runde(zahl(l.todayEnergy)),
+      modus_roh: typeof l.mode === 'string' && l.mode !== '' ? l.mode : null, // so, wie evcc ihn meldet
+      ziel: ladeziel(l),
+      steuerung: steuerung(name),
     };
   });
 
@@ -416,6 +424,17 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     wetter: baueWetter(wetterJetzt, tagHell, a, mitEvcc, jetzt, dienst), optimizer: opt };
 }
 
+// Ladeziel eines Ladepunkts (Prozent) nur, wenn ein Auto mit Ladestand angesteckt ist: wirksames Ziel, sonst limitSoc; sonst null
+function ladeziel(l) {
+  const soc = zahl(l.vehicleSoc);
+  if (l.connected !== true || soc === null) return null;
+  for (const k of ['effectiveLimitSoc', 'limitSoc']) {
+    const x = zahl(l[k]);
+    if (x !== null && x >= 1 && x <= 100) return Math.round(x);
+  }
+  return null;
+}
+
 // Erwartete Autarkie laut Plan (0 bis 1) aus den Kennzahlen des Optimizers; ohne gültigen Plan null
 function planAutarkie(k) {
   if (!k || typeof k.bezug_kwh !== 'number' || typeof k.verbrauch_kwh !== 'number') return null;
@@ -440,7 +459,7 @@ function leer({ autos, E } = {}) {
     wp: nur(['w', 'waerme_w', 'cop', 'vorlauf', 'ruecklauf', 'aussen', 'verdichter_hz', 'warmwasser', 'abtauen', 'betriebsart', 'alt']),
     pv: nur(['w', 'heute_wh', 'seit', 'erwartet_heute_wh', 'erwartet_morgen_wh', 'verlauf']),
     netz: nur(['w', 'preis_ct', 'preise', 'guenstig', 'teuer', 'stroeme', 'heute_bezug_wh', 'heute_eingespeist_wh', 'seit']),
-    wallbox: namen.map((name) => ({ name: titel(name), ...nur(['zustand', 'auto', 'w', 'modus', 'ladung_wh', 'heute_wh']) })),
+    wallbox: namen.map((name) => ({ name: titel(name), ...nur(['zustand', 'auto', 'w', 'modus', 'ladung_wh', 'heute_wh', 'modus_roh', 'ziel', 'steuerung']) })),
     haus: nur(['w', 'wp_w', 'warmwasser_w', 'wallbox_w', 'uebrig_w', 'sonne_anteil', 'heute_wh', 'seit']),
     wetter: nur(['temp', 'wolken', 'rh', 'wind', 'taupunkt', 'alt', 'tag', 'verlauf', 'hoch', 'tief', 'tage', 'quelle', 'code', 'regen', 'regen_heute', 'vorhersage_alt']),
     optimizer: null,

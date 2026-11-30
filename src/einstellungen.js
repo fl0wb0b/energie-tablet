@@ -3,9 +3,10 @@
 // und nennen nie den Wert einer Adresse.
 const fs = require('node:fs');
 const feuchte = require('./quellen/feuchte.js');
+const { MODI: WALLBOX_MODI } = require('./evccsteuern.js');
 
 // bilder_holen gibt es nicht mehr; steht es noch in einer alten Datei, ist das kein Mangel
-const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'venus', 'schalter', 'bilder_holen', 'feuchte'];
+const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'venus', 'schalter', 'bilder_holen', 'feuchte', 'wallbox_modi'];
 const QUELLEN = ['evcc', 'wpapp', 'teslable']; // evcc nur ohne mqtt Pflicht
 const MQTT = ['host', 'port', 'benutzer', 'evcc', 'wp', 'cop'];
 const VENUS = ['host', 'port', 'akku']; // Broker der Victron-Anlage (Schreiben nur mit schalter); die Kennung der Anlage steht nie hier
@@ -120,6 +121,13 @@ function pruefe(obj) {
   }
 
   if (obj.schalter !== undefined) pruefeSchalter(obj, m);
+  // Lademodi der Wallbox, die das Tablet anbietet (optional; nur Teilmengen der festen Liste, ohne Angabe alle fünf)
+  if (obj.wallbox_modi !== undefined) {
+    const w = obj.wallbox_modi;
+    if (!Array.isArray(w) || w.length === 0 || !w.every((x) => WALLBOX_MODI.includes(x)) || new Set(w).size !== w.length) {
+      m.push(`wallbox_modi: muss eine nicht leere Liste ohne Doppelte aus ${WALLBOX_MODI.join(', ')} sein`);
+    }
+  }
   m.push(...feuchte.pruefe(obj)); // Luftfeuchte je Raum (optional), Prüfung in src/quellen/feuchte.js
 
   if (!istObjekt(obj.quellen)) {

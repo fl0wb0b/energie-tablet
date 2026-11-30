@@ -2,9 +2,12 @@
 // Kleiner HTTP-Server: Seite, Stand, mitgelieferte Fahrzeugbilder, Gesundheitsauskunft.
 // Aus der Anfrage wird nie ein Dateipfad gebaut; Dateien kommen aus einer festen Liste
 // oder (Schrift) aus einem streng geprüften Namen.
-// Genau ein Weg nimmt POST: /api/schalte (Schalter der Venus). Er verlangt Origin = eigener Host (Host als IPv4-Adresse
-// oder localhost, damit eine fremde Seite auch über einen umgeleiteten Namen nicht schalten kann), JSON mit genau
-// {name, wert}, höchstens 256 Byte; Instanz und Thema kommen nie aus der Anfrage (das entscheidet schalte()).
+// Genau ein Weg nimmt POST: /api/schalte. Er verlangt Origin = eigener Host (Host als IPv4-Adresse oder localhost, damit
+// eine fremde Seite auch über einen umgeleiteten Namen nicht schalten kann), JSON höchstens 256 Byte mit genau
+//   {name, wert}            Schalter der Venus (schalte); Instanz und Thema kommen nie aus der Anfrage
+//   {ladepunkt, modus}      Lademodus eines Ladepunkts der Wallbox (wallbox, per HTTP an evcc)
+//   {ladepunkt, ziel}       Ladeziel in Prozent (wallbox)
+// Was daraus gesendet wird, entscheiden allein schalte() bzw. wallbox() (src/schalten.js, src/evccsteuern.js).
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -21,7 +24,7 @@ const TYPEN = {
   '.woff2': 'font/woff2',
 };
 const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'daten.mjs', 'detail.mjs', 'detailmodell.mjs', 'schaltmodell.mjs',
-  'detailzusatz.mjs', 'raeumemodell.mjs', 'abfallmodell.mjs', 'abfallkopf.mjs', 'ringtext.mjs']);
+  'detailzusatz.mjs', 'raeumemodell.mjs', 'abfallmodell.mjs', 'abfallkopf.mjs', 'ringtext.mjs', 'wallboxmodell.mjs']);
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
 const BILDER = new Set(['model3', 'modely']); // mitgelieferte Bilder in seite/bild
@@ -32,7 +35,8 @@ const RUMPF_MAX = 256;
 const RUMPF_MS = 5000; // so lange darf das Lesen des Rumpfs dauern
 const HOST = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}|localhost)(?::\d{1,5})?$/;
 const JSON_TYP = /^application\/json\s*(;\s*charset=utf-8\s*)?$/i;
-const ANTWORTEN = new Set([200, 400, 404, 429, 503]);
+const ANTWORTEN = new Set([200, 400, 403, 404, 429, 502, 503]);
+const TITEL_MAX = 60;
 
 // Herkunft prüfen: Origin genau http://<Host>, Host eine IPv4-Adresse oder localhost (mit Port)
 function eigeneHerkunft(req) {
@@ -42,20 +46,30 @@ function eigeneHerkunft(req) {
   return origin === `http://${host}`;
 }
 
-// Rumpf {"name": Text, "wert": 0 | 1 | "druck" | Zahl} mit genau diesen beiden Schlüsseln; sonst null
+// Rumpf in einer der Formen oben, mit genau diesen beiden Schlüsseln; sonst null.
+// {"name": Text, "wert": 0 | 1 | "druck" | Zahl} → {art: 'venus', name, wert}
+// {"ladepunkt": Text, "modus": Text} / {"ladepunkt": Text, "ziel": Zahl} → {art: 'wallbox', anfrage}
+const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 function leseBefehl(text) {
   let o;
   try { o = JSON.parse(text); } catch { return null; }
   if (o === null || typeof o !== 'object' || Array.isArray(o)) return null;
-  const k = Object.keys(o).sort();
-  if (k.length !== 2 || k[0] !== 'name' || k[1] !== 'wert') return null;
-  if (typeof o.name !== 'string') return null;
-  const w = o.wert;
-  if (!(typeof w === 'number' && Number.isFinite(w)) && w !== 'druck') return null;
-  return { name: o.name, wert: w };
+  const k = Object.keys(o).sort().join(',');
+  if (k === 'name,wert') {
+    if (typeof o.name !== 'string') return null;
+    const w = o.wert;
+    if (!istZahl(w) && w !== 'druck') return null;
+    return { art: 'venus', name: o.name, wert: w };
+  }
+  if (k === 'ladepunkt,modus' || k === 'ladepunkt,ziel') {
+    if (typeof o.ladepunkt !== 'string' || o.ladepunkt === '' || o.ladepunkt.length > TITEL_MAX) return null;
+    if (k === 'ladepunkt,modus') return typeof o.modus === 'string' ? { art: 'wallbox', anfrage: { ladepunkt: o.ladepunkt, modus: o.modus } } : null;
+    return istZahl(o.ziel) ? { art: 'wallbox', anfrage: { ladepunkt: o.ladepunkt, ziel: o.ziel } } : null;
+  }
+  return null;
 }
 
-function starte({ E, stand, tick, seitenOrdner, schalte, vorlagenOrdner = path.join(__dirname, '..', 'test', 'vorlagen') }) {
+function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, vorlagenOrdner = path.join(__dirname, '..', 'test', 'vorlagen') }) {
   // Vorlagen für Standbilder nur, wenn die Umgebung beim Start VORLAGEN=1 setzt
   const vorlagenAn = process.env.VORLAGEN === '1';
   const sende = (req, res, status, typ, koerper, extra = {}) => {
@@ -75,10 +89,10 @@ function starte({ E, stand, tick, seitenOrdner, schalte, vorlagenOrdner = path.j
     });
   };
 
-  // POST /api/schalte; Antwort {"ok":true} bestätigt nur das Absenden
+  // POST /api/schalte; Antwort {"ok":true}: Venus-Schalter abgesendet bzw. evcc hat angenommen (200)
   const schalteWeg = (req, res) => {
     const nein = (status) => { if (!res.headersSent) json(req, res, status, { ok: false }, { 'Cache-Control': 'no-store', Connection: 'close' }); };
-    if (typeof schalte !== 'function') { req.resume(); return nein(404); }
+    if (typeof schalte !== 'function' && typeof wallbox !== 'function') { req.resume(); return nein(404); }
     if (!eigeneHerkunft(req)) { req.resume(); return nein(403); }
     if (!JSON_TYP.test(String(req.headers['content-type'] || ''))) { req.resume(); return nein(400); }
     const laenge = Number(req.headers['content-length']);
@@ -100,11 +114,17 @@ function starte({ E, stand, tick, seitenOrdner, schalte, vorlagenOrdner = path.j
       clearTimeout(frist);
       const b = leseBefehl(Buffer.concat(teile).toString('utf8'));
       if (!b) return nein(400);
+      const fertigMit = (r) => {
+        const st = r && ANTWORTEN.has(r.status) ? r.status : 503;
+        if (st !== 200) return nein(st);
+        if (!res.headersSent) json(req, res, 200, { ok: true }, { 'Cache-Control': 'no-store' });
+      };
+      const fn = b.art === 'venus' ? schalte : wallbox;
+      if (typeof fn !== 'function') return nein(404);
       let r = null;
-      try { r = schalte(b.name, b.wert); } catch { r = null; }
-      const st = r && ANTWORTEN.has(r.status) ? r.status : 503;
-      if (st !== 200) return nein(st);
-      json(req, res, 200, { ok: true }, { 'Cache-Control': 'no-store' });
+      try { r = b.art === 'venus' ? fn(b.name, b.wert) : fn(b.anfrage); } catch { r = null; }
+      if (r && typeof r.then === 'function') r.then(fertigMit, () => fertigMit(null));
+      else fertigMit(r);
     });
   };
 
