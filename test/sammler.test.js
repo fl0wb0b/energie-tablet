@@ -26,6 +26,7 @@ function werkstatt() {
     adressen.push([url, grenze]);
     let a;
     if (url === 'http://192.0.2.1:7070/api/state') { zaehler.evcc++; a = antwort.evcc; }
+    else if (url.startsWith('http://192.0.2.1:7070/api/history/flow?')) { zaehler.verlauf = (zaehler.verlauf || 0) + 1; a = { status: 200, json: { flows: [{ from: 'grid', to: 'home', energy: 1 }] } }; }
     else if (url === 'http://192.0.2.2:8090/api/v1/zustand') { zaehler.wpapp++; a = antwort.wpapp; }
     else {
       // Bei TeslaBtle ist genau ein Weg erlaubt: alles andere ginge per Bluetooth ans Auto
@@ -56,7 +57,7 @@ test('Sammler', async (t) => {
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
-    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null, wetterdienst: null }, 'ohne mqtt keine Werte der Wärmepumpe');
+    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null, wetterdienst: null, verlauf: { heute: null, monat: null, jahr: null } }, 'ohne mqtt keine Werte der Wärmepumpe');
     assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null });
     assert.equal(s.tick(), 1_000_000);
     assert.equal(w.zaehler.evcc, 1);
@@ -70,7 +71,8 @@ test('Sammler', async (t) => {
     assert.equal(w.zaehler.evcc, 12);
     assert.equal(w.zaehler.wpapp, 2);
     assert.equal(w.zaehler.teslable, 1);
-    assert.ok(w.adressen.every(([, g]) => g === 4000));
+    assert.ok(w.adressen.filter(([u]) => !u.includes('/api/history/flow')).every(([, g]) => g === 4000));
+    assert.ok(w.adressen.filter(([u]) => u.includes('/api/history/flow')).every(([, g]) => g === 8000), 'Verlauf von evcc: 8 s');
     assert.equal(s.tick(), 1_000_000 + 55_000);
   });
 
@@ -187,6 +189,26 @@ test('Sammler: Wetterdienst nur mit WETTER_ADRESSE in der Umgebung; Adresse nie 
   assert.equal(s2.roh().wetterdienst, null);
 });
 
+test('Sammler mit mqtt und quellen.evcc: bei evcc nur /api/history/flow; historyUpdated stößt „heute“ an', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_795_969_381_906 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const f = { aufrufe: [] };
+  f.verbinde = (o) => { f.aufrufe.push(o); f.o = o; return { ende() {} }; };
+  const s = sammler.starte({ E: { quellen: { ...E.quellen }, mqtt: { host: '192.0.2.9', port: 1883 } }, hole: w.hole, log: w.log.fn, verbinde: f.verbinde, umgebung: {} });
+  t.after(() => s.stopp());
+  await leeren();
+  assert.equal(w.zaehler.evcc, 0, 'kein /api/state mit mqtt');
+  assert.equal(w.zaehler.verlauf, 3);
+  assert.equal(s.roh().verlauf.heute.autarkie, 0);
+  await weiter(5 * 60000, 60000);
+  f.o.beiNachricht('evcc/site/historyUpdated', '1795969500', false);
+  await leeren();
+  assert.equal(w.zaehler.verlauf, 4);
+  const urls = w.adressen.map(([u]) => u).filter((u) => u.startsWith('http://192.0.2.1:7070'));
+  assert.ok(urls.every((u) => u.startsWith('http://192.0.2.1:7070/api/history/flow?from=')), 'kein anderer Weg von evcc');
+});
+
 test('Sammler: TeslaBtle mit beliebigem JSON wirft nicht und wird roh gehalten', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1000 });
   uhr = t.mock.timers;
@@ -221,7 +243,9 @@ test('Sammler mit echtem Abruf: bei TeslaBtle nur GET /api/proxy/1/status (nicht
   s.stopp();
   assert.ok(s.zeiten().teslable, 'TeslaBtle hat geantwortet');
   assert.deepEqual(gesehen.teslable, ['GET /api/proxy/1/status']);
-  assert.deepEqual(gesehen.evcc, ['GET /api/state']);
+  // bei evcc: der Zustand und der Verlauf (drei Zeiträume), sonst nichts
+  assert.deepEqual(gesehen.evcc.filter((x) => !x.startsWith('GET /api/history/flow?from=')), ['GET /api/state']);
+  assert.equal(gesehen.evcc.filter((x) => x.startsWith('GET /api/history/flow?from=')).length, 3);
   assert.deepEqual(gesehen.wpapp, ['GET /api/v1/zustand']);
   assert.equal(s.roh().teslable.response.response.vehicles.length, 2);
 });

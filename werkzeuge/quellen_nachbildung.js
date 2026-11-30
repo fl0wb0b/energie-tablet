@@ -1,6 +1,6 @@
 'use strict';
 // Nachbildung der Quellen für Probeläufe und Tests: node quellen_nachbildung.js <http-port> [<mqtt-port>]
-// Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc, WP-App, TeslaBtle, Wetterdienst unter /v1/forecast).
+// Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc mit Verlauf, WP-App, TeslaBtle, Wetterdienst unter /v1/forecast).
 // Mit <mqtt-port> läuft dazu ein kleiner MQTT-Broker (nur für Proben und Tests; er sendet als Server PUBLISH):
 // er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
 // Victron-Anlage, erdachte Kennung) ab, sobald abonniert wird, schickt danach im Takt die Momentwerte erneut und zählt
@@ -21,6 +21,7 @@ const WEGE = {
   '/api/v1/zustand': 'wpapp.json',
   '/api/proxy/1/status': 'teslable_status.json',
   '/v1/forecast': 'openmeteo.json', // Wetterdienst (erdacht); nur mit VORLAGEN=1 darf der Dienst http://127.0.0.1 dafür nehmen
+  '/api/history/flow': 'evcc_verlauf.json', // Verlauf von evcc (erdacht), für jeden Zeitraum dieselbe Antwort
 };
 
 // Wetterdienst: die Vorlage beginnt an ihrem Tag; alle Zeiten werden um ganze Tage auf heute (Ortszeit) verschoben

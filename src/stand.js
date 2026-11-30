@@ -55,6 +55,16 @@ function baueDetail(eingabe) {
   try { return detail.baue(eingabe); } catch { return detail.leer({ autos: eingabe.autos, E: eingabe.E }); }
 }
 
+// Werte eines Zeitraums aus dem Verlauf von evcc (Form von quellen/evccverlauf.lese); sonst null
+const ZAHLEN_VERLAUF = ['erzeugt', 'verbraucht', 'bezug', 'eingespeist', 'akku_geladen', 'akku_entladen', 'eigenverbrauch', 'autarkie', 'netzkosten', 'erloes'];
+function verlaufWerte(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const o = {};
+  for (const k of ZAHLEN_VERLAUF) o[k] = typeof x[k] === 'number' && Number.isFinite(x[k]) && x[k] >= 0 ? x[k] : null;
+  if (o.autarkie !== null && o.autarkie > 1) o.autarkie = null;
+  return o.verbraucht === null && o.erzeugt === null ? null : o;
+}
+
 function verbrauch(ringe) {
   const t = [ringe.haus.w, ringe.wp.w, ringe.wall.w].filter((x) => typeof x === 'number');
   return t.length ? t.reduce((s, x) => s + Math.max(0, x), 0) : null;
@@ -155,6 +165,15 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
   }
   let tag = null;
   if (zaehler) { try { tag = zaehler.stand(jetzt); } catch { tag = null; } }
+  // Verlauf von evcc (heute, Monat, Jahr; schon nach 2 h ohne guten Abruf null): „heute“ der Ansichten kommt dann von dort
+  // (immer ab Mitternacht, daher ohne „seit“); ohne ihn bleibt der eigene Tageszähler
+  const vl = r.verlauf && typeof r.verlauf === 'object' ? r.verlauf : {};
+  const [vHeute, vMonat, vJahr] = ['heute', 'monat', 'jahr'].map((k) => verlaufWerte(vl[k]));
+  if (vHeute) {
+    const wh = (x) => (typeof x === 'number' ? Math.round(x * 10000) / 10 : null);
+    tag = { pv_wh: wh(vHeute.erzeugt), verbrauch_wh: wh(vHeute.verbraucht), akku_geladen_wh: wh(vHeute.akku_geladen), akku_entladen_wh: wh(vHeute.akku_entladen),
+      netz_bezug_wh: wh(vHeute.bezug), netz_eingespeist_wh: wh(vHeute.eingespeist), seit: null };
+  }
   const evRoh = r.evcc && typeof r.evcc === 'object' ? (r.evcc.result || r.evcc) : null;
 
   return {
@@ -165,6 +184,8 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     temperaturen,
     wetter,
     preis_ct: ev ? ev.preis_ct : null,
+    // Autarkie heute aus dem Verlauf von evcc (0 bis 1) für die Fußzeile der Übersicht
+    autarkie_heute: vHeute ? vHeute.autarkie : null,
     bewegung: E ? E.bewegung : null,
     meldungen,
     // Schalter der Venus nur mit venus und nicht leerer Liste; ohne Instanz, Kennung, Adresse
@@ -174,6 +195,7 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
       a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
       venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: wetter ? wetter.tag : istTag(ev ? r.evcc : null, jetzt),
       dienst: dienst ? { ...dienst, jetzt: dj } : null,
+      verlauf: { heute: vHeute, monat: vMonat, jahr: vJahr },
     }),
   };
 }

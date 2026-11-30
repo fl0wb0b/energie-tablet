@@ -284,7 +284,7 @@ function baueWetter(jetztWerte, tagHell, a, mitEvcc, jetzt, dienst) {
   };
 }
 
-function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E, jetzt, venus, venusZeit, wetterJetzt, tagHell, dienst }) {
+function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E, jetzt, venus, venusZeit, wetterJetzt, tagHell, dienst, verlauf: evccVerlauf }) {
   const mitEvcc = !!ev && istObjekt(a);
   const t = tag || {};
   const z = (k) => (typeof t[k] === 'number' ? t[k] : null);
@@ -399,6 +399,18 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
   // Optimizer: Plan von evcc (gleiche Gültigkeit wie der Plan der Übersicht); ohne evcc kein Plan mit Grund
   const namen = Array.isArray(E && E.autos) ? E.autos.map((x) => (x && typeof x.name === 'string' ? x.name : '')) : [];
   const opt = mitEvcc ? optimizer.baue(a, jetzt, namen) : optimizer.leer(optimizer.KEIN_ERGEBNIS);
+  // Autarkie aus dem Verlauf von evcc (heute, Monat, Jahr) und erwartet laut Plan (1 − Netzbezug / Verbrauch bis zum Ende)
+  const v = evccVerlauf || {};
+  const aut = (x) => (x && typeof x.autarkie === 'number' ? x.autarkie : null);
+  const k = opt.gueltig && opt.kennzahlen ? opt.kennzahlen : null;
+  opt.autarkie = {
+    heute: aut(v.heute),
+    monat: aut(v.monat),
+    jahr: aut(v.jahr),
+    plan: k && typeof k.bezug_kwh === 'number' && typeof k.verbrauch_kwh === 'number' && k.verbrauch_kwh > 0
+      ? runde(Math.max(0, Math.min(1, 1 - k.bezug_kwh / k.verbrauch_kwh)), 3) : null,
+  };
+  opt.netz_monat = { bezug_kwh: v.monat ? v.monat.bezug : null, kosten_eur: v.monat ? v.monat.netzkosten : null };
 
   return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt), pv, netz, wallbox, haus,
     wetter: baueWetter(wetterJetzt, tagHell, a, mitEvcc, jetzt, dienst), optimizer: opt };

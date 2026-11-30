@@ -11,11 +11,14 @@
 // Befehle aus POST /api/schalte. Die Verbindung zum Broker der NAS bekommt nie darfSenden und kann nichts veröffentlichen.
 // Steht WETTER_ADRESSE in der Umgebung (nur https://api.open-meteo.com/…), kommt stündlich die Vorhersage des Wetterdienstes
 // (src/wetterabruf.js); die Adresse erscheint nie im Protokoll oder im Stand.
+// Steht quellen.evcc in den Einstellungen (auch mit mqtt), kommt der Verlauf von evcc für Autarkie und Tageswerte
+// (src/verlaufabruf.js, nur GET /api/history/flow); evcc/site/historyUpdated über MQTT stößt „heute“ an.
 const evccmqtt = require('./quellen/evccmqtt.js');
 const wpmqtt = require('./quellen/wpmqtt.js');
 const venusQuelle = require('./quellen/venus.js');
 const schaltenModul = require('./schalten.js');
 const wetterabruf = require('./wetterabruf.js');
+const verlaufabruf = require('./verlaufabruf.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
@@ -78,11 +81,16 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
 
   // evcc über MQTT: nur abonnieren, nie veröffentlichen. Passwort nur aus der Umgebung, nie ins Protokoll.
   // Die Wärmepumpe (HeishaMon, Arbeitszahl) kommt über dieselbe Verbindung, ebenfalls nur abonniert.
+  // Verlauf von evcc (Autarkie, Tageswerte): nur mit quellen.evcc
+  const verl = verlaufabruf.erstelle({ basis: q.evcc, hole: (url, grenze, max) => hole(url, grenze, max), log: melde });
+
   let baum = null;
   let wp = null;
   let broker = null;
   if (mq) {
-    baum = evccmqtt.erstelle({ wurzel: typeof mq.evcc === 'string' && mq.evcc !== '' ? mq.evcc : 'evcc' });
+    const evccWurzel = typeof mq.evcc === 'string' && mq.evcc !== '' ? mq.evcc : 'evcc';
+    const historie = `${evccWurzel}/site/historyUpdated`;
+    baum = evccmqtt.erstelle({ wurzel: evccWurzel });
     wp = wpmqtt.erstelle({
       wurzel: typeof mq.wp === 'string' && mq.wp !== '' ? mq.wp : 'panasonic_heat_pump',
       cop: typeof mq.cop === 'string' && mq.cop !== '' ? mq.cop : 'panasonic/cop',
@@ -102,6 +110,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
           const jetzt = Date.now();
           baum.nachricht(thema, text, retain, jetzt);
           wp.nachricht(thema, text, retain, jetzt);
+          if (thema === historie) verl.aktualisiert(text);
         },
         beiZustand: (verbunden) => {
           if (gestoppt || verbunden === vorher) return;
@@ -235,13 +244,14 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
 
   return {
     roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null,
-      schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null, wetterdienst: wetter.stand() }),
+      schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null, wetterdienst: wetter.stand(), verlauf: verl.stand(Date.now()) }),
     zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,
     schalte,
     stopp() {
       gestoppt = true;
       wetter.stopp();
+      verl.stopp();
       for (const t of takte) clearInterval(t);
       for (const t of tasterTimer) clearTimeout(t);
       tasterTimer.clear();
