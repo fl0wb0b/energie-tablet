@@ -711,7 +711,8 @@ function pvFelder(o, m) {
   const sv = flaeche(0, 0, 1280, 800);
   const ref = { teile: [], ringe: [], marken: [], klammern: [], zeilen: [], summe: null };
   // Karte: Umrisse, Schein, Felder mit Fugen, Marken
-  const karte = s('g', {}, sv);
+  // Die Karte beginnt unter der Kopfleiste: was darüber hinausragt (Ecke des Schuppens), bleibt hinter der Leiste verborgen
+  const karte = s('svg', { x: 0, y: 85, width: 1280, height: 715, viewBox: '0 85 1280 715' }, sv);
   const gu = s('g', { 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, karte);
   for (const u of P.umrisse) {
     const a = { d: u.d, fill: u.fuellung, stroke: u.strich, 'stroke-width': u.breite };
@@ -753,7 +754,7 @@ function pvFelder(o, m) {
     e.textContent = 'kW';
     ref.marken.push({ wert: k.wert, zahl: zahlT });
   }
-  // Linie unter dem Kopf über der Zeichnung (der Schuppen reicht im Entwurf darüber)
+  // Linie unter dem Kopf; die Zeichnung ist darunter abgeschnitten
   s('line', { x1: 0, y1: 84, x2: 1280, y2: 84, stroke: SPUR, 'stroke-width': 2 }, sv);
   anim(o, sv, [{ opacity: 0 }, { opacity: 1 }], { duration: 520, delay: 220, easing: 'linear' });
   o.aus.push(sv);
