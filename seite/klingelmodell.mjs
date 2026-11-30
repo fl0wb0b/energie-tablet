@@ -1,0 +1,60 @@
+// Türklingel: reine Rechenfunktionen ohne DOM (gezeichnet in klingel.mjs). Zeiten in ms; jetzt ist die Zeit des Dienstes (stand.t bzw.
+// /api/klingel jetzt), damit eine falsch gehende Uhr am Tablet nichts verschiebt.
+
+export const KEIN_BILD_MS = 4000; // so lange ohne Bild, dann der ruhige Hinweis „kein Bild“
+export const RING_R = 66;
+export const RING_U = 2 * Math.PI * RING_R;
+// Video-Codecs, die die Seite go2rtc anbietet (H.264 der Klingel; kein Ton, die Seite spielt stumm)
+export const CODECS = ['avc1.640029', 'avc1.64002A', 'avc1.640033', 'avc1.42E01E', 'avc1.4D401F'];
+
+const zahl = (x) => typeof x === 'number' && Number.isFinite(x);
+
+// Form prüfen: {seit, bis, video} mit seit/bis als Zahl oder null; sonst null (Klingel nicht eingetragen)
+export function lese(k) {
+  if (!k || typeof k !== 'object') return null;
+  const seit = zahl(k.seit) ? k.seit : null;
+  const bis = zahl(k.bis) && seit !== null && k.bis > seit ? k.bis : null;
+  return { seit, bis: seit === null ? null : bis, video: k.video === true };
+}
+
+// Läuft gerade ein Klingel-Fenster?
+export const aktiv = (k, jetzt) => !!k && k.seit !== null && k.bis !== null && zahl(jetzt) && jetzt >= k.seit - 2000 && jetzt < k.bis;
+
+// Soll die Überlagerung aufgehen? Nur bei laufendem Fenster und wenn dieses Klingeln nicht schon geschlossen wurde
+export const sollOeffnen = (k, jetzt, geschlossenSeit) => aktiv(k, jetzt) && k.seit !== geschlossenSeit;
+
+// Restzeit in ganzen Sekunden (aufgerundet, nie unter 0)
+export const restS = (restMs) => Math.max(0, Math.ceil((zahl(restMs) ? restMs : 0) / 1000));
+
+export const restText = (s) => `noch ${s} s`;
+
+// Ablaufender Ring: stroke-dasharray für den Anteil rest/dauer
+export function ringStrich(restMs, dauerMs) {
+  const a = dauerMs > 0 ? Math.max(0, Math.min(1, restMs / dauerMs)) : 0;
+  return `${(RING_U * a).toFixed(2)} ${RING_U.toFixed(2)}`;
+}
+
+// „HH:MM“ der Ortszeit
+export function uhrzeit(ms) {
+  if (!zahl(ms)) return '–';
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+// Angebot an go2rtc: Liste der Codecs, die MediaSource abspielen kann (wie der Abspieler von go2rtc: durch Komma getrennt)
+export function codecs(kann) {
+  return CODECS.filter((c) => { try { return !!kann(`video/mp4; codecs="${c}"`); } catch { return false; } }).join(',');
+}
+
+// Antwort von go2rtc auf {type: "mse"}: {type: "mse", value: "video/mp4; codecs=…"} → Typ für addSourceBuffer, sonst null
+export function mseTyp(text) {
+  let o;
+  try { o = JSON.parse(text); } catch { return null; }
+  if (!o || o.type !== 'mse' || typeof o.value !== 'string' || o.value.length > 200 || !/^video\/mp4; ?codecs="[A-Za-z0-9.,]+"$/.test(o.value)) return null;
+  return o.value;
+}
+
+// Aufholen zum Live-Rand: neue Abspielzeit, wenn das Video mehr als 1,5 s hinter dem Ende des Puffers liegt, sonst null
+export function aufholen(ende, jetzt) {
+  return zahl(ende) && zahl(jetzt) && ende - jetzt > 1.5 ? Math.max(0, ende - 0.3) : null;
+}

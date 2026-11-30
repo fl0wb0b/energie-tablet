@@ -25,8 +25,15 @@
 // Schaltern id 1 bis 8 und einem Taster-Eingang id 0; POST /rpc/Shelly.SetState nur in genau der erlaubten Form), RGBW2
 // (GET /status, GET /color/0?turn=on|off[&gain=n]) und Tasmota (GET /cm?cmnd=Status%208, GET /cm?cmnd=Power; nur lesend).
 // Alles andere 404 bzw. 400. befehle() listet die angenommenen Befehle.
+// Türklingel (zweiter Zweig klingel; mit <klingel-port> <go2rtc-port> <fully-port>, alle erdacht):
+//   starteKlingel: Reolink-Schnittstelle POST /cgi-bin/api.cgi?cmd=Login|GetEvents|Logout (Zugang beliebig außer leer, Token „probe<n>“);
+//     visitor.alarm_state steht alle klingelnAlleMs (Vorgabe 45 s) für 3 s auf 1, klingle() löst sofort aus. anfragen() listet Befehle.
+//   starteGo2rtc: nur der WebSocket-Weg /api/ws?src=klingel; auf {"type":"mse"} antwortet er mit {"type":"mse","value":"video/mp4; …"} und
+//     schickt danach alle 500 ms einen binären Rahmen mit Testdaten (kein echtes Video). Alles andere 404. anfragen() listet die Köpfe.
+//   starteFully: nur GET /?cmd=screenOn&type=json&password=<irgendwas> → {"status":"OK"}; befehle() listet sie (ohne Passwort).
 const http = require('node:http');
 const net = require('node:net');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { erlaubt: evccErlaubt } = require('../src/evccsteuern.js');
@@ -238,9 +245,10 @@ if (require.main === module) {
   const port = Number(process.argv[2]);
   const mqttPort = process.argv[3] === undefined ? null : Number(process.argv[3]);
   const geraetePort = process.argv[4] === undefined ? null : Number(process.argv[4]);
+  const klingelPorts = process.argv.slice(5, 8).map(Number);
   const gut = (p) => Number.isInteger(p) && p >= 0 && p <= 65535;
-  if (!gut(port) || (mqttPort !== null && !gut(mqttPort)) || (geraetePort !== null && !gut(geraetePort))) {
-    console.log('Aufruf: node quellen_nachbildung.js <http-port> [<mqtt-port> [<geraete-port>]]');
+  if (!gut(port) || (mqttPort !== null && !gut(mqttPort)) || (geraetePort !== null && !gut(geraetePort)) || !klingelPorts.every(gut)) {
+    console.log('Aufruf: node quellen_nachbildung.js <http-port> [<mqtt-port> [<geraete-port> [<klingel-port> <go2rtc-port> <fully-port>]]]');
     process.exit(1);
   }
   let broker = null;
@@ -249,6 +257,86 @@ if (require.main === module) {
     if (mqttPort !== null) starteBroker({ port: mqttPort, zusatz: web.evccThemen() }).then((b) => { broker = b; });
   });
   if (geraetePort !== null) starteGeraete(geraetePort);
+  if (klingelPorts.length === 3) {
+    starteKlingel(klingelPorts[0]);
+    starteGo2rtc(klingelPorts[1]);
+    starteFully(klingelPorts[2]);
+  }
+}
+
+// ---------- Türklingel (erdacht): Reolink-Schnittstelle mit Login, GetEvents, Logout
+function starteKlingel(port = 0, { klingelnAlleMs = 45000 } = {}) {
+  const anfragen = [];
+  const gueltig = new Set();
+  let nr = 0;
+  let klingeltBis = 0;
+  const takt = klingelnAlleMs > 0 ? setInterval(() => { klingeltBis = Date.now() + 3000; }, klingelnAlleMs) : null;
+  const json = (res, o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const srv = http.createServer((req, res) => {
+    let rumpf = '';
+    req.on('data', (d) => { if (rumpf.length < 4096) rumpf += d; });
+    req.on('end', () => {
+      const u = new URL(req.url || '/', 'http://x');
+      const cmd = u.searchParams.get('cmd');
+      if (req.method !== 'POST' || u.pathname !== '/cgi-bin/api.cgi') { res.writeHead(404); res.end(); return; }
+      anfragen.push(cmd);
+      if (cmd === 'Login') {
+        let o = null;
+        try { o = JSON.parse(rumpf)[0].param.User; } catch { o = null; }
+        if (!o || !o.userName || !o.password) return json(res, [{ cmd, code: 1, error: { detail: 'login failed', rspCode: -7 } }]);
+        const tk = `probe${++nr}`;
+        gueltig.add(tk);
+        return json(res, [{ cmd, code: 0, value: { Token: { leaseTime: 3600, name: tk } } }]);
+      }
+      if (!gueltig.has(u.searchParams.get('token'))) return json(res, [{ cmd, code: 1, error: { detail: 'please login first', rspCode: -6 } }]);
+      if (cmd === 'GetEvents') return json(res, [{ cmd, code: 0, value: { channel: 0, md: { alarm_state: 0, support: 1 }, visitor: { alarm_state: Date.now() < klingeltBis ? 1 : 0, support: 1 } } }]);
+      if (cmd === 'Logout') { gueltig.delete(u.searchParams.get('token')); return json(res, [{ cmd, code: 0, value: { rspCode: 200 } }]); }
+      res.writeHead(400); res.end();
+    });
+  });
+  srv.anfragen = () => [...anfragen];
+  srv.klingle = () => { klingeltBis = Date.now() + 3000; };
+  srv.on('close', () => clearInterval(takt));
+  return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
+}
+
+// ---------- go2rtc (erdacht): nur WebSocket /api/ws?src=klingel
+function starteGo2rtc(port = 0) {
+  const anfragen = [];
+  const srv = http.createServer((req, res) => { anfragen.push(`${req.method} ${req.url}`); res.writeHead(404); res.end(); });
+  srv.on('upgrade', (req, sock) => {
+    anfragen.push(`${req.method} ${req.url} (WebSocket)`);
+    sock.on('error', () => {});
+    const key = req.headers['sec-websocket-key'];
+    if (req.url !== '/api/ws?src=klingel' || typeof key !== 'string') { sock.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n'); return; }
+    const acc = crypto.createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
+    sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acc}\r\n\r\n`);
+    let takt = null;
+    const rahmen = (op, d) => Buffer.concat([Buffer.from([0x80 | op, d.length]), d]);
+    sock.on('data', (d) => {
+      // erster Textrahmen des Tablets (maskiert, kurz): Antwort mse, dann Testdaten
+      if (takt || d.length < 6 || (d[0] & 0x0f) !== 1) return;
+      sock.write(rahmen(1, Buffer.from('{"type":"mse","value":"video/mp4; codecs=\\"avc1.640029\\""}')));
+      takt = setInterval(() => sock.write(rahmen(2, Buffer.from('TESTDATEN'))), 500);
+    });
+    sock.on('close', () => clearInterval(takt));
+  });
+  srv.anfragen = () => [...anfragen];
+  return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
+}
+
+// ---------- Fully Kiosk (erdacht): nur screenOn
+function starteFully(port = 0) {
+  const befehle = [];
+  const srv = http.createServer((req, res) => {
+    const m = /^\/\?cmd=screenOn&type=json&password=[^&]+$/.exec(req.url || '');
+    if (req.method !== 'GET' || !m) { res.writeHead(404); res.end(); return; }
+    befehle.push('screenOn');
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end('{"status":"OK","statustext":"Switching the screen on"}');
+  });
+  srv.befehle = () => [...befehle];
+  return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
 }
 
 // ---------- Geräte (erdacht): ein Server für HomeKit-Firmware, RGBW2 und Tasmota
@@ -294,4 +382,4 @@ function starteGeraete(port = 0, { schalter = { 1: true, 2: false, 3: true, 4: f
   return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
 }
 
-module.exports = { starteBroker, starteHttp, starteGeraete, passt };
+module.exports = { starteBroker, starteHttp, starteGeraete, starteKlingel, starteGo2rtc, starteFully, passt };

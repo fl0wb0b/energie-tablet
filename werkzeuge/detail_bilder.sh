@@ -8,7 +8,8 @@
 #         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
 #         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png; au: dieselben mit Autarkie als au_*.png;
 #         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png; wb: Wallbox steuern, wb_*.png; li: Lichter und Geräte im Bereich „Schalten“, li_*.png;
-#         pf: PV nach Modulfeldern, pf_*.png; nm: Netz mit den Kosten des laufenden Monats, nm_*.png)
+#         pf: PV nach Modulfeldern, pf_*.png; nm: Netz mit den Kosten des laufenden Monats, nm_*.png;
+#         kg: Türklingel (Überlagerung mit Musterbild, ohne Bild, 768 × 480, Übersicht ohne Klingel), kg_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -84,6 +85,16 @@ bild() { # <datei> <weg> [profil-nr]
   mkdir -p "$prof"
   "${FF[@]}" --headless --no-remote --profile "$prof" --window-size ${FENSTER:-1280,800} --screenshot "$1" "$BASIS$2" >/dev/null 2>&1 \
     || echo "Bild $1 fehlgeschlagen" >&2
+}
+
+# Türklingel: Überlagerung (Vorlagen stand_kg_*, Musterbild statt Video), 1280 × 800 und 768 × 480; Übersicht ohne klingel (stand_tag)
+kg() {
+  bild "$AUS/kg_klingelt.png" "/?vorlage=stand_kg_klingelt#t=2.6" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/kg_klingelt_768.png" "/?vorlage=stand_kg_klingelt#t=2.6" 1 & b1=$!
+  bild "$AUS/kg_kein_bild.png" "/?vorlage=stand_kg_kein_bild#t=2.6" 2 & b2=$!
+  bild "$AUS/kg_ohne.png" "/?vorlage=stand_tag#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  ls -l "$AUS"/kg_*.png
 }
 
 V="vorlage=stand_detail"
@@ -282,6 +293,7 @@ case "${1:-alles}" in
   li) sleep 4; li ;;
   pf) sleep 4; pf ;;
   nm) sleep 4; nm ;;
+  kg) sleep 4; kg ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;

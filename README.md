@@ -81,6 +81,32 @@ Stand: `geraete` ist `null` ohne Geräte, sonst je Eintrag `{name, art, symbol, 
 
 Seite: der Bereich „Schalten“ zeigt Gruppen, zuerst die Venus-Schalter („Anlage“), dann die Gruppen aus `geraete` in der Reihenfolge der Konfiguration, je Gruppe ein kleiner grauer Kopf. Ringe 96 px (Tippfläche), Zellen 190 px, bis sechs je Reihe (Solltemperatur zwei Zellen); eine Gruppe beginnt eine neue Reihe, wenn sie nicht ganz in die laufende passt (sonst, wenn das Blättern ersparte, dicht). Passt nicht alles, kommen weitere Seiten mit Punkten unten (Tippen oder waagrechtes Wischen). Licht: Ring warmweiß (`#f5e6b8`) mit Schein, wenn an, grau, wenn aus; „an“/„aus“ darunter; dimmbar: feine Leiste mit „−“, der Zahl in Prozent samt dünnem Füllstand und „+“ (Zehnerschritte, nur der letzte Wert nach 600 ms). Nur lesen (Gefrierschrank): Ring nicht bedienbar, darin die Leistung („112 W“, über `wortImRing`), darunter „heute 0,58 kWh“; ausgeschaltet („ausgeschaltet“) oder ohne Antwort („keine Antwort“) in Orange. Rückmeldung wie bei den Venus-Schaltern. Standbilder: `bash werkzeuge/detail_bilder.sh li` (Vorlagen `stand_li*`); der Dienst im Werkzeug liest dabei die Nachbildung der Geräte (`GERAETE_PORT`, nur mit `VORLAGEN=1` und nur für Geräte auf 127.0.0.1).
 
+## Türklingel (Livebild, Bildschirm an)
+
+Mit `klingel` in den Einstellungen (ohne ihn bleibt alles wie vorher, auch die CSP der Seite):
+
+```json
+"klingel": { "geraet": "http://<Klingel>", "video": "http://<Docker-Brücke>:1984", "strom": "klingel", "dauer_s": 60, "tablet": "http://<Tablet>:2323" }
+```
+
+`geraet` ist Pflicht, `video` und `tablet` sind wahlfrei, `strom` (Vorgabe `klingel`) nur Buchstaben, Ziffern, `_`, `-`, `dauer_s` 10 bis 300 (Vorgabe 60). Adressen nur `http://<IPv4>[:Port]` ohne Pfad und ohne Zugang, im Hausnetz (10/8, 172.16/12, 192.168/16; `127.0.0.1` nur mit `VORLAGEN=1`). Zugänge nur aus der Umgebung: `KLINGEL_BENUTZER`, `KLINGEL_PASSWORT`, `FULLY_PASSWORT` – nie aus `config.json`, nie im Stand, im Protokoll oder in Meldungen.
+
+Was die App an die **Klingel** sendet, wortgenau (nur `src/quellen/klingel.js`, eigene kleine Funktion `sende` mit `node:http`, nur an den Rechner aus `geraet`, Zeitgrenze 3 s, keine Weiterleitung, Antwort höchstens 16 kB):
+
+- `POST /cgi-bin/api.cgi?cmd=Login` mit `[{"cmd":"Login","param":{"User":{"Version":"0","userName":<KLINGEL_BENUTZER>,"password":<KLINGEL_PASSWORT>}}}]`;
+- `POST /cgi-bin/api.cgi?cmd=GetEvents&token=<Token>` mit `[{"cmd":"GetEvents","action":0,"param":{"channel":0}}]`, jede Sekunde;
+- `POST /cgi-bin/api.cgi?cmd=Logout&token=<Token>` mit `[{"cmd":"Logout","param":{}}]` (vor dem Erneuern des Tokens, eine Minute vor Ablauf, und beim Beenden).
+
+Nichts sonst. `visitor.alarm_state` 0 → 1 ist ein Klingeln (höchstens eins je 10 s; der erste Wert nach dem Start gilt nur als Ausgangslage). Fehler: ruhig zurückfallen (2, 4, 8 … höchstens 60 s), Protokoll nur „Klingel: nicht erreichbar“, „Klingel: Anmeldung abgelehnt“, „Klingel: Zugang fehlt“, „Klingel: verbunden“, „Klingel: es klingelt“.
+
+Was die App an das **Tablet** sendet (vierter Schreibweg, nur `src/bildschirm.js`, nur mit `tablet` und `FULLY_PASSWORT`): beim Klingeln genau `GET /?cmd=screenOn&type=json&password=<FULLY_PASSWORT mit encodeURIComponent>` an den Rechner aus `tablet`, höchstens einmal je 10 s, Zeitgrenze 3 s, Antwort höchstens 4 kB gelesen und verworfen. Protokoll „Tablet: Bildschirm an“ bzw. „… nicht angenommen“.
+
+Was die App **durchreicht** (nur mit `video`, `src/klingeldurch.js`): genau den einen Weg `GET /klingel/ws` (wörtlich, ohne Anfrageteil) als WebSocket, roh Sockel an Sockel verbunden mit `ws://<video>/api/ws?src=<strom>`. go2rtc bekommt eine fest gebaute Anfrage (Host, Upgrade, Connection, `Sec-WebSocket-Key` des Tablets, Version 13; kein Origin, Cookie, keine Erweiterungen); das Tablet bekommt den 101-Handschlag erst, wenn go2rtc mit der passenden Annahme geantwortet hat. Angenommen nur mit eigener Herkunft (wie `/api/schalte`), nur zwischen Klingeln und Klingeln + `dauer_s`, höchstens 2 Verbindungen zugleich; jede endet spätestens `dauer_s` + 30 s nach dem Klingeln. Alles andere von go2rtc (`/api/streams` mit dem Passwort der Klingel, `/api/config`, `/api`, Abspielseiten) ist über die App nicht erreichbar; Dateien des Abspielers von go2rtc werden nicht durchgereicht (die Seite hat einen eigenen MSE-Abspieler).
+
+HTTP: `GET /api/klingel` → `{seit, bis, video, jetzt, abfrage}` (Zeiten in ms; nur mit `klingel`, sonst 404). Stand: `detail.klingel` = `{seit, bis, video}` (nur mit `klingel`; kein neuer Schlüssel oben). Die Seite holt mit Klingel jede Sekunde `/api/klingel` und den Stand weiter etwa alle 5 s – über denselben einen Abruf-Zeitgeber, der beim Ruhen steht.
+
+Seite (`seite/klingel.mjs`, `seite/klingelmodell.mjs`, Entwurf `tablet_arbeit/klingel/entwurf_klingel.html`): Überlagerung über jeder Ansicht, Kamerabild 4 : 3 (960 × 720) links, rechts „Haustür“, „klingelt HH:MM“, unten Schließen-Knopf mit ablaufendem Ring und „noch N s“. Video über ein eigenes `<video>` (stumm, `playsinline`) mit MediaSource. Kommt in 4 s kein Bild: „kein Bild“. Schließen per Tipp oder nach `dauer_s`; dabei endet die Verbindung. Bildschirm aus: Überlagerung zu; ein noch laufendes Klingeln öffnet der erste Stand nach dem Aufwachen wieder. Standbilder: `bash werkzeuge/detail_bilder.sh kg` (Vorlagen `stand_kg_*`, neutrales Musterbild `test/vorlagen/klingel_muster.svg` statt Video). Nachbildung: `quellen_nachbildung.js <http> <mqtt> <geraete> <klingel> <go2rtc> <fully>`.
+
 ## Detailansichten
 
 Tippen auf einen Ring (PV, Speicher, Netz, Wärmepumpe, Wallbox, Haus) oder ein Auto öffnet dessen Ansicht: das Element wächst an seinen Platz, die Übersicht tritt zurück, die Werte bauen sich gestaffelt auf (nur `transform` und `opacity`). Zurück mit dem Zeichen oben links, durch Tippen ins Leere, nach 60 s ohne Berührung und wenn der Bildschirm ausgeht. Eine offene Ansicht läuft mit neuen Ständen mit; „ohne Verbindung“ und „Werte werden geholt“ gelten auch dort. Stufe `aus`: Ansicht ohne Bewegung; `ruhig`: ohne Schmuck-Schleifen.

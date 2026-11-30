@@ -8,6 +8,7 @@ const teslable = require('./quellen/teslable.js');
 const wpapp = require('./quellen/wpapp.js');
 const wetterdienst = require('./quellen/wetterdienst.js');
 const detail = require('./detail.js');
+const klingelQuelle = require('./quellen/klingel.js');
 const schalten = require('./schalten.js');
 const raeume = require('./raeume.js');
 const abfall = require('./quellen/abfall.js');
@@ -81,6 +82,14 @@ function mitPvFelder(d, { E, roh, heute, jetzt }) {
   let felder = null;
   try { felder = E && E.pv_felder ? pvfelder.stand(E.pv_felder, roh, heute, jetzt) : null; } catch { felder = null; }
   return { ...d, pv: { ...d.pv, felder } };
+}
+
+// Türklingel (detail.klingel): nur mit klingel in der Konfiguration {seit, bis, video}; nie Zugang, Token oder Adresse
+function mitKlingel(d, { E, roh, jetzt }) {
+  if (!E || !E.klingel) return d;
+  let k = null;
+  try { k = klingelQuelle.stand(roh, jetzt); } catch { k = null; }
+  return { ...d, klingel: k || { seit: null, bis: null, video: false } };
 }
 
 function verbrauch(ringe) {
@@ -224,12 +233,12 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
       ? schalten.liste(E.schalter, r.schalter, !!(r.schalter && r.schalter.verbunden), jetzt) : null,
     // Geräte (Lichter, Steckdosen, Gefrierschrank) nur mit geraete; ohne host und kanal
     geraete: geraeteQuelle.liste(geraeteE, r.geraete, jetzt),
-    detail: mitPvFelder(mitRaeume(baueDetail({
+    detail: mitKlingel(mitPvFelder(mitRaeume(baueDetail({
       a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
       venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: wetter ? wetter.tag : istTag(ev ? r.evcc : null, jetzt),
       dienst: dienst ? { ...dienst, jetzt: dj } : null,
       verlauf: { heute: vHeute, monat: vMonat, jahr: vJahr },
-    }), { wpapp: r.wpapp, wpFrisch: frischWp, feuchte: r.feuchte, E, jetzt }), { E, roh: r.pvfelder, heute: pvHeute, jetzt }),
+    }), { wpapp: r.wpapp, wpFrisch: frischWp, feuchte: r.feuchte, E, jetzt }), { E, roh: r.pvfelder, heute: pvHeute, jetzt }), { E, roh: r.klingel, jetzt }),
   };
 }
 

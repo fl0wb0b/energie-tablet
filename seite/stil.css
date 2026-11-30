@@ -107,3 +107,23 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 .d-umschalter .d-umschalterwort { left: 0; top: 15px; text-align: center; font-size: 21px; font-weight: 600; line-height: 26px; color: #6e6e6e; white-space: nowrap; }
 .d-umschalter .d-umschalterwort.an { color: #fff; }
 .d-umschalter .d-umschalterpunkt { top: 15px; text-align: center; font-size: 21px; line-height: 26px; color: #6e6e6e; }
+
+/* ---------- Türklingel: Überlagerung über jeder Ansicht (Entwurf tablet_arbeit/klingel/entwurf_klingel.html, freigegeben).
+   Ein- und Ausblenden über Schlüsselbilder (opacity, transform) in klingel.mjs; geschlossen ist sie ganz weg (hidden). */
+#klingel { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; }
+#klingel[hidden] { display: none; }
+#klingel div, #klingel svg, #klingel img, #klingel video { position: absolute; }
+/* die Ansicht darunter stark zurückgenommen (im Entwurf ein abgedunkeltes Foto; hier ohne Filter: fast schwarzer Schleier, nichts darunter lesbar) */
+#klingel .k-schleier { left: 0; top: 0; width: 1280px; height: 800px; background: rgba(0,0,0,0.97); }
+#klingel .k-bild { left: 40px; top: 40px; width: 960px; height: 720px; border-radius: 18px; overflow: hidden; background: #111;
+  box-shadow: 0 0 0 1px rgba(255,255,255,0.06), 0 24px 60px rgba(0,0,0,0.6); }
+#klingel .k-video, #klingel .k-muster { left: 0; top: 0; width: 960px; height: 720px; object-fit: cover; background: #111; }
+#klingel .k-hinweis { left: 0; top: 0; width: 960px; height: 720px; line-height: 720px; text-align: center; font-size: 24px; color: #6e6e6e; opacity: 0; }
+#klingel .k-ort { left: 1040px; top: 52px; font-size: 34px; font-weight: 600; line-height: 40px; white-space: nowrap; }
+#klingel .k-zeit { left: 1040px; top: 100px; font-size: 22px; line-height: 28px; color: #8e8e8e; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#klingel .k-zeit b { font-weight: 600; color: #c8c8c8; }
+#klingel .k-zu { left: 1034px; top: 622px; width: 140px; height: 140px; }
+#klingel .k-zu svg.ring { left: 0; top: 0; width: 140px; height: 140px; }
+#klingel .k-knopf { left: 22px; top: 22px; width: 96px; height: 96px; border-radius: 50%; background: #1c1c1c; border: 2px solid #3a3a3a; }
+#klingel .k-knopf svg { left: 30px; top: 30px; width: 32px; height: 32px; }
+#klingel .k-rest { left: 1040px; top: 584px; font-size: 20px; line-height: 24px; color: #8e8e8e; white-space: nowrap; font-variant-numeric: tabular-nums; }

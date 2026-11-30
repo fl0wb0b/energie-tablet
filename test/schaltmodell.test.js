@@ -197,7 +197,8 @@ test('Seite: Schaltbefehle nur über den Sender aus daten.mjs (POST /api/schalte
     assert.doesNotMatch(ohne(lies(n)), /fetch\(|XMLHttpRequest|innerHTML|outerHTML|insertAdjacentHTML/, n);
   }
   const d = ohne(lies('daten.mjs'));
-  assert.equal((d.match(/fetch\(/g) || []).length, 2, 'Stand und Schalten');
+  assert.equal((d.match(/fetch\(/g) || []).length, 3, 'Stand, Schalten und (Zweig klingel) der kleine Stand der Klingel');
+  assert.match(d, /fetch\('\/api\/klingel', \{ cache: 'no-store', signal: ctl\.signal \}\)/, 'Klingel nur GET');
   assert.match(d, /fetch\('\/api\/schalte', \{ method: 'POST'/);
   assert.match(d, /try \{ Detail\.setzeSender\(schalte\); \}/);
   assert.doesNotMatch(d, /innerHTML/);

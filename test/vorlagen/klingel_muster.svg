@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480" width="640" height="480">
+  <!-- Beispielbild für Standbilder der Klingel: neutral und selbst gezeichnet (kein echtes Kamerabild) -->
+  <defs>
+    <linearGradient id="himmel" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#c9d1d8"/>
+      <stop offset="1" stop-color="#e4e7e9"/>
+    </linearGradient>
+    <linearGradient id="rasen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5d6b4f"/>
+      <stop offset="1" stop-color="#3f4a36"/>
+    </linearGradient>
+    <linearGradient id="weg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8b8580"/>
+      <stop offset="1" stop-color="#6d6762"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="480" fill="url(#himmel)"/>
+  <g fill="#9aa3a6">
+    <circle cx="70" cy="200" r="46"/><circle cx="130" cy="185" r="58"/><circle cx="520" cy="190" r="52"/><circle cx="585" cy="205" r="44"/>
+  </g>
+  <rect x="0" y="210" width="640" height="18" fill="#7d8a7e"/>
+  <rect x="0" y="226" width="640" height="254" fill="url(#rasen)"/>
+  <g fill="#556348"><rect x="0" y="214" width="250" height="30" rx="12"/><rect x="390" y="214" width="250" height="30" rx="12"/></g>
+  <polygon points="280,228 360,228 520,480 120,480" fill="url(#weg)"/>
+  <g stroke="#5f5954" stroke-width="2" opacity="0.6">
+    <line x1="268" y1="270" x2="372" y2="270"/><line x1="246" y1="320" x2="394" y2="320"/><line x1="214" y1="385" x2="426" y2="385"/>
+  </g>
+  <rect x="452" y="250" width="10" height="90" fill="#3b3b3b"/>
+  <rect x="436" y="226" width="42" height="30" rx="4" fill="#4a4f55"/>
+  <rect x="0" y="420" width="640" height="60" fill="#000" opacity="0.08"/>
+</svg>

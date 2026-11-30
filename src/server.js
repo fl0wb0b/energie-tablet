@@ -11,6 +11,9 @@
 //   {geraet, helligkeit}    Helligkeit 1 bis 100 (geraet, nur dimmbare)
 // Was daraus gesendet wird, entscheiden allein schalte(), wallbox() bzw. geraet() (src/schalten.js, src/evccsteuern.js,
 // src/geraetesteuern.js).
+// Mit klingel (nur wenn klingel in der Konfiguration steht): GET /api/klingel (Stand der Klingel, klein, für den 1-s-Abruf der Seite) und,
+// mit klingel.durch, genau EIN WebSocket-Weg GET /klingel/ws, den src/klingeldurch.js fest mit go2rtc verbindet. Nur dann hört der Server
+// auf „upgrade“; ohne klingel bleibt alles wie vorher (auch die CSP der Seite).
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -27,7 +30,8 @@ const TYPEN = {
   '.woff2': 'font/woff2',
 };
 const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'daten.mjs', 'detail.mjs', 'detailmodell.mjs', 'schaltmodell.mjs',
-  'detailzusatz.mjs', 'raeumemodell.mjs', 'abfallmodell.mjs', 'abfallkopf.mjs', 'ringtext.mjs', 'wallboxmodell.mjs', 'pvmodell.mjs', 'folge.mjs']);
+  'detailzusatz.mjs', 'raeumemodell.mjs', 'abfallmodell.mjs', 'abfallkopf.mjs', 'ringtext.mjs', 'wallboxmodell.mjs', 'pvmodell.mjs', 'folge.mjs',
+  'klingel.mjs', 'klingelmodell.mjs']);
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
 const BILDER = new Set(['model3', 'modely']); // mitgelieferte Bilder in seite/bild
@@ -40,6 +44,8 @@ const HOST = /^(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(?:\.(?:25[0-5]|2[0-4]\d|1\
 const JSON_TYP = /^application\/json\s*(;\s*charset=utf-8\s*)?$/i;
 const ANTWORTEN = new Set([200, 400, 403, 404, 429, 502, 503]);
 const TITEL_MAX = 60;
+// CSP der Seite mit klingel: Video über MSE (blob:) und den WebSocket zum eigenen Host
+const CSP_KLINGEL = "default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; media-src 'self' blob:; connect-src 'self'";
 
 // Herkunft prüfen: Origin genau http://<Host>, Host eine IPv4-Adresse oder localhost (mit Port)
 function eigeneHerkunft(req) {
@@ -78,7 +84,9 @@ function leseBefehl(text) {
   return null;
 }
 
-function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, vorlagenOrdner = path.join(__dirname, '..', 'test', 'vorlagen') }) {
+function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, klingel, vorlagenOrdner = path.join(__dirname, '..', 'test', 'vorlagen') }) {
+  const mitKlingel = !!klingel && typeof klingel.stand === 'function';
+  const durch = mitKlingel && klingel.durch && typeof klingel.durch.upgrade === 'function' ? klingel.durch : null;
   // Vorlagen für Standbilder nur, wenn die Umgebung beim Start VORLAGEN=1 setzt
   const vorlagenAn = process.env.VORLAGEN === '1';
   const sende = (req, res, status, typ, koerper, extra = {}) => {
@@ -153,7 +161,17 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, vorlag
     const q = url.indexOf('?');
     const weg = q === -1 ? url : url.slice(0, q);
 
-    if (weg === '/') return datei(req, res, path.join(seitenOrdner, 'index.html'), TYPEN['.html'], { 'Cache-Control': 'no-cache' });
+    if (weg === '/') {
+      // mit klingel: Video (blob:) und WebSocket zum eigenen Host erlauben; der Host steht nur in der Kopfzeile, wenn er die strenge Form hat
+      const host = req.headers.host;
+      const csp = mitKlingel ? { 'Content-Security-Policy': CSP_KLINGEL + (typeof host === 'string' && HOST.test(host) ? ` ws://${host}` : '') } : {};
+      return datei(req, res, path.join(seitenOrdner, 'index.html'), TYPEN['.html'], { 'Cache-Control': 'no-cache', ...csp });
+    }
+    if (weg === '/api/klingel' && mitKlingel) {
+      let k;
+      try { k = klingel.stand(); } catch { return json(req, res, 500, { ok: false }); }
+      return json(req, res, 200, k, { 'Cache-Control': 'no-store' });
+    }
     if (weg === '/api/stand') {
       let s;
       try { s = stand(); } catch {
@@ -174,6 +192,8 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, vorlag
     }
     const sm = SCHRIFT.exec(weg);
     if (sm) return datei(req, res, path.join(seitenOrdner, 'schrift', `${sm[1]}.woff2`), TYPEN['.woff2'], { 'Cache-Control': 'no-cache' });
+    // festes Musterbild der Klingel für Standbilder (nur mit VORLAGEN=1; neutral, selbst gezeichnet)
+    if (vorlagenAn && weg === '/vorlage/klingel_muster.svg') return datei(req, res, path.join(vorlagenOrdner, 'klingel_muster.svg'), 'image/svg+xml', { 'Cache-Control': 'no-store' });
     const vm = vorlagenAn ? VORLAGE.exec(weg) : null;
     if (vm) return datei(req, res, path.join(vorlagenOrdner, `${vm[1]}.json`), 'application/json; charset=utf-8', { 'Cache-Control': 'no-store' });
     const bm = BILD.exec(weg);
@@ -189,6 +209,13 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, vorlag
     }
   });
 
+  // Nur mit Durchreichen: Upgrade-Anfragen gehen an src/klingeldurch.js (dort genau ein Weg, sonst Absage)
+  if (durch) {
+    srv.on('upgrade', (req, socket, head) => {
+      try { durch.upgrade(req, socket, head, eigeneHerkunft(req)); } catch { try { socket.destroy(); } catch { /* ignorieren */ } }
+    });
+  }
+
   return new Promise((resolve, reject) => {
     srv.once('error', reject);
     srv.listen(E.port, E.adresse, () => {
@@ -196,7 +223,7 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, vorlag
       srv.on('error', () => { /* Verbindungsfehler ignorieren */ });
       resolve({
         port: srv.address().port,
-        stopp: () => new Promise((r) => { srv.close(() => r()); srv.closeAllConnections(); }),
+        stopp: () => new Promise((r) => { if (durch && typeof durch.stopp === 'function') { try { durch.stopp(); } catch { /* ignorieren */ } } srv.close(() => r()); srv.closeAllConnections(); }),
       });
     });
   });

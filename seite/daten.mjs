@@ -5,8 +5,11 @@ import { aufbau, zeichne, zeigeZahlen, bewege, bewegeKopf, setzePunkte } from '.
 import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from './bewegung.mjs';
 import * as Detail from './detail.mjs';
 import { istFolge, folgeZurZeit, folgePunkte } from './folge.mjs';
+import * as Klingel from './klingel.mjs';
 
 const ABRUF_MS = 4000;
+const KLINGEL_MS = 900; // Frist für GET /api/klingel (kleiner als der 1-s-Takt)
+const STAND_MS = 4500; // mit Klingel: der Stand weiter etwa alle 5 s, dazwischen jede Sekunde nur /api/klingel
 const SCHALTE_MS = 6000;
 const LUECKE_MS = 5000; // länger zwischen zwei Bildern: Tablet war aus
 const SCHONZEIT_MS = 3000; // so lange nach Laden/Aufwachen zählen die Bilder je Sekunde nicht
@@ -44,6 +47,9 @@ let taktStart = null; // Beginn der laufenden Bilderschleife; null = keine läuf
 let drossel = 0; // Index der Stufe, auf die die Seite in dieser Sitzung (Bildschirm an) zurückgegangen ist; Aufwachen setzt sie zurück
 let gewuenscht = 'voll';
 let abrufTimer = 0, ausfallTimer = 0, messTimer = 0;
+let klingelAn = false; // steht klingel in der Konfiguration (detail.klingel im Stand)? Dann läuft der Abruf jede Sekunde
+let letzterStandAbruf = -Infinity;
+let klingelLaeuft = false;
 
 // ---------- Stufe
 const stufeJetzt = () => STUFEN[Math.max(STUFEN.indexOf(gewuenscht), drossel)];
@@ -130,6 +136,28 @@ function zeigeFolge(f) {
   } catch (e) { melde(e); }
 }
 
+// Türklingel aus einem frischen Stand (detail.klingel, Zeit stand.t); mit Klingel läuft der eine Abruf-Zeitgeber jede Sekunde
+function klingelAusStand(stand) {
+  try {
+    const k = stand && stand.detail && typeof stand.detail === 'object' ? stand.detail.klingel : undefined;
+    const an = k !== undefined && k !== null;
+    if (an !== klingelAn) { klingelAn = an; if (festT === null && !ruht && abrufTimer) setzeAbrufTakt(); }
+    if (an) Klingel.setze(k, typeof stand.t === 'number' ? stand.t : null, festT !== null);
+  } catch (e) { melde(e); }
+}
+
+// Nur der kleine Stand der Klingel ({seit, bis, video, jetzt}); eine Runde zugleich, Frist unter einer Sekunde
+async function klingelRunde() {
+  if (klingelLaeuft || ruht) return;
+  klingelLaeuft = true;
+  const ctl = new AbortController();
+  const frist = setTimeout(() => ctl.abort(), KLINGEL_MS);
+  try {
+    const a = await fetch('/api/klingel', { cache: 'no-store', signal: ctl.signal });
+    if (a.ok) { const k = await a.json(); if (!ruht && k && typeof k.jetzt === 'number') Klingel.setze(k, k.jetzt); }
+  } catch { /* nächster Takt */ } finally { clearTimeout(frist); klingelLaeuft = false; }
+}
+
 // Aufrufe an die Detailansicht: ein Wurf dort hält Zeichnen, Bilderschleife und Takte nicht an
 function stufeAnDetail(st) { try { Detail.setzeStufe(st); } catch (e) { melde(e); } }
 function detailZu() { try { Detail.zu(); } catch (e) { melde(e); } }
@@ -180,6 +208,7 @@ async function runde(erzwingen) {
       setzeAbrufTakt();
     }
     neuerStand(stand);
+    klingelAusStand(stand);
   }
 }
 
@@ -198,10 +227,16 @@ async function schalte(rumpf) {
 }
 try { Detail.setzeSender(schalte); } catch (e) { melde(e); }
 
-// Genau ein Abruf-Zeitgeber: bis zum ersten Empfang nach dem Aufwachen jede Sekunde, danach alle 5 s
+// Genau ein Abruf-Zeitgeber: bis zum ersten Empfang nach dem Aufwachen jede Sekunde, danach alle 5 s. Mit Klingel jede Sekunde: dann
+// den Stand weiter etwa alle 5 s und dazwischen nur /api/klingel (damit die Seite ein Klingeln nach höchstens etwa 1 s zeigt); derselbe
+// Takt zählt die Überlagerung herunter. Beim Ruhen steht er wie bisher.
+function abrufSchritt() {
+  if (wartet || !klingelAn || jetztMs() - letzterStandAbruf >= STAND_MS) { letzterStandAbruf = jetztMs(); runde(false); } else klingelRunde();
+  if (klingelAn) { try { Klingel.takt(); } catch (e) { melde(e); } }
+}
 function setzeAbrufTakt() {
   clearInterval(abrufTimer);
-  abrufTimer = setInterval(() => runde(false), abrufTakt(wartet));
+  abrufTimer = setInterval(abrufSchritt, abrufTakt(wartet || klingelAn));
 }
 
 function pruefeAusfall() {
@@ -227,8 +262,8 @@ function bild() {
     const st = stufeJetzt();
     weiter = st !== 'aus';
     stufeAnDetail(st);
-    // Übersicht ganz verdeckt (Detailansicht offen): nur der Kopf mit dem Wetter bewegt sich
-    if (Detail.verdeckt()) bewegeKopf((jetzt - T0) / 1000, st); else bewege((jetzt - T0) / 1000, st);
+    // Übersicht ganz verdeckt (Detailansicht offen): nur der Kopf mit dem Wetter bewegt sich; unter der Klingel bewegt sich nichts
+    if (Klingel.offen()) { /* Überlagerung der Klingel: nichts darunter bewegen */ } else if (Detail.verdeckt()) bewegeKopf((jetzt - T0) / 1000, st); else bewege((jetzt - T0) / 1000, st);
   } catch (e) { melde(e); } finally {
     // Der Takt bleibt auch nach einem Fehler am Leben
     if (weiter && !ruht && !raf) raf = requestAnimationFrame(bild);
@@ -295,6 +330,7 @@ function stoppeTimer() {
 function ruhen() {
   ruht = true;
   detailZu(); // Bildschirm aus: zurück zur Übersicht, ohne Bewegung
+  try { Klingel.zu(); } catch (e) { melde(e); } // Klingel-Video beenden
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
   taktStart = null;
   stoppeTimer();
@@ -315,6 +351,7 @@ function aufwachen() {
   messStart = jetzt; zaehler = 0; proSekunde = []; aktuell = null;
   drossel = 0; // Sitzung = Bildschirm an: neu messen, Stufe wie vom Stand gewünscht
   detailZu();
+  try { Klingel.zu(); } catch (e) { melde(e); } // ein noch laufendes Klingeln öffnet der erste frische Stand wieder
   stoppeTimer();
   setzeAbrufTakt(); // wartet: jede Sekunde
   ausfallTimer = setInterval(pruefeAusfall, 1000);
@@ -339,7 +376,7 @@ if (festT !== null) {
   // Standbild: ein Bild für genau diese Zeit, Stufe voll, kein Takt. Aus der Vorlage oder einmal vom Dienst, beides
   // synchron, damit das Bild beim Ladeereignis fertig ist (Firefox ohne Fenster nimmt es dann auf).
   const fertig = (s) => {
-    if (mitVorlage && istFolge(s)) zeigeFolge(s); else { letzterStand = s; zeige(s); }
+    if (mitVorlage && istFolge(s)) zeigeFolge(s); else { letzterStand = s; zeige(s); klingelAusStand(s); }
     zeigeDiagnose();
   };
   const quelle = vorlage === null ? '/api/stand' : mitVorlage ? `/vorlage/${vorlage}.json` : null;
@@ -358,7 +395,7 @@ if (festT !== null) {
       const x = new XMLHttpRequest();
       x.open('GET', `/vorlage/${vorlage}.json`, false);
       x.send();
-      if (x.status === 200) { letzterStand = JSON.parse(x.responseText); zeige(letzterStand); bewege(99, 'voll'); }
+      if (x.status === 200) { letzterStand = JSON.parse(x.responseText); zeige(letzterStand); bewege(99, 'voll'); klingelAusStand(letzterStand); }
     } catch { /* Seite bleibt leer */ }
   }
 } else {

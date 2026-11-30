@@ -22,6 +22,9 @@
 // Mit geraete (Lichter, Steckdosen, Gefrierschrank) fragt der Sammler jedes Gerät alle 10 s mit GET ab (Zeitgrenze 2 s,
 // gestaffelt, je Gerät höchstens eine Abfrage zugleich; alt nach 60 s) und kann schaltbare Geräte schalten: dritter
 // Schreibweg, nur per HTTP direkt an den Rechner des Eintrags und nur über src/geraetesteuern.js (steuereGeraet).
+// Mit klingel fragt der Sammler die Türklingel im 1-s-Takt lesend ab (src/quellen/klingel.js: Login, GetEvents, Logout, Zugang nur aus
+// KLINGEL_BENUTZER/KLINGEL_PASSWORT) und schaltet beim Klingeln den Bildschirm des Tablets ein: vierter Schreibweg, genau ein GET screenOn an
+// Fully (src/bildschirm.js, nur mit klingel.tablet und FULLY_PASSWORT, höchstens einmal je 10 s).
 const evccmqtt = require('./quellen/evccmqtt.js');
 const wpmqtt = require('./quellen/wpmqtt.js');
 const venusQuelle = require('./quellen/venus.js');
@@ -35,6 +38,8 @@ const verlaufabruf = require('./verlaufabruf.js');
 const feuchteQuelle = require('./quellen/feuchte.js');
 const abfallQuelle = require('./quellen/abfall.js');
 const pvfelderQuelle = require('./quellen/pvfelder.js');
+const klingelQuelle = require('./quellen/klingel.js');
+const bildschirm = require('./bildschirm.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
@@ -315,6 +320,12 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     return { status: r.status };
   }
 
+  // Türklingel (optional): eigener Takt in src/quellen/klingel.js; beim Klingeln Bildschirm an (src/bildschirm.js)
+  const klingelE = E && E.klingel && typeof E.klingel === 'object' ? E.klingel : null;
+  const bs = klingelE ? bildschirm.erstelle({ tablet: klingelQuelle.adresse(klingelE.tablet, 2323), umgebung, log: melde }) : null;
+  const kl = klingelE ? klingelQuelle.erstelle({ klingel: klingelE, umgebung, log: melde, beiKlingeln: () => { if (bs && !gestoppt) bs.an(); } }) : null;
+  if (kl) kl.starte();
+
   // Wetterdienst: eigener Takt (stündlich, nach Fehlschlag 10 min); lokal (127.0.0.1) nur mit VORLAGEN=1
   const wetter = wetterabruf.erstelle({
     adresse: umgebung ? umgebung.WETTER_ADRESSE : undefined,
@@ -353,12 +364,15 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
       schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null, wetterdienst: wetter.stand(), verlauf: verl.stand(Date.now()),
       feuchte: fe ? fe.werte() : null, abfall: ab ? ab.daten() : null,
       pvfelder: pf ? { werte: pf.werte(), verbunden: venusVerbunden, wach: pf.wach } : null,
+      ...(kl ? { klingel: kl.roh() } : {}),
       geraete: geraeteE ? { start: geraetStart, liste: geraeteE.map((g) => { const z = gz.get(g.name); return { name: g.name, werte: z.werte, zeit: z.zeit }; }) } : null }),
     zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,
     schalte,
     steuereWallbox,
     steuereGeraet,
+    // nur mit klingel: roh() (Zeiten) und fenster(jetzt) für das Durchreichen des Videos
+    klingel: kl ? { roh: kl.roh, fenster: kl.fenster } : null,
     stopp() {
       gestoppt = true;
       wetter.stopp();
@@ -373,6 +387,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
       if (venusBroker) { try { venusBroker.ende(); } catch { /* ignorieren */ } }
       if (fe) fe.stopp();
       if (ab) ab.stopp();
+      if (kl) kl.stopp();
     },
   };
 }
