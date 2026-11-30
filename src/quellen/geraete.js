@@ -11,6 +11,16 @@ const SCHLUESSEL = ['name', 'art', 'host', 'kanal', 'symbol', 'gruppe', 'dimmbar
 const MAX = 16;
 const OKTETT = '(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
 const IPV4 = new RegExp(`^${OKTETT}(\\.${OKTETT}){3}$`);
+// Hausnetz: 10/8, 172.16/12, 192.168/16 (nicht 127.x, nichts anderes); Ausnahme für Proben nur mit VORLAGEN=1: 127.0.0.1
+function imHausnetz(h) {
+  const t = h.split('.').map(Number);
+  return t[0] === 10 || (t[0] === 172 && t[1] >= 16 && t[1] <= 31) || (t[0] === 192 && t[1] === 168);
+}
+// Rechnername aus einer Adresse der Konfiguration (URL oder nur Rechner), sonst null
+function rechnerAus(x) {
+  if (typeof x !== 'string' || x === '') return null;
+  try { return new URL(/^[a-z]+:\/\//i.test(x) ? x : `http://${x}`).hostname.toLowerCase() || null; } catch { return null; }
+}
 const SYMBOL = /^[a-z]{1,20}$/;
 const WEGE = Object.freeze({
   homekit: ['/rpc/Shelly.GetInfoExt'],
@@ -27,7 +37,7 @@ const kanalVon = (cfg) => (cfg && Number.isInteger(cfg.kanal) ? cfg.kanal : 0);
 const nurLesen = (cfg) => !!cfg && (cfg.art === 'tasmota' || cfg.nur_lesen === true);
 
 // Prüfung der Einstellungen (Meldungen nennen nur Schlüsselpfade, nie Werte)
-function pruefe(obj) {
+function pruefe(obj, umgebung = process.env) {
   const m = [];
   if (!istObjekt(obj) || obj.geraete === undefined) return m;
   const l = obj.geraete;
@@ -35,6 +45,12 @@ function pruefe(obj) {
   if (l.length > MAX) m.push(`geraete: höchstens ${MAX} Einträge`);
   const schalterNamen = new Set(Array.isArray(obj.schalter) ? obj.schalter.filter(istObjekt).map((s) => s.name) : []);
   const namen = new Set();
+  const probe = !!umgebung && umgebung.VORLAGEN === '1';
+  // Rechner der übrigen Quellen: ein Gerät darf nicht derselbe Rechner sein (evcc, WP-App, Broker, Venus)
+  const andere = [];
+  if (istObjekt(obj.quellen)) for (const k of Object.keys(obj.quellen)) andere.push([`quellen.${k}`, rechnerAus(obj.quellen[k])]);
+  if (istObjekt(obj.mqtt)) andere.push(['mqtt.host', rechnerAus(obj.mqtt.host)]);
+  if (istObjekt(obj.venus)) andere.push(['venus.host', rechnerAus(obj.venus.host)]);
   l.forEach((g, i) => {
     const p = `geraete[${i}]`;
     if (!istObjekt(g)) { m.push(`${p}: muss ein Objekt sein`); return; }
@@ -45,6 +61,10 @@ function pruefe(obj) {
     else namen.add(g.name);
     if (!ARTEN.includes(g.art)) m.push(`${p}.art: muss homekit, rgbw2 oder tasmota sein`);
     if (typeof g.host !== 'string' || !IPV4.test(g.host)) m.push(`${p}.host: muss eine IPv4-Adresse ohne Port und Pfad sein`);
+    else if (!(probe && g.host === '127.0.0.1')) {
+      if (!imHausnetz(g.host)) m.push(`${p}.host: muss im Hausnetz liegen (10.x, 172.16 bis 172.31, 192.168.x)`);
+      else for (const [name, r] of andere) if (r !== null && r === g.host) m.push(`${p}.host: ist derselbe Rechner wie ${name}`);
+    }
     if (g.kanal !== undefined && (!Number.isInteger(g.kanal) || g.kanal < 0 || g.kanal > 8)) m.push(`${p}.kanal: muss eine ganze Zahl von 0 bis 8 sein`);
     if ((g.art === 'homekit' || g.art === 'rgbw2') && g.kanal === undefined) m.push(`${p}.kanal: fehlt`);
     if (g.symbol !== undefined && (typeof g.symbol !== 'string' || !SYMBOL.test(g.symbol))) m.push(`${p}.symbol: nur Kleinbuchstaben, 1 bis 20 Zeichen`);

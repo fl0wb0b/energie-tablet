@@ -9,68 +9,68 @@ const G = require('../src/quellen/geraete.js');
 
 // erdachte Adressen aus dem Dokumentationsbereich (kein Netz)
 const LISTE = [
-  { name: 'Sofa', art: 'homekit', host: '192.0.2.11', kanal: 1, symbol: 'licht', gruppe: 'Licht' },
-  { name: 'Esstisch', art: 'homekit', host: '192.0.2.12', kanal: 2, symbol: 'licht', gruppe: 'Licht' },
-  { name: 'LED-Streifen', art: 'rgbw2', host: '192.0.2.13', kanal: 0, symbol: 'licht', gruppe: 'Licht', dimmbar: true },
-  { name: 'Flur', art: 'rgbw2', host: '192.0.2.14', kanal: 0, symbol: 'licht', gruppe: 'Licht' },
-  { name: 'Keller', art: 'homekit', host: '192.0.2.15', kanal: 0, nur_lesen: true },
-  { name: 'Gefrierschrank', art: 'tasmota', host: '192.0.2.16', nur_lesen: true, symbol: 'kaelte', gruppe: 'Haus', warnen: { aus: true, ohne_antwort_min: 15 } },
+  { name: 'Sofa', art: 'homekit', host: '10.99.2.11', kanal: 1, symbol: 'licht', gruppe: 'Licht' },
+  { name: 'Esstisch', art: 'homekit', host: '10.99.2.12', kanal: 2, symbol: 'licht', gruppe: 'Licht' },
+  { name: 'LED-Streifen', art: 'rgbw2', host: '10.99.2.13', kanal: 0, symbol: 'licht', gruppe: 'Licht', dimmbar: true },
+  { name: 'Flur', art: 'rgbw2', host: '10.99.2.14', kanal: 0, symbol: 'licht', gruppe: 'Licht' },
+  { name: 'Keller', art: 'homekit', host: '10.99.2.15', kanal: 0, nur_lesen: true },
+  { name: 'Gefrierschrank', art: 'tasmota', host: '10.99.2.16', nur_lesen: true, symbol: 'kaelte', gruppe: 'Haus', warnen: { aus: true, ohne_antwort_min: 15 } },
 ];
 const AN = (k) => `{"id":${k},"type":0,"state":{"state":true}}`;
 const AUS = (k) => `{"id":${k},"type":0,"state":{"state":false}}`;
 
 test('erlaubt: genau die Befehle aus schaltbaren Einträgen', () => {
   const ja = [
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', AN(1)], ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', AUS(1)],
-    ['192.0.2.12', 'POST', '/rpc/Shelly.SetState', AN(2)],
-    ['192.0.2.13', 'GET', '/color/0?turn=on', ''], ['192.0.2.13', 'GET', '/color/0?turn=off', undefined],
-    ['192.0.2.13', 'GET', '/color/0?turn=on&gain=1', null], ['192.0.2.13', 'GET', '/color/0?turn=on&gain=55', ''], ['192.0.2.13', 'GET', '/color/0?turn=on&gain=100', ''],
-    ['192.0.2.14', 'GET', '/color/0?turn=on', ''], ['192.0.2.14', 'GET', '/color/0?turn=off', ''],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', AN(1)], ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', AUS(1)],
+    ['10.99.2.12', 'POST', '/rpc/Shelly.SetState', AN(2)],
+    ['10.99.2.13', 'GET', '/color/0?turn=on', ''], ['10.99.2.13', 'GET', '/color/0?turn=off', undefined],
+    ['10.99.2.13', 'GET', '/color/0?turn=on&gain=1', null], ['10.99.2.13', 'GET', '/color/0?turn=on&gain=55', ''], ['10.99.2.13', 'GET', '/color/0?turn=on&gain=100', ''],
+    ['10.99.2.14', 'GET', '/color/0?turn=on', ''], ['10.99.2.14', 'GET', '/color/0?turn=off', ''],
   ];
   for (const [h, m, p, r] of ja) assert.equal(S.erlaubt(LISTE, h, m, p, r), true, `${h} ${m} ${p} ${r}`);
 });
 
 test('erlaubt: Gegenbeispiele (fremder Rechner, anderer Kanal, type, Zusatzfelder, andere Wege, gain, Farbe, Kodierung)', () => {
   const nein = [
-    ['192.0.2.99', 'POST', '/rpc/Shelly.SetState', AN(1)], // fremder Rechner
-    ['192.0.2.12', 'POST', '/rpc/Shelly.SetState', AN(1)], // Kanal eines anderen Eintrags
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', AN(2)], // anderer Kanal
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":1,"state":{"state":true}}'],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":3,"state":{"state":true}}'],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":0,"state":{"state":true},"x":1}'],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":0,"state":{"state":true,"name":"x"}}'],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', '{"type":0,"id":1,"state":{"state":true}}'],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', '{"id": 1, "type": 0, "state": {"state": true}}'],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":0,"state":{"state":1}}'],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":0,"state":{"state":"true"}}'],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', ''],
-    ['192.0.2.11', 'GET', '/rpc/Shelly.SetState', AN(1)],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetState?x=1', AN(1)],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.Reboot', '{}'], ['192.0.2.11', 'POST', '/rpc/Shelly.Reboot', AN(1)],
-    ['192.0.2.11', 'POST', '/rpc/Shelly.SetConfig', AN(1)], ['192.0.2.11', 'POST', '/rpc/Shelly.Update', AN(1)],
-    ['192.0.2.11', 'GET', '/settings', ''], ['192.0.2.11', 'GET', '/reboot', ''], ['192.0.2.11', 'GET', '/ota?url=x', ''],
-    ['192.0.2.11', 'POST', '/rpc/shelly.setstate', AN(1)], ['192.0.2.11', 'POST', '/rpc/Shelly%2ESetState', AN(1)],
-    ['192.0.2.13', 'GET', '/color/0?turn=on&gain=0', ''], ['192.0.2.13', 'GET', '/color/0?turn=on&gain=101', ''],
-    ['192.0.2.13', 'GET', '/color/0?turn=on&gain=5.5', ''], ['192.0.2.13', 'GET', '/color/0?turn=on&gain=05', ''],
-    ['192.0.2.13', 'GET', '/color/0?turn=on&gain=-5', ''], ['192.0.2.13', 'GET', '/color/0?turn=off&gain=50', ''],
-    ['192.0.2.13', 'GET', '/color/0?turn=on&gain=50&red=255', ''], ['192.0.2.13', 'GET', '/color/0?turn=on&red=255', ''],
-    ['192.0.2.13', 'GET', '/color/0?red=255&green=0&blue=0', ''], ['192.0.2.13', 'GET', '/color/0?gain=50', ''],
-    ['192.0.2.13', 'GET', '/color/0?turn=toggle', ''], ['192.0.2.13', 'GET', '/color/0?turn=on&transition=0', ''],
-    ['192.0.2.13', 'GET', '/color/1?turn=on', ''], ['192.0.2.13', 'GET', '/color/0', ''], ['192.0.2.13', 'GET', '/color/0?turn=on&', ''],
-    ['192.0.2.13', 'GET', '/color/0?turn=%6Fn', ''], ['192.0.2.13', 'GET', '/color/0?turn=ON', ''], ['192.0.2.13', 'GET', '/color/0/?turn=on', ''],
-    ['192.0.2.13', 'GET', '/color/0?turn=on#x', ''], ['192.0.2.13', 'GET', '/color/0?turn=on\r\nX: 1', ''], ['192.0.2.13', 'GET', '/light/0?turn=on', ''],
-    ['192.0.2.13', 'GET', '/white/0?turn=on', ''], ['192.0.2.13', 'GET', '/settings/color/0?effect=1', ''], ['192.0.2.13', 'GET', '/../color/0?turn=on', ''],
-    ['192.0.2.13', 'POST', '/color/0?turn=on', ''], ['192.0.2.13', 'GET', '/color/0?turn=on', 'x'],
-    ['192.0.2.14', 'GET', '/color/0?turn=on&gain=50', ''], // nicht dimmbar
-    ['192.0.2.15', 'POST', '/rpc/Shelly.SetState', AN(0)], // nur_lesen
-    ['192.0.2.16', 'GET', '/cm?cmnd=Power%20On', ''], ['192.0.2.16', 'GET', '/cm?cmnd=Power%20Off', ''], ['192.0.2.16', 'GET', '/cm?cmnd=Power', ''], // tasmota nie
-    ['192.0.2.16', 'GET', '/cm?cmnd=Status%208', ''],
-    ['', 'GET', '/color/0?turn=on', ''], ['192.0.2.13:80', 'GET', '/color/0?turn=on', ''], ['http://192.0.2.13', 'GET', '/color/0?turn=on', ''],
+    ['10.99.2.99', 'POST', '/rpc/Shelly.SetState', AN(1)], // fremder Rechner
+    ['10.99.2.12', 'POST', '/rpc/Shelly.SetState', AN(1)], // Kanal eines anderen Eintrags
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', AN(2)], // anderer Kanal
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":1,"state":{"state":true}}'],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":3,"state":{"state":true}}'],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":0,"state":{"state":true},"x":1}'],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":0,"state":{"state":true,"name":"x"}}'],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', '{"type":0,"id":1,"state":{"state":true}}'],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', '{"id": 1, "type": 0, "state": {"state": true}}'],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":0,"state":{"state":1}}'],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', '{"id":1,"type":0,"state":{"state":"true"}}'],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', ''],
+    ['10.99.2.11', 'GET', '/rpc/Shelly.SetState', AN(1)],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetState?x=1', AN(1)],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.Reboot', '{}'], ['10.99.2.11', 'POST', '/rpc/Shelly.Reboot', AN(1)],
+    ['10.99.2.11', 'POST', '/rpc/Shelly.SetConfig', AN(1)], ['10.99.2.11', 'POST', '/rpc/Shelly.Update', AN(1)],
+    ['10.99.2.11', 'GET', '/settings', ''], ['10.99.2.11', 'GET', '/reboot', ''], ['10.99.2.11', 'GET', '/ota?url=x', ''],
+    ['10.99.2.11', 'POST', '/rpc/shelly.setstate', AN(1)], ['10.99.2.11', 'POST', '/rpc/Shelly%2ESetState', AN(1)],
+    ['10.99.2.13', 'GET', '/color/0?turn=on&gain=0', ''], ['10.99.2.13', 'GET', '/color/0?turn=on&gain=101', ''],
+    ['10.99.2.13', 'GET', '/color/0?turn=on&gain=5.5', ''], ['10.99.2.13', 'GET', '/color/0?turn=on&gain=05', ''],
+    ['10.99.2.13', 'GET', '/color/0?turn=on&gain=-5', ''], ['10.99.2.13', 'GET', '/color/0?turn=off&gain=50', ''],
+    ['10.99.2.13', 'GET', '/color/0?turn=on&gain=50&red=255', ''], ['10.99.2.13', 'GET', '/color/0?turn=on&red=255', ''],
+    ['10.99.2.13', 'GET', '/color/0?red=255&green=0&blue=0', ''], ['10.99.2.13', 'GET', '/color/0?gain=50', ''],
+    ['10.99.2.13', 'GET', '/color/0?turn=toggle', ''], ['10.99.2.13', 'GET', '/color/0?turn=on&transition=0', ''],
+    ['10.99.2.13', 'GET', '/color/1?turn=on', ''], ['10.99.2.13', 'GET', '/color/0', ''], ['10.99.2.13', 'GET', '/color/0?turn=on&', ''],
+    ['10.99.2.13', 'GET', '/color/0?turn=%6Fn', ''], ['10.99.2.13', 'GET', '/color/0?turn=ON', ''], ['10.99.2.13', 'GET', '/color/0/?turn=on', ''],
+    ['10.99.2.13', 'GET', '/color/0?turn=on#x', ''], ['10.99.2.13', 'GET', '/color/0?turn=on\r\nX: 1', ''], ['10.99.2.13', 'GET', '/light/0?turn=on', ''],
+    ['10.99.2.13', 'GET', '/white/0?turn=on', ''], ['10.99.2.13', 'GET', '/settings/color/0?effect=1', ''], ['10.99.2.13', 'GET', '/../color/0?turn=on', ''],
+    ['10.99.2.13', 'POST', '/color/0?turn=on', ''], ['10.99.2.13', 'GET', '/color/0?turn=on', 'x'],
+    ['10.99.2.14', 'GET', '/color/0?turn=on&gain=50', ''], // nicht dimmbar
+    ['10.99.2.15', 'POST', '/rpc/Shelly.SetState', AN(0)], // nur_lesen
+    ['10.99.2.16', 'GET', '/cm?cmnd=Power%20On', ''], ['10.99.2.16', 'GET', '/cm?cmnd=Power%20Off', ''], ['10.99.2.16', 'GET', '/cm?cmnd=Power', ''], // tasmota nie
+    ['10.99.2.16', 'GET', '/cm?cmnd=Status%208', ''],
+    ['', 'GET', '/color/0?turn=on', ''], ['10.99.2.13:80', 'GET', '/color/0?turn=on', ''], ['http://10.99.2.13', 'GET', '/color/0?turn=on', ''],
   ];
   for (const [h, m, p, r] of nein) assert.equal(S.erlaubt(LISTE, h, m, p, r), false, `${h} ${m} ${p} ${r}`);
-  for (const l of [null, undefined, [], 'x', [null]]) assert.equal(S.erlaubt(l, '192.0.2.13', 'GET', '/color/0?turn=on', ''), false);
+  for (const l of [null, undefined, [], 'x', [null]]) assert.equal(S.erlaubt(l, '10.99.2.13', 'GET', '/color/0?turn=on', ''), false);
   // tasmota mit nur_lesen false (in der Konfiguration verboten) bleibt trotzdem nur lesend
-  assert.equal(S.erlaubt([{ name: 'T', art: 'tasmota', host: '192.0.2.20', kanal: 0, nur_lesen: false }], '192.0.2.20', 'GET', '/cm?cmnd=Power%20On', ''), false);
+  assert.equal(S.erlaubt([{ name: 'T', art: 'tasmota', host: '10.99.2.20', kanal: 0, nur_lesen: false }], '10.99.2.20', 'GET', '/cm?cmnd=Power%20On', ''), false);
 });
 
 test('befehl: aus Name und Wunsch genau ein Befehl; nur_lesen 403; falsche Form 400', () => {
@@ -121,7 +121,7 @@ test('sende: nur erlaubte Befehle an den Rechner des Eintrags; Status des Gerät
     }
     assert.equal(e.da.length, n, 'nichts davon kam an');
     // anderer Port als 80 nur auf 127.0.0.1
-    assert.equal(await S.sende([{ name: 'C', art: 'rgbw2', host: '192.0.2.13', kanal: 0 }], '192.0.2.13', 'GET', '/color/0?turn=on', '', e.port), 0);
+    assert.equal(await S.sende([{ name: 'C', art: 'rgbw2', host: '10.99.2.13', kanal: 0 }], '10.99.2.13', 'GET', '/color/0?turn=on', '', e.port), 0);
     art = 'still';
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const p = S.sende(L, '127.0.0.1', 'GET', '/color/0?turn=on', '', e.port);
@@ -140,7 +140,7 @@ test('Hülle: 503 bei alt oder unbekanntem Zustand, 200 nur bei 200, sonst 502; 
   const h = S.erstelle({ geraete: LISTE, log: (x) => log.push(x), uhr: () => jetzt, senden: async (...a) => { gesendet.push(a.slice(1, 5)); return st; } });
   const z = (n) => zustand[n];
   assert.deepEqual(await h.steuere({ geraet: 'Sofa', an: true }, z), { status: 200, name: 'Sofa' });
-  assert.deepEqual(gesendet.at(-1), ['192.0.2.11', 'POST', '/rpc/Shelly.SetState', AN(1)]);
+  assert.deepEqual(gesendet.at(-1), ['10.99.2.11', 'POST', '/rpc/Shelly.SetState', AN(1)]);
   assert.equal(log.at(-1), 'Gerät: Sofa → an');
   assert.equal((await h.steuere({ geraet: 'Sofa', an: false }, z)).status, 429);
   assert.equal((await h.steuere({ geraet: 'Esstisch', an: false }, z)).status, 503, 'alt');
@@ -190,12 +190,12 @@ test('Konfiguration geraete: höchstens 16, Namen eindeutig (auch gegen schalter
   assert.deepEqual(p([]), []);
   assert.deepEqual(G.pruefe({}), []);
   assert.match(p('x').join('\n'), /^geraete: muss eine Liste sein$/m);
-  assert.match(p(Array.from({ length: 17 }, (_, i) => ({ name: `L${i}`, art: 'rgbw2', host: '192.0.2.1', kanal: 0 }))).join('\n'), /^geraete: höchstens 16 Einträge$/m);
-  assert.deepEqual(p(Array.from({ length: 16 }, (_, i) => ({ name: `L${i}`, art: 'rgbw2', host: '192.0.2.1', kanal: 0 }))), []);
+  assert.match(p(Array.from({ length: 17 }, (_, i) => ({ name: `L${i}`, art: 'rgbw2', host: '10.99.2.1', kanal: 0 }))).join('\n'), /^geraete: höchstens 16 Einträge$/m);
+  assert.deepEqual(p(Array.from({ length: 16 }, (_, i) => ({ name: `L${i}`, art: 'rgbw2', host: '10.99.2.1', kanal: 0 }))), []);
   const e = (x) => p([{ ...LISTE[2], ...x }]).join('\n');
   assert.match(p([LISTE[0], { ...LISTE[1], name: 'Sofa' }]).join('\n'), /^geraete: Name doppelt \(geraete\[1\]\)$/m);
   assert.match(p([LISTE[0]], { schalter: [{ name: 'Sofa', instanz: 1, art: 'schalter' }] }).join('\n'), /^geraete: Name wie ein Eintrag in schalter \(geraete\[0\]\)$/m);
-  for (const h of ['192.0.2.13:80', 'http://192.0.2.13', '192.0.2.13/x', 'shelly.local', '256.1.1.1', '', 5, undefined, '192.0.2.13 ']) {
+  for (const h of ['10.99.2.13:80', 'http://10.99.2.13', '10.99.2.13/x', 'shelly.local', '256.1.1.1', '', 5, undefined, '10.99.2.13 ']) {
     const m = e({ host: h });
     assert.match(m, /^geraete\[0\]\.host: muss eine IPv4-Adresse ohne Port und Pfad sein$/m, String(h));
     assert.ok(!String(h).trim() || !m.includes(String(h).trim()) || /^\d+$/.test(String(h)), 'Meldung ohne Wert');
@@ -212,4 +212,30 @@ test('Konfiguration geraete: höchstens 16, Namen eindeutig (auch gegen schalter
   assert.match(e({ warnen: { aus: 'ja' } }), /^geraete\[0\]\.warnen\.aus: /m);
   assert.match(e({ warnen: { ohne_antwort_min: 0 } }), /^geraete\[0\]\.warnen\.ohne_antwort_min: /m);
   assert.match(e({ warnen: { laut: true } }), /^geraete\[0\]\.warnen\.laut: unbekannter Schlüssel$/m);
+});
+
+test('Konfiguration geraete: nur Adressen im Hausnetz (nicht 127.x), nicht derselbe Rechner wie eine Quelle; Ausnahme nur mit VORLAGEN=1', () => {
+  const g = (host) => [{ name: 'L', art: 'rgbw2', host, kanal: 0 }];
+  for (const h of ['10.0.0.1', '10.255.255.254', '172.16.0.5', '172.31.255.1', ['192', '168', '0', '1'].join('.'), ['192', '168', '255', '9'].join('.')]) assert.deepEqual(G.pruefe({ geraete: g(h) }, {}), [], h);
+  for (const h of ['127.0.0.1', '127.1.2.3', '8.8.8.8', '172.15.255.1', '172.32.0.1', '192.0.2.1', '192.169.0.1', '11.0.0.1', '169.254.1.1', '0.0.0.0', '224.0.0.1', '255.255.255.255', '100.64.0.1']) {
+    const m = G.pruefe({ geraete: g(h) }, {}).join('\n');
+    assert.match(m, /^geraete\[0\]\.host: muss im Hausnetz liegen \(10\.x, 172\.16 bis 172\.31, 192\.168\.x\)$/m, h);
+    assert.ok(!m.includes(h), 'Meldung ohne Wert');
+  }
+  // Ausnahme für Proben: nur 127.0.0.1 und nur mit VORLAGEN=1
+  assert.deepEqual(G.pruefe({ geraete: g('127.0.0.1') }, { VORLAGEN: '1' }), []);
+  assert.match(G.pruefe({ geraete: g('127.0.0.1') }, { VORLAGEN: '0' }).join('\n'), /Hausnetz/);
+  assert.match(G.pruefe({ geraete: g('127.0.0.2') }, { VORLAGEN: '1' }).join('\n'), /Hausnetz/);
+  assert.match(G.pruefe({ geraete: g('8.8.8.8') }, { VORLAGEN: '1' }).join('\n'), /Hausnetz/);
+  // derselbe Rechner wie quellen.*, mqtt.host oder venus.host
+  const mit = (mehr) => G.pruefe({ geraete: g('10.99.1.10'), ...mehr }, {}).join('\n');
+  assert.deepEqual(G.pruefe({ geraete: g('10.99.1.10'), quellen: { evcc: 'http://10.99.1.11:7070' }, mqtt: { host: '10.99.1.12' }, venus: { host: '10.99.1.13' } }, {}), []);
+  assert.match(mit({ quellen: { evcc: 'http://10.99.1.10:7070' } }), /^geraete\[0\]\.host: ist derselbe Rechner wie quellen\.evcc$/m);
+  assert.match(mit({ quellen: { wpapp: 'http://10.99.1.10:8090/' } }), /^geraete\[0\]\.host: ist derselbe Rechner wie quellen\.wpapp$/m);
+  assert.match(mit({ quellen: { teslable: 'http://10.99.1.10:8080' } }), /^geraete\[0\]\.host: ist derselbe Rechner wie quellen\.teslable$/m);
+  assert.match(mit({ mqtt: { host: '10.99.1.10' } }), /^geraete\[0\]\.host: ist derselbe Rechner wie mqtt\.host$/m);
+  assert.match(mit({ venus: { host: '10.99.1.10' } }), /^geraete\[0\]\.host: ist derselbe Rechner wie venus\.host$/m);
+  assert.ok(!mit({ venus: { host: '10.99.1.10' } }).includes('10.99.1.10'), 'Meldung ohne Adresse');
+  // unlesbare Quellen stören die Prüfung der Geräte nicht
+  assert.deepEqual(G.pruefe({ geraete: g('10.99.1.10'), quellen: { evcc: 5, wpapp: 'x' }, mqtt: 'y', venus: null }, {}), []);
 });

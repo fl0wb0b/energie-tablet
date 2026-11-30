@@ -74,7 +74,7 @@ function pruefeSchalter(obj, m) {
   });
 }
 
-function pruefe(obj) {
+function pruefe(obj, umgebung = process.env) {
   const m = [];
   if (!istObjekt(obj)) return ['Einstellungen: muss ein Objekt sein'];
 
@@ -130,7 +130,7 @@ function pruefe(obj) {
     }
   }
   m.push(...feuchte.pruefe(obj)); // Luftfeuchte je Raum (optional), Prüfung in src/quellen/feuchte.js
-  m.push(...geraete.pruefe(obj)); // Geräte im Hausnetz (optional), Prüfung in src/quellen/geraete.js
+  m.push(...geraete.pruefe(obj, umgebung)); // Geräte im Hausnetz (optional), Prüfung in src/quellen/geraete.js
 
   if (!istObjekt(obj.quellen)) {
     m.push('quellen: muss ein Objekt sein');

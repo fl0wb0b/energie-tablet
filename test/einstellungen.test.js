@@ -28,7 +28,7 @@ test('Quellen: keine Zugangsdaten, kein Pfad, kein ? oder #', () => {
   for (const u of ['http://u:p@h:1', 'http://h:1/pfad', 'http://h:1/?a=b', 'http://h:1/#x', 'ftp://h', 'h:1', '', 7]) {
     assert.match(pruefe(quelle(u)).join(), /quellen\.evcc/, String(u));
   }
-  for (const u of ['http://h:1', 'https://h/', 'http://192.0.2.10:7070']) assert.deepEqual(pruefe(quelle(u)), [], u);
+  for (const u of ['http://h:1', 'https://h/', 'http://10.99.2.10:7070']) assert.deepEqual(pruefe(quelle(u)), [], u);
 });
 
 test('Meldungen nennen nie den Wert einer Adresse', () => {
@@ -48,11 +48,11 @@ test('fehlende Quelle wird gemeldet; evcc nur ohne mqtt Pflicht', () => {
   const ohneMqtt = mit({});
   delete ohneMqtt.mqtt;
   assert.match(pruefe(ohneMqtt).join(), /quellen\.evcc/);
-  assert.deepEqual(pruefe({ ...ohneMqtt, quellen: { ...beispiel.quellen, evcc: 'http://192.0.2.10:7070' } }), []);
+  assert.deepEqual(pruefe({ ...ohneMqtt, quellen: { ...beispiel.quellen, evcc: 'http://10.99.2.10:7070' } }), []);
 });
 
 test('altes quellen.proxy zusätzlich ist kein Mangel und wird nicht verlangt', () => {
-  assert.deepEqual(pruefe(mit({ quellen: { ...beispiel.quellen, proxy: 'http://192.0.2.10:5350' } })), []);
+  assert.deepEqual(pruefe(mit({ quellen: { ...beispiel.quellen, proxy: 'http://10.99.2.10:5350' } })), []);
   assert.ok(!('proxy' in beispiel.quellen));
 });
 
@@ -93,8 +93,8 @@ test('bilder_holen steht noch drin: kein Mangel, gleich welcher Wert', () => {
 
 test('mqtt: optional; host IPv4 und port Pflicht, benutzer Text, evcc Themenwurzel', () => {
   const m = (x) => pruefe(mit({ mqtt: x })).join('\n');
-  assert.deepEqual(pruefe(mit({ mqtt: { host: '192.0.2.128', port: 1883 } })), []);
-  assert.deepEqual(pruefe(mit({ mqtt: { host: '192.0.2.10', port: 1, benutzer: 'tablet', evcc: 'haus/evcc' } })), []);
+  assert.deepEqual(pruefe(mit({ mqtt: { host: '10.99.2.128', port: 1883 } })), []);
+  assert.deepEqual(pruefe(mit({ mqtt: { host: '10.99.2.10', port: 1, benutzer: 'tablet', evcc: 'haus/evcc' } })), []);
   for (const x of ['x', [], null, 5]) assert.match(m(x), /^mqtt: muss ein Objekt sein/, String(x));
   for (const h of [undefined, '', 'nas.local', '256.1.1.1', '10.0.0', '10.0.0.1.2', '010.0.0.1', ' 10.0.0.1', 10]) {
     assert.match(m({ host: h, port: 1883 }), /^mqtt\.host: /m, String(h));
@@ -133,8 +133,8 @@ test('mqtt: Meldungen nennen nie den Wert', () => {
 
 test('venus: optional; host IPv4, port und akku (ganze Zahl) Pflicht, sonst nichts; Meldungen nur mit Schlüsselpfad', () => {
   const m = (x) => pruefe(mit({ venus: x })).join('\n');
-  assert.deepEqual(pruefe(mit({ venus: { host: '192.0.2.11', port: 1883, akku: 512 } })), []);
-  assert.deepEqual(pruefe(mit({ venus: { host: '192.0.2.11', port: 1, akku: 0 } })), []);
+  assert.deepEqual(pruefe(mit({ venus: { host: '10.99.2.11', port: 1883, akku: 512 } })), []);
+  assert.deepEqual(pruefe(mit({ venus: { host: '10.99.2.11', port: 1, akku: 0 } })), []);
   assert.ok(beispiel.venus === undefined || pruefe(beispiel).length === 0);
   for (const x of ['x', [], null, 5]) assert.match(m(x), /^venus: muss ein Objekt sein/, String(x));
   for (const h of [undefined, '', 'venus.local', '256.1.1.1', '10.0.0', ' 10.0.0.1', 10]) {
@@ -148,7 +148,7 @@ test('venus: optional; host IPv4, port und akku (ganze Zahl) Pflicht, sonst nich
 });
 
 // ---------- schalter (Zweig schalten)
-const VENUS = { host: '192.0.2.11', port: 1883, akku: 512 };
+const VENUS = { host: '10.99.2.11', port: 1883, akku: 512 };
 const SCHALTER = [
   { name: 'Klingel', instanz: 103, art: 'schalter', symbol: 'klingel' },
   { name: 'Kindersicherung', instanz: 104, art: 'schalter', symbol: 'schloss' },
@@ -261,12 +261,12 @@ test('wallbox_modi: optional, nicht leere Teilmenge der fünf Modi ohne Doppelte
 
 test('geraete: über src/quellen/geraete.js geprüft; die vier aus dem Auftrag sind gültig', () => {
   const G = [
-    { name: 'Sofa', art: 'homekit', host: '192.0.2.11', kanal: 1, symbol: 'licht', gruppe: 'Licht' },
-    { name: 'Esstisch', art: 'homekit', host: '192.0.2.11', kanal: 2, symbol: 'licht', gruppe: 'Licht' },
-    { name: 'LED-Streifen', art: 'rgbw2', host: '192.0.2.12', kanal: 0, symbol: 'licht', gruppe: 'Licht', dimmbar: true },
-    { name: 'Gefrierschrank', art: 'tasmota', host: '192.0.2.13', nur_lesen: true, symbol: 'kaelte', gruppe: 'Haus', warnen: { aus: true, ohne_antwort_min: 15 } },
+    { name: 'Sofa', art: 'homekit', host: '10.99.2.11', kanal: 1, symbol: 'licht', gruppe: 'Licht' },
+    { name: 'Esstisch', art: 'homekit', host: '10.99.2.11', kanal: 2, symbol: 'licht', gruppe: 'Licht' },
+    { name: 'LED-Streifen', art: 'rgbw2', host: '10.99.2.12', kanal: 0, symbol: 'licht', gruppe: 'Licht', dimmbar: true },
+    { name: 'Gefrierschrank', art: 'tasmota', host: '10.99.2.13', nur_lesen: true, symbol: 'kaelte', gruppe: 'Haus', warnen: { aus: true, ohne_antwort_min: 15 } },
   ];
   assert.deepEqual(pruefe(mit({ geraete: G })), []);
-  assert.match(pruefe(mit({ geraete: [{ ...G[0], host: '192.0.2.11:8080' }] })).join('\n'), /^geraete\[0\]\.host: /m);
-  assert.ok(!pruefe(mit({ geraete: [{ ...G[0], host: '192.0.2.11:8080' }] })).join('\n').includes('192.0.2.11'), 'ohne Wert');
+  assert.match(pruefe(mit({ geraete: [{ ...G[0], host: '10.99.2.11:8080' }] })).join('\n'), /^geraete\[0\]\.host: /m);
+  assert.ok(!pruefe(mit({ geraete: [{ ...G[0], host: '10.99.2.11:8080' }] })).join('\n').includes('10.99.2.11'), 'ohne Wert');
 });
