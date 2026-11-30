@@ -68,6 +68,50 @@ test('nochmal: Video neu verbinden nur ohne Bild und ohne Verbindung, höchstens
   assert.equal(K.nochmal(1, undefined, false, false), false);
 });
 
+test('zuBeimAufwachen: nur eine Überlagerung, die länger als 3 s offen ist, wird beim Aufwachen geschlossen', async () => {
+  const K = await laden();
+  assert.equal(K.ZU_ALT_MS, 3000);
+  assert.equal(K.zuBeimAufwachen(0), false, 'frisch geöffnet bleibt offen');
+  assert.equal(K.zuBeimAufwachen(900), false);
+  assert.equal(K.zuBeimAufwachen(3000), false, 'genau 3 s noch nicht');
+  assert.equal(K.zuBeimAufwachen(3001), true);
+  assert.equal(K.zuBeimAufwachen(60000), true);
+  for (const x of [undefined, null, NaN, 'a', -5]) assert.equal(K.zuBeimAufwachen(x), false, String(x));
+});
+
+test('startSprung: Abspielzeit nur setzen, wenn sie mehr als 0,05 s vor dem Anfang des Puffers liegt', async () => {
+  const K = await laden();
+  assert.equal(K.startSprung(0.4, 0), 0.4);
+  assert.equal(K.startSprung(12.5, 0), 12.5);
+  assert.equal(K.startSprung(0.05, 0), null, 'genau 0,05 s noch nicht');
+  assert.equal(K.startSprung(0.04, 0), null);
+  assert.equal(K.startSprung(1, 1), null, 'schon am Anfang');
+  assert.equal(K.startSprung(1, 2), null, 'schon weiter hinten');
+  for (const [a, b] of [[undefined, 0], [0.4, undefined], [NaN, 0], [0.4, NaN], [null, 0], ['1', 0]]) assert.equal(K.startSprung(a, b), null, `${a} ${b}`);
+});
+
+test('diagnoseZeilen: fünf Zeilen, Zeiten ab dem Öffnen mit einer Nachkommastelle und Komma, fehlende als „–“', async () => {
+  const K = await laden();
+  assert.deepEqual(K.diagnoseZeilen({ verzug: 400, auf: 5000, ws: 5100, mse: 6000, daten: 6100, puffer: 6100, bild: 6600, versuche: 1 }), [
+    'erfahren nach 0,4 s',
+    'offen +0,0 · ws +0,1',
+    'mse +1,0 · Daten +1,1',
+    'Puffer +1,1 · Bild +1,6',
+    'Versuche 1',
+  ]);
+  assert.deepEqual(K.diagnoseZeilen({ verzug: null, auf: 5000, ws: 5100, mse: null, daten: null, puffer: null, bild: null, versuche: 2 }), [
+    'erfahren nach –',
+    'offen +0,0 · ws +0,1',
+    'mse – · Daten –',
+    'Puffer – · Bild –',
+    'Versuche 2',
+  ]);
+  assert.deepEqual(K.diagnoseZeilen({}), ['erfahren nach –', 'offen – · ws –', 'mse – · Daten –', 'Puffer – · Bild –', 'Versuche 0']);
+  assert.equal(K.diagnoseZeilen({ verzug: 1250, auf: 0, ws: 12340, versuche: 1 })[0], 'erfahren nach 1,3 s');
+  assert.equal(K.diagnoseZeilen({ verzug: 1250, auf: 0, ws: 12340, versuche: 1 })[1], 'offen +0,0 · ws +12,3');
+  assert.ok(K.diagnoseZeilen({ verzug: -200, auf: 0, versuche: 1 })[0].endsWith('0,0 s'), 'negativer Verzug (Uhrabweichung) wird 0,0');
+});
+
 test('Seite: Text nur über textContent, kein innerHTML, kein eigener Dauer-Zeitgeber, nur der eine WebSocket-Weg', () => {
   const t = fs.readFileSync(path.join(__dirname, '..', 'seite', 'klingel.mjs'), 'utf8').split('\n').filter((z) => !/^\s*\/\//.test(z)).join('\n');
   assert.doesNotMatch(t, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);

@@ -65,3 +65,25 @@ export function aufholen(ende, jetzt) {
 // Versuche gemacht sind und der vorige mindestens NEU_VERSUCH_MS her ist.
 export const nochmal = (versuche, seitLetztemMs, bildDa, verbunden) =>
   zahl(versuche) && zahl(seitLetztemMs) && !bildDa && !verbunden && versuche < VERSUCHE_MAX && seitLetztemMs >= NEU_VERSUCH_MS;
+
+// Aufwachen (Bildschirm an): eine Überlagerung schließen? Nur wenn sie schon länger als ZU_ALT_MS offen ist (die Verbindung kann über ein
+// Schlafen hinweg tot sein); eine frisch geöffnete (Klingeln hat den Bildschirm eben geweckt) bleibt offen und läuft weiter.
+export const ZU_ALT_MS = 3000;
+export const zuBeimAufwachen = (offenSeitMs) => zahl(offenSeitMs) && offenSeitMs > ZU_ALT_MS;
+
+// Abspieler: liegt die Abspielzeit mehr als 0,05 s vor dem Anfang des Puffers, dorthin springen (neue Zeit), sonst null
+export const startSprung = (start, jetzt) => (zahl(start) && zahl(jetzt) && start - jetzt > 0.05 ? start : null);
+
+// Diagnose (?diagnose): Zeilen der Zeitenliste. d = {verzug (ms), auf, ws, mse, daten, puffer, bild (Zeitpunkte in ms), versuche};
+// alle „+“-Zeiten ab dem Öffnen (auf), eine Nachkommastelle, Komma; fehlende Angaben als „–“
+export function diagnoseZeilen(d) {
+  const sek = (ms) => (Math.max(0, ms) / 1000).toFixed(1).replace('.', ',');
+  const ab = (t) => (zahl(t) && zahl(d.auf) ? `+${sek(t - d.auf)}` : '–');
+  return [
+    `erfahren nach ${zahl(d.verzug) ? `${sek(d.verzug)} s` : '–'}`,
+    `offen ${ab(d.auf)} · ws ${ab(d.ws)}`,
+    `mse ${ab(d.mse)} · Daten ${ab(d.daten)}`,
+    `Puffer ${ab(d.puffer)} · Bild ${ab(d.bild)}`,
+    `Versuche ${zahl(d.versuche) ? d.versuche : 0}`,
+  ];
+}

@@ -121,6 +121,7 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 #klingel .k-hinweis { left: 0; top: 0; width: 960px; height: 720px; line-height: 720px; text-align: center; font-size: 24px; color: #6e6e6e; opacity: 0; }
 #klingel .k-ort { left: 1040px; top: 52px; font-size: 34px; font-weight: 600; line-height: 40px; white-space: nowrap; }
 #klingel .k-zeit { left: 1040px; top: 100px; font-size: 22px; line-height: 28px; color: #8e8e8e; white-space: nowrap; font-variant-numeric: tabular-nums; }
+#klingel .k-diag { left: 1040px; top: 150px; font-size: 16px; line-height: 22px; color: #6e6e6e; white-space: pre; font-variant-numeric: tabular-nums; }
 #klingel .k-zeit b { font-weight: 600; color: #c8c8c8; }
 #klingel .k-zu { left: 1034px; top: 622px; width: 140px; height: 140px; }
 #klingel .k-zu svg.ring { left: 0; top: 0; width: 140px; height: 140px; }

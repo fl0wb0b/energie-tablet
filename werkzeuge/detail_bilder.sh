@@ -93,7 +93,8 @@ kg() {
   FENSTER=768,480 bild "$AUS/kg_klingelt_768.png" "/?vorlage=stand_kg_klingelt#t=2.6" 1 & b1=$!
   bild "$AUS/kg_kein_bild.png" "/?vorlage=stand_kg_kein_bild#t=2.6" 2 & b2=$!
   bild "$AUS/kg_ohne.png" "/?vorlage=stand_tag#t=2.6" 3 & b3=$!
-  wait $b0 $b1 $b2 $b3
+  bild "$AUS/kg_diagnose.png" "/?vorlage=stand_kg_klingelt&diagnose#t=2.6" 4 & b4=$!
+  wait $b0 $b1 $b2 $b3 $b4
   ls -l "$AUS"/kg_*.png
 }
 

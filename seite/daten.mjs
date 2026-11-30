@@ -23,6 +23,7 @@ const mitVorlage = vorlage !== null && VORLAGE.test(vorlage);
 // #t=<s>: ein Bild, kein Takt, kein Gleiten. Mit ?zeige= (nur mit Vorlage) läuft die Uhr der Übersicht 4 s voraus (Aufbau fertig).
 const festT = festeZeit ? parseFloat(festeZeit[1]) + (mitVorlage && parameter.has('zeige') ? 4 : 0) : null;
 const diagnose = parameter.has('diagnose');
+Klingel.setzeDiagnose(diagnose);
 const jetztMs = () => performance.now();
 
 const svg = document.getElementById('bild');
@@ -351,7 +352,7 @@ function aufwachen() {
   messStart = jetzt; zaehler = 0; proSekunde = []; aktuell = null;
   drossel = 0; // Sitzung = Bildschirm an: neu messen, Stufe wie vom Stand gewünscht
   detailZu();
-  try { Klingel.zu(); } catch (e) { melde(e); } // ein noch laufendes Klingeln öffnet der erste frische Stand wieder
+  try { Klingel.zuWennAlt(); } catch (e) { melde(e); } // nur eine ältere Überlagerung zu (Verbindung kann tot sein); eine eben geöffnete bleibt
   stoppeTimer();
   setzeAbrufTakt(); // wartet: jede Sekunde
   ausfallTimer = setInterval(pruefeAusfall, 1000);

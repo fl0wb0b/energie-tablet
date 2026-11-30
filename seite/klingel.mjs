@@ -19,6 +19,7 @@ let ms = null;
 let sb = null;
 let warte = [];
 let wsZu = false; // Verbindung vor dem ersten Bild geschlossen oder fehlgeschlagen
+let diagnoseAn = false; // ?diagnose: kleine Zeitenliste in der Überlagerung (sonst wird das Element gar nicht angelegt)
 const jetztMs = () => performance.now();
 
 function h(tag, cls, eltern, text) {
@@ -57,8 +58,17 @@ function baue() {
   // Berührungen bleiben in der Überlagerung (die Übersicht und die Detailansicht darunter reagieren nicht); Schließen nur über den Knopf
   for (const t of ['pointerdown', 'pointerup', 'click']) w.addEventListener(t, (e) => e.stopPropagation());
   zu.addEventListener('pointerup', () => schliesse(true));
-  el = { w, rahmen, hinweis, uhr, rest, lauf, video: null, bild: null, aus: null };
+  let diag = null;
+  if (diagnoseAn) diag = h('div', 'k-diag', w);
+  el = { w, rahmen, hinweis, uhr, rest, lauf, video: null, bild: null, aus: null, diag };
 }
+
+// Zeitenliste (nur mit ?diagnose): Zeilen aus der Rechenregel, Text nur über textContent
+function zeigeDiag() {
+  if (!el || !el.diag || !lage) return;
+  el.diag.textContent = K.diagnoseZeilen({ ...lage.z, versuche: lage.versuche }).join('\n'); // eine Angabe je Zeile (white-space: pre)
+}
+const merke = (name) => { if (lage && lage.z) { lage.z[name] = jetztMs(); zeigeDiag(); } };
 
 function zeigeRest() {
   if (!el || !lage) return;
@@ -96,13 +106,14 @@ function anhaengen() {
 
 function starteVideo() {
   if (typeof window.MediaSource !== 'function' || typeof WebSocket !== 'function') return; // dann bleibt es beim Hinweis „kein Bild“
-  if (lage) { lage.versuche += 1; lage.letzterVersuch = jetztMs(); }
+  if (lage) { lage.versuche += 1; lage.letzterVersuch = jetztMs(); Object.assign(lage.z, { ws: null, mse: null, daten: null, puffer: null, bild: null }); zeigeDiag(); } // der letzte Versuch zählt
+  let gesprungen = false;
   const v = h('video', 'k-video', null);
   v.muted = true; v.defaultMuted = true; v.autoplay = true; v.playsInline = true;
   v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('disablepictureinpicture', '');
   el.rahmen.insertBefore(v, el.hinweis);
   el.video = v;
-  const bild = () => { if (lage && v.currentTime > 0 && v.readyState >= 2) { lage.bildDa = true; hinweis(false); } };
+  const bild = () => { if (lage && v.currentTime > 0 && v.readyState >= 2) { if (!lage.bildDa) merke('bild'); lage.bildDa = true; hinweis(false); } };
   v.addEventListener('timeupdate', bild);
   v.addEventListener('playing', bild);
   ms = new MediaSource();
@@ -116,13 +127,14 @@ function starteVideo() {
   meinMs.addEventListener('sourceopen', () => { try { URL.revokeObjectURL(v.src); } catch { /* ignorieren */ } quelleOffen = true; anbieten(); }, { once: true });
   ws = new WebSocket(`ws://${location.host}/klingel/ws`);
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { wsOffen = true; anbieten(); };
+  ws.onopen = () => { wsOffen = true; merke('ws'); anbieten(); };
   ws.onclose = ws.onerror = () => { if (meinMs === ms && !(lage && lage.bildDa)) wsZu = true; };
   ws.onmessage = (e) => {
     if (meinMs !== ms) return;
     if (typeof e.data === 'string') {
       const typ = K.mseTyp(e.data);
       if (!typ || sb) return;
+      merke('mse');
       try {
         sb = meinMs.addSourceBuffer(typ);
         sb.mode = 'segments';
@@ -132,6 +144,11 @@ function starteVideo() {
           try {
             const b = v.buffered;
             if (b.length) {
+              if (!gesprungen) { // erste Daten im Puffer: am Anfang des Puffers starten, nicht erst über die Aufhol-Regel
+                gesprungen = true; merke('puffer');
+                const sprung = K.startSprung(b.start(0), v.currentTime);
+                if (sprung !== null) v.currentTime = sprung;
+              }
               const neu = K.aufholen(b.end(b.length - 1), v.currentTime);
               if (neu !== null) v.currentTime = neu;
               if (!sb.updating && v.currentTime - b.start(0) > 20) sb.remove(b.start(0), v.currentTime - 10);
@@ -141,6 +158,7 @@ function starteVideo() {
       } catch { sb = null; }
       return;
     }
+    if (lage && lage.z && lage.z.daten === null) merke('daten');
     if (!sb) return;
     warte.push(e.data);
     if (warte.length > 60) warte.shift(); // Tablet kommt nicht nach: ältestes Stück fällt weg
@@ -155,7 +173,8 @@ function oeffne(k, jetzt, standbild) {
   stoppeVideo();
   if (el.bild) { el.bild.remove(); el.bild = null; }
   const dauer = k.bis - k.seit;
-  lage = { seit: k.seit, bis: k.bis, dauer, endeLokal: jetztMs() + (k.bis - jetzt), startLokal: jetztMs(), bildDa: false, standbild, versuche: 0, letzterVersuch: 0 };
+  lage = { seit: k.seit, bis: k.bis, dauer, endeLokal: jetztMs() + (k.bis - jetzt), startLokal: jetztMs(), bildDa: false, standbild, versuche: 0, letzterVersuch: 0,
+    z: { verzug: typeof jetzt === 'number' ? jetzt - k.seit : null, auf: jetztMs(), ws: null, mse: null, daten: null, puffer: null, bild: null } };
   el.uhr.textContent = K.uhrzeit(k.seit);
   hinweis(false);
   if (standbild) {
@@ -163,6 +182,7 @@ function oeffne(k, jetzt, standbild) {
   } else if (k.video) starteVideo();
   else hinweis(true);
   zeigeRest();
+  zeigeDiag();
   if (el.aus) { el.aus.cancel(); el.aus = null; }
   el.w.hidden = false;
   if (!standbild) {
@@ -198,6 +218,7 @@ export function takt() {
   if (!lage || lage.standbild) return;
   if (lage.endeLokal - jetztMs() <= 0) { schliesse(true); return; }
   zeigeRest();
+  zeigeDiag();
   if (!lage.bildDa && jetztMs() - lage.startLokal >= K.KEIN_BILD_MS) hinweis(true);
   if (el && el.video && K.nochmal(lage.versuche, jetztMs() - lage.letzterVersuch, lage.bildDa, !wsZu)) { stoppeVideo(); starteVideo(); }
 }
@@ -205,3 +226,8 @@ export function takt() {
 // Bildschirm aus / Aufwachen: ohne Bewegung zu, die Verbindung endet; ein noch laufendes Klingeln öffnet der nächste Stand wieder
 export function zu() { if (lage) schliesse(false); }
 export const offen = () => !!lage;
+
+// Aufwachen (Bildschirm an): nur eine ältere Überlagerung schließen (Verbindung kann tot sein); eine eben geöffnete läuft weiter
+export function zuWennAlt() { if (lage && K.zuBeimAufwachen(jetztMs() - lage.startLokal)) schliesse(false); }
+// ?diagnose: von daten.mjs einmal beim Start gesetzt
+export function setzeDiagnose(an) { diagnoseAn = an === true; }
