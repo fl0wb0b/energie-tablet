@@ -38,6 +38,7 @@ const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
 const GERAET_TAKT_MS = 10000; // jedes Gerät alle 10 s
 const GERAET_ZEIT_MS = 2000; // Zeitgrenze je Abruf eines Geräts
 const GERAET_MAX_BYTES = 65536;
+const GERAET_NACH_MS = 1500; // zweite Abfrage eines Geräts nach einem Befehl
 const WACH_MS = 30000; // Wachhalte-Befehl an die Venus in diesem Takt (die Venus hält 60 s)
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
 
@@ -290,7 +291,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     });
   }
   const geraetS = geraeteE ? geraetesteuern.erstelle({ geraete: geraeteE, bremse, log: melde, port: geraetPort }) : null;
-  // Befehl aus POST /api/schalte {geraet, an|helligkeit}: {status} 200, 400, 403, 404, 429, 502, 503; danach sofort neu abfragen
+  // Befehl aus POST /api/schalte {geraet, an|helligkeit}: {status} 200, 400, 403, 404, 429, 502, 503; danach sofort und nach 1,5 s noch einmal neu abfragen
   async function steuereGeraet(anfrage) {
     if (!geraetS) return { status: 404 };
     if (gestoppt) return { status: 503 };
@@ -300,7 +301,11 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
       return { alt, an: z && z.werte ? z.werte.an : null };
     });
     const g = r.name ? geraeteE.find((x) => x.name === r.name) : null;
-    if (g && !gestoppt) frageGeraet(g);
+    if (g && !gestoppt) {
+      frageGeraet(g);
+      // zweite Nachabfrage: ein Gerät, das den neuen Zustand erst kurz nach dem Befehl meldet, soll nicht als „nicht geschaltet“ erscheinen
+      geraeteTimer.push(setTimeout(() => { if (!gestoppt) frageGeraet(g); }, GERAET_NACH_MS));
+    }
     return { status: r.status };
   }
 

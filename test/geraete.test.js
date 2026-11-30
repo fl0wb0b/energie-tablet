@@ -151,3 +151,39 @@ test('Warnung Gefrierschrank: ausgeschaltet, antwortet nicht seit HH:MM (nach oh
   const { baue } = await import('../seite/modell.mjs');
   assert.equal(baue({ ...s, meldungen: [s.meldungen[0]] }).fusszeile, 'Gefrierschrank ist ausgeschaltet');
 });
+
+test('nach einem Gerätebefehl: sofort und nach 1,5 s noch einmal abfragen (Gerät meldet den neuen Zustand erst kurz danach)', async () => {
+  let an = false;
+  const abrufe = [];
+  const dev = http.createServer((req, res) => {
+    req.resume();
+    if (req.method === 'POST') {
+      setTimeout(() => { an = true; }, 1200); // das Gerät meldet den neuen Zustand erst nach 1,2 s
+      res.writeHead(200); return res.end('{}');
+    }
+    abrufe.push(Date.now());
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ components: [{ id: 1, type: 0, state: an }] }));
+  });
+  await new Promise((r) => dev.listen(0, '127.0.0.1', r));
+  const e = E([{ name: 'Sofa', art: 'homekit', host: '127.0.0.1', kanal: 1 }]);
+  const s = sammler.starte({ E: e, hole: (u, z, m) => (u.startsWith('http://127.0.0.1:1/') ? ruhig() : hole(u, z, m)), log: () => {}, umgebung: { VORLAGEN: '1', GERAETE_PORT: String(dev.address().port) } });
+  const st = () => stand.baue({ roh: s.roh(), zeiten: s.zeiten(), jetzt: Date.now(), E: e });
+  try {
+    await bis(() => st().geraete[0] && st().geraete[0].an === false, 3000);
+    const vorher = abrufe.length;
+    const t0 = Date.now();
+    assert.equal((await s.steuereGeraet({ geraet: 'Sofa', an: true })).status, 200);
+    await warte(1000);
+    assert.equal(st().geraete[0].an, false, 'nach 1 s meldet das Gerät noch den alten Zustand');
+    await bis(() => st().geraete[0].an === true, 2000);
+    assert.ok(Date.now() - t0 >= 1400, 'erst die zweite Nachabfrage sieht den neuen Zustand');
+    assert.ok(abrufe.length - vorher >= 2, 'sofort und nach 1,5 s');
+    // nach dem Stoppen kommt keine Nachabfrage mehr
+    const w = abrufe.length;
+    await s.steuereGeraet({ geraet: 'Sofa', an: false }).catch(() => {});
+    s.stopp();
+    await warte(1700);
+    assert.ok(abrufe.length <= w + 1, 'nach stopp keine weitere Nachabfrage');
+  } finally { s.stopp(); dev.closeAllConnections(); dev.close(); }
+});
