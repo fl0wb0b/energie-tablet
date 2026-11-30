@@ -707,7 +707,9 @@ function pvFelder(o, m) {
   const P = PM.modell(m.pvFelder);
   if (!P) return false;
   // Eigene SVG-Flächen (Bühnenmaß im viewBox): die Karte und je Block der Liste; bewegt wird nur das Element selbst (opacity, transform)
-  const flaeche = (x, y, b, hh) => lage(s('svg', { viewBox: `${x} ${y} ${b} ${hh}`, width: b, height: hh }, ebene), x, y);
+  // Die Flächen fangen keine Tipps ab (pointer-events: none): die Karte liegt über dem Kopf und würde sonst die Umschalter
+  // „Felder · Verlauf“ verdecken (am echten Dienst gesehen: der Tipp auf „Verlauf“ schloss die Ansicht).
+  const flaeche = (x, y, b, hh) => { const e = lage(s('svg', { viewBox: `${x} ${y} ${b} ${hh}`, width: b, height: hh }, ebene), x, y); e.style.pointerEvents = 'none'; return e; };
   const sv = flaeche(0, 0, 1280, 800);
   const ref = { teile: [], ringe: [], marken: [], klammern: [], zeilen: [], summe: null };
   // Karte: Umrisse, Schein, Felder mit Fugen, Marken
