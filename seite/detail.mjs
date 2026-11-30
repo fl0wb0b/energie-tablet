@@ -1333,7 +1333,7 @@ BAU.schalten = (o, m) => {
     const p = L.lagen[i];
     if (!p || p.seite !== seite) { o.flaechen.push(null); return; }
     const D = (2 * p.R * 60) / 54;
-    // Licht hinter einem eingeschalteten Ring (Licht: warmes Weiß)
+    // Licht hinter einem eingeschalteten Ring (Licht: gelb)
     const hof = lage(h('div', `d-schein${f.art === 'licht' || f.art === 'ansicht' ? ' warm' : ''}`, ebene), p.cx - D * 0.78, p.cy - D * 0.78, D * 1.56, D * 1.56);
     hof.style.opacity = '0';
     const box = lage(h('div', 'd-held inhalt', ebene), p.cx - D / 2, p.cy - D / 2, D, D);
