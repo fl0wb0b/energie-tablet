@@ -17,7 +17,7 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 /* Messlatte für die sichtbare Fläche: dieselben Einheiten (100vw × 100vh), mit denen die Seite früher das Tablet genau füllte */
 #sonde { position: fixed; left: 0; top: 0; width: 100vw; height: 100vh; visibility: hidden; pointer-events: none; }
 #buehne { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0; overflow: hidden;
-  background: #000; touch-action: manipulation; }
+  background: #000; touch-action: none; }
 #bild { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; background: #000; }
 #kopf { position: absolute; left: 0; top: 0; width: 1280px; height: 86px; pointer-events: none; }
 #detail { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; }

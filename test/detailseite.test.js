@@ -115,3 +115,16 @@ test('Optimizer-Ansicht: bewegt nur transform und opacity (Rahmen wächst, Daten
   assert.match(teil, /o\.verbergen\.push\(T\.plan\.g\)/);
   assert.match(lies('stern.mjs'), /plan: \{ g: S\.opt \}/);
 });
+
+test('Bühne: touch-action none, damit das Wischen im Bereich „Schalten“ nicht vom Browser abgefangen wird; nichts auf der Seite rollt', () => {
+  const css = ohneKommentare(lies('stil.css'));
+  const regel = /#buehne\s*\{([^}]*)\}/.exec(css);
+  assert.ok(regel, '#buehne-Regel');
+  assert.match(regel[1], /touch-action:\s*none\s*;/);
+  assert.doesNotMatch(css, /touch-action:\s*(manipulation|auto|pan-[a-z]+|pinch-zoom)/);
+  // keine nötige Bewegung geht verloren: es gibt kein Rollen und kein Zoomen, nichts liest wheel/scroll/touch- oder gesture-Ereignisse
+  assert.match(css, /html, body \{[^}]*overflow:\s*hidden/);
+  for (const n of fs.readdirSync(path.join(__dirname, '..', 'seite')).filter((x) => /\.(mjs|html)$/.test(x))) {
+    assert.doesNotMatch(ohneKommentare(lies(n)), /scrollTo|scrollBy|scrollIntoView|scrollTop|addEventListener\(\s*['"](wheel|scroll|touch[a-z]*|gesture[a-z]*)['"]/, n);
+  }
+});
