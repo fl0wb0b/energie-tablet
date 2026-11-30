@@ -168,6 +168,12 @@ export function umbruch(text, breite, maxZeilen) {
 const WARN_ZEICHEN = 19; // je Zeile der Warnung in der Fußzeile (bei 23 px bleibt sie links von der Wärmepumpe)
 const WARN_ZEILEN = 3;
 
+// „Klingel aus“: der Schalter mit Symbol „klingel“ steht auf aus und sein Wert ist nicht veraltet (Symbol in der Kopfleiste)
+export function klingelAus(schalter) {
+  if (!Array.isArray(schalter)) return false;
+  return schalter.some((x) => x !== null && typeof x === 'object' && x.symbol === 'klingel' && x.an === false && x.alt === false);
+}
+
 export function baue(stand) {
   const s = stand || {};
   const ringe = {};
@@ -189,6 +195,7 @@ export function baue(stand) {
     preis: istZahl(s.preis_ct) ? `${zahl(s.preis_ct, 1)} ct` : STRICH,
     // Knopf „Schalten“ oben rechts nur mit Schaltern im Stand
     schalter: Array.isArray(s.schalter) && s.schalter.some((x) => x !== null && typeof x === 'object' && typeof x.name === 'string'),
+    klingelAus: klingelAus(s.schalter),
     meldung: typeof meldungen[0] === 'string' ? meldungen[0] : '',
     warnung,
     warnzeilen: warnung ? umbruch(meldungen[0], WARN_ZEICHEN, WARN_ZEILEN) : [],

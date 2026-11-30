@@ -122,6 +122,10 @@ export function aufbau(svg) {
   el('line', { x1: 0, y1: 84, x2: 1280, y2: 84, stroke: '#262626', 'stroke-width': 2 }, kopfSvg);
   wetterAufbau(kopfSvg);
   S.abfall = AbfallKopf.aufbau(kopfSvg); // Hinweis auf den nächsten Abholtermin, links im Kopf
+  // Durchgestrichene Glocke links neben der Datumsfläche, solange die Klingel ausgeschaltet ist (kein Antippen, keine Bewegung)
+  S.klingelAus = el('g', { display: 'none', transform: 'translate(434.7 24) scale(1.6)', fill: 'none', stroke: '#f5a93b', 'stroke-width': 1.9,
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'pointer-events': 'none' }, kopfSvg);
+  for (const d of ['M8.7 3A6 6 0 0 1 18 8a21.3 21.3 0 0 0 .6 5', 'M17 17H3s3-2 3-9a4.67 4.67 0 0 1 .3-1.7', 'M10.3 21a1.94 1.94 0 0 0 3.4 0', 'm2 2 20 20']) el('path', { d }, S.klingelAus);
 
   // ---------- Stern
   const speichen = el('g', {}, svg);
@@ -452,6 +456,8 @@ export function zeichne(m) {
   zeichnePlan(m);
   zeichneTemperaturen(m);
   zeichneWetter(m);
+  setze(S.klingelAus, 'display', m.klingelAus ? 'inline' : 'none');
+  S.abfall.mitKlingel = m.klingelAus === true; // der Abfallhinweis hält Abstand zum Symbol
   AbfallKopf.zeichne(S.abfall, m.abfall);
   const fuss = typeof m.fusszeile === 'string' ? m.fusszeile : m.meldung;
   zeichneWarnung(m);
