@@ -94,3 +94,11 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 .d-kachel.unterwegs.orange { border-color: #f5a93b; color: #f5a93b; }
 .d-kachel.gesperrt { background: #141414; border-color: #222; color: #4e4e4e; }
 .d-kachel.gesperrt.rahmen { border-color: #5a5a5a; color: #8e8e8e; }
+.d-schein.warm { background: radial-gradient(closest-side, rgba(245,230,184,0.22), rgba(245,230,184,0.07) 60%, rgba(245,230,184,0) 100%); }
+.d-gruppe { color: #6e6e6e; font-size: 16px; line-height: 20px; font-weight: 600; letter-spacing: 0.06em; white-space: nowrap; }
+.d-schaltname { color: #fff; font-size: 19px; font-weight: 600; line-height: 22px; white-space: nowrap; }
+.d-dimmzahl { color: #fff; font-size: 17px; font-weight: 600; line-height: 22px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.d-leiste { border-radius: 2px; background: #2c2c2c; overflow: hidden; }
+.d-leiste .d-leistefuell { left: 0; top: 0; border-radius: 2px; transform-origin: 0 50%; }
+.d-seitenpunkt { border-radius: 50%; background: #3a3a3a; }
+.d-seitenpunkt.an { background: #fff; }

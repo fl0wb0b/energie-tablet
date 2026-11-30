@@ -55,8 +55,8 @@ test('modell: Flächen in der Reihenfolge des Stands, Wörter, Sollwert als „2
 test('anzeige: an hell, aus grau, Taster und Solltemperatur; alt nicht bedienbar', async () => {
   const { modell, anzeige } = await M();
   const [kl, ks, bo, tz] = modell(st).flaechen;
-  assert.deepEqual(anzeige(kl, null, 0, 0), { hell: true, unterwegs: false, wort: 'an', fehl: false, wertText: null, bedienbar: true, minus: false, plus: false });
-  assert.deepEqual(anzeige(ks, null, 0, 0), { hell: false, unterwegs: false, wort: 'aus', fehl: false, wertText: null, bedienbar: true, minus: false, plus: false });
+  assert.deepEqual(anzeige(kl, null, 0, 0), { hell: true, unterwegs: false, wort: 'an', fehl: false, wertText: null, bedienbar: true, minus: false, plus: false, warnung: false, prozent: null });
+  assert.deepEqual(anzeige(ks, null, 0, 0), { hell: false, unterwegs: false, wort: 'aus', fehl: false, wertText: null, bedienbar: true, minus: false, plus: false, warnung: false, prozent: null });
   assert.equal(anzeige(bo, null, 0, 0).wort, 'Taster');
   assert.equal(anzeige(bo, null, 0, 0).hell, false);
   const t = anzeige(tz, null, 0, 0);
@@ -118,37 +118,70 @@ test('naechster: Sollwert ± Schritt ab dem gewünschten (sonst gemeldeten) Wert
   assert.equal(naechster({ ...tz, schritt: 0.1, wert: 21.3 }, null, 1), 21.4);
 });
 
-test('lage: eine Reihe bis vier Flächen, sonst zwei; Solltemperatur breiter; nichts überlappt, alles in der Bühne', async () => {
-  const { lage, TASTE_R } = await M();
-  assert.ok(TASTE_R * 2 >= 80, '− und + mindestens 80 px');
-  for (const arten of [['schalter', 'schalter', 'taster', 'temperatur'], ['schalter'], ['temperatur'], ['schalter', 'temperatur', 'temperatur'],
-    Array(8).fill('schalter'), Array(8).fill('temperatur'), ['schalter', 'schalter', 'schalter', 'schalter', 'temperatur'], ['taster', 'temperatur', 'schalter', 'schalter', 'schalter', 'temperatur']]) {
-    const l = lage(arten);
-    assert.equal(l.length, arten.length);
-    const kaesten = [];
-    l.forEach((p, i) => {
-      const D = (2 * p.R * 60) / 54;
-      kaesten.push([p.cx - D / 2, p.cy - D / 2, p.cx + D / 2, p.cy + D / 2]);
-      if (arten[i] === 'temperatur') {
-        for (const s of [-1, 1]) kaesten.push([p.cx + s * p.taste - TASTE_R, p.cy - TASTE_R, p.cx + s * p.taste + TASTE_R, p.cy + TASTE_R]);
-        assert.ok(p.taste - TASTE_R > D / 2, 'Tasten außerhalb des Rings');
+test('lage: Gruppen in Reihen bis sechs, Solltemperatur zwei Zellen, Tippfläche ≥ 80 px; nichts überlappt, alles in der Bühne', async () => {
+  const { lage, TASTE_R, RASTER, DIMM } = await M();
+  assert.ok(TASTE_R * 2 >= 80, '− und + der Solltemperatur mindestens 80 px');
+  const D = (2 * RASTER.R * 60) / 54;
+  assert.ok(D >= 80, 'Ring als Tippfläche mindestens 80 px');
+  const fl = (n, gruppe, art = 'licht', mehr = {}) => Array.from({ length: n }, () => ({ art, gruppe, ...mehr }));
+  const venus = [{ art: 'schalter', gruppe: 'Anlage' }, { art: 'schalter', gruppe: 'Anlage' }, { art: 'taster', gruppe: 'Anlage' }, { art: 'temperatur', gruppe: 'Anlage' }];
+  const faelle = [
+    venus,
+    ['schalter', 'schalter', 'taster', 'temperatur'],
+    [...venus, ...fl(2, 'Licht'), { art: 'licht', gruppe: 'Licht', dimmbar: true }, ...fl(5, 'Licht'), { art: 'anzeige', gruppe: 'Haus' }],
+    [...venus, ...fl(12, 'Licht', 'licht', { dimmbar: true })],
+    fl(16, 'Licht'),
+    [...fl(3, 'A'), ...fl(3, 'B'), ...fl(3, 'C'), ...fl(3, 'D'), ...fl(4, 'E')],
+    [...venus, ...fl(8, 'Licht'), ...fl(4, 'Draußen'), ...fl(3, 'Keller'), { art: 'anzeige', gruppe: 'Haus' }],
+  ];
+  for (const f of faelle) {
+    const L = lage(f);
+    assert.equal(L.lagen.length, f.length);
+    for (let seite = 0; seite < L.seiten; seite++) {
+      const kaesten = [];
+      L.lagen.forEach((p, i) => {
+        if (p.seite !== seite) return;
+        const art = typeof f[i] === 'string' ? f[i] : f[i].art;
+        kaesten.push([p.cx - D / 2, p.cy - D / 2, p.cx + D / 2, p.cy + D / 2]);
+        if (art === 'temperatur') {
+          for (const sg of [-1, 1]) kaesten.push([p.cx + sg * p.taste - TASTE_R, p.cy - TASTE_R, p.cx + sg * p.taste + TASTE_R, p.cy + TASTE_R]);
+          assert.ok(p.taste - TASTE_R > D / 2, 'Tasten außerhalb des Rings');
+        }
+        const nb = Math.min(240, p.breite - 12) / 2;
+        kaesten.push([p.cx - nb, p.nameY, p.cx + nb, p.wortY + 22]);
+        if (f[i].dimmbar) kaesten.push([p.cx - DIMM.ABSTAND - DIMM.TIPP_B / 2, p.dimmY - DIMM.TIPP_H / 2 + 6, p.cx + DIMM.ABSTAND + DIMM.TIPP_B / 2, p.dimmY + DIMM.TIPP_H / 2 - 6]);
+      });
+      for (const k of L.koepfe.filter((x) => x.seite === seite)) kaesten.push([k.x, k.y, k.x + 120, k.y + 20]);
+      for (const k of kaesten) assert.ok(k[0] >= 20 && k[2] <= 1260 && k[1] >= 90 && k[3] <= 740, `${JSON.stringify(f)} ${k}`);
+      for (let i = 0; i < kaesten.length; i++) for (let j = i + 1; j < kaesten.length; j++) {
+        const [a, b] = [kaesten[i], kaesten[j]];
+        assert.ok(!(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]), `${JSON.stringify(f)}: ${a} / ${b}`);
       }
-      // Name und Wort darunter
-      const nb = Math.min(240, p.breite - 16) / 2;
-      assert.ok(nb * 2 >= 150, 'Platz für den Namen');
-      kaesten.push([p.cx - nb, p.nameY, p.cx + nb, p.wortY + 24]);
-      assert.ok(p.R >= 40);
-    });
-    for (const k of kaesten) assert.ok(k[0] >= 20 && k[2] <= 1260 && k[1] >= 90 && k[3] <= 760, `${arten} ${k}`);
-    for (let i = 0; i < kaesten.length; i++) for (let j = i + 1; j < kaesten.length; j++) {
-      const [a, b] = [kaesten[i], kaesten[j]];
-      const ueber = a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
-      assert.ok(!ueber, `${arten}: ${a} / ${b}`);
     }
   }
-  const vier = lage(['schalter', 'schalter', 'taster', 'temperatur']);
-  assert.ok(vier.every((p) => p.cy === vier[0].cy), 'eine Reihe');
-  assert.ok(vier[0].R >= 90, 'große Ringe');
+  // bis 16 Flächen ohne Blättern: vier Venus-Schalter, acht Lichter (eines dimmbar), Gefrierschrank; auch 16 Lichter
+  assert.equal(lage(faelle[2]).seiten, 1);
+  assert.equal(lage(fl(16, 'Licht')).seiten, 1);
+  assert.equal(lage([...fl(3, 'A'), ...fl(3, 'B'), ...fl(3, 'C'), ...fl(3, 'D'), ...fl(4, 'E')]).seiten, 1, 'dicht gefüllt, wenn Gruppen sonst blättern ließen');
+  // Gruppen: zuerst Anlage, eine Gruppe beginnt eine neue Reihe, wenn sie nicht ganz passt; Köpfe nur am Anfang einer Gruppe
+  const L = lage(faelle[2]);
+  assert.deepEqual(L.koepfe.map((k) => k.text), ['Anlage', 'Licht', 'Haus']);
+  const cy = [...new Set(L.lagen.map((p) => p.cy))];
+  assert.equal(cy.length, 3, 'drei Reihen');
+  assert.ok(L.lagen.slice(4, 10).every((p) => p.cy === cy[1]), 'Licht beginnt eine neue Reihe');
+  assert.ok(L.lagen[12].cy === cy[2] && L.lagen[11].cy === cy[2], 'Haus in der Reihe der letzten Lichter');
+  // mehr, als passt: zweite Seite
+  const viele = lage(faelle[6]);
+  assert.equal(viele.seiten, 2);
+  assert.ok(viele.lagen.some((p) => p.seite === 1));
+});
+
+test('punkte: nur bei mehr als einer Seite, mittig unten, Tippfläche je Punkt', async () => {
+  const { punkte, PUNKTE } = await M();
+  assert.deepEqual(punkte(1), []);
+  assert.deepEqual(punkte(2).map((q) => q.x), [618, 662]);
+  assert.ok(punkte(3).every((q) => q.y === PUNKTE.y && q.y - PUNKTE.tipp / 2 >= 740 && q.y + PUNKTE.tipp / 2 <= 800), 'unter den Reihen, in der Bühne');
+  assert.ok(punkte(4)[0].x - PUNKTE.tipp / 2 > 400, 'nicht über der Meldung links unten');
 });
 
 test('wunsch kennt schalten (?zeige=schalten, nur mit Vorlage)', async () => {
@@ -170,5 +203,5 @@ test('Seite: Schaltbefehle nur über den Sender aus daten.mjs (POST /api/schalte
   assert.doesNotMatch(d, /innerHTML/);
   // der Tipp prüft die Bedienbarkeit (auch: Zustand unbekannt), bevor etwas gesendet wird
   const det = ohne(lies('detail.mjs'));
-  assert.match(det, /if \(!SM\.anzeige\(f, a, null, jetzt\)\.bedienbar\) return;/);
+  assert.match(det, /if \(!SM\.anzeige\(f, a, null, jetzt, hellAusstehend\.get\(f\.name\) \|\| null\)\.bedienbar\) return;/);
 });

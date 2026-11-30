@@ -1,6 +1,7 @@
-// Bereich „Schalten“: reine Funktionen ohne DOM und ohne Abruf. Knopf im Kopf, Anordnung der Flächen, Anzeige je
-// Fläche (an, aus, unterwegs, nicht geschaltet, grau) und der nächste Sollwert. Gesendet wird nur über daten.mjs
-// (POST /api/schalte mit Name und Wert); was an die Anlage geht, entscheidet allein der Dienst.
+// Bereich „Schalten“: reine Funktionen ohne DOM und ohne Abruf. Knopf im Kopf, Gruppen („Anlage“ = Venus-Schalter, dann
+// die Gruppen aus geraete), Anordnung der Flächen (bis sechs je Reihe, bei Platzmangel Seiten), Anzeige je Fläche (an, aus,
+// unterwegs, nicht geschaltet, grau), der nächste Sollwert und die nächste Helligkeit. Gesendet wird nur über daten.mjs
+// (POST /api/schalte mit {name, wert} bzw. {geraet, an|helligkeit}); was an Anlage oder Gerät geht, entscheidet allein der Dienst.
 import { zahl } from './modell.mjs';
 
 const STRICH = '–';
@@ -15,20 +16,28 @@ export const imKnopf = (p) => !!p && p.x >= knopfFlaeche.x0 && p.x <= knopfFlaec
 // rechter Rand von „Strom … ct“, wenn der Knopf da ist (sonst 1240 wie bisher)
 export const PREIS_X = 1164;
 
-export const MAX = 8;
+export const MAX = 8; // Venus-Schalter
+export const MAX_GERAETE = 16;
+export const ANLAGE = 'Anlage'; // Gruppe der Venus-Schalter
+export const LICHT = '#f5e6b8'; // warmes Weiß eines eingeschalteten Lichts
 export const HINWEIS = 'keine Verbindung zur Anlage';
 export const UNTERWEGS_MS = 5000; // so lange wartet eine Fläche auf die Bestätigung im Stand
 export const FEHL_MS = 2500; // so lange steht danach „nicht geschaltet“
-export const TASTE_R = 42; // „−“ und „+“: 84 px
+export const TASTE_R = 42; // „−“ und „+“ der Solltemperatur: 84 px
+export const DIMM = Object.freeze({ R: 20, TIPP_B: 64, TIPP_H: 64, ABSTAND: 62, SCHRITT: 10, MIN: 10, MAX: 100 }); // feine Leiste der dimmbaren Lichter
 const ARTEN = ['schalter', 'taster', 'temperatur'];
 
-export const hatSchalter = (stand) => !!stand && Array.isArray(stand.schalter) && stand.schalter.some((x) => istObjekt(x) && typeof x.name === 'string');
+const hatListe = (l) => Array.isArray(l) && l.some((x) => istObjekt(x) && typeof x.name === 'string');
+export const hatSchalter = (stand) => !!stand && (hatListe(stand.schalter) || hatListe(stand.geraete));
 
-// Modell des Bereichs aus stand.schalter; Einträge ohne Namen oder mit fremder Art entfallen, höchstens acht
+// Modell des Bereichs: zuerst stand.schalter (Gruppe „Anlage“, höchstens acht), dann stand.geraete (höchstens 16) mit ihrer
+// Gruppe; Einträge ohne Namen oder mit fremder Art entfallen. Geräte: art „licht“ (schaltbar) oder „anzeige“ (nur lesen).
 export function modell(stand) {
   const roh = stand && Array.isArray(stand.schalter) ? stand.schalter : [];
-  const flaechen = roh.filter((x) => istObjekt(x) && typeof x.name === 'string' && ARTEN.includes(x.art)).slice(0, MAX).map((x) => ({
+  const venus = roh.filter((x) => istObjekt(x) && typeof x.name === 'string' && ARTEN.includes(x.art)).slice(0, MAX).map((x) => ({
     name: x.name,
+    quelle: 'venus',
+    gruppe: ANLAGE,
     art: x.art,
     symbol: typeof x.symbol === 'string' ? x.symbol : 'schalter',
     an: typeof x.an === 'boolean' ? x.an : null,
@@ -38,13 +47,28 @@ export function modell(stand) {
     schritt: istZahl(x.schritt) && x.schritt > 0 ? x.schritt : null,
     alt: x.alt !== false,
   }));
-  return { art: 'schalten', titel: 'Schalten', flaechen, hinweis: flaechen.some((f) => f.alt) ? HINWEIS : '' };
+  const gr = stand && Array.isArray(stand.geraete) ? stand.geraete : [];
+  const geraete = gr.filter((x) => istObjekt(x) && typeof x.name === 'string').slice(0, MAX_GERAETE).map((x) => ({
+    name: x.name,
+    quelle: 'geraet',
+    gruppe: typeof x.gruppe === 'string' && x.gruppe.trim() !== '' && x.gruppe !== ANLAGE ? x.gruppe : 'Geräte',
+    art: x.nur_lesen !== false ? 'anzeige' : 'licht',
+    symbol: typeof x.symbol === 'string' ? x.symbol : 'schalter',
+    an: typeof x.an === 'boolean' ? x.an : null,
+    dimmbar: x.dimmbar === true && x.nur_lesen === false,
+    helligkeit: istZahl(x.helligkeit) && x.helligkeit >= 0 && x.helligkeit <= 100 ? Math.round(x.helligkeit) : null,
+    leistung_w: istZahl(x.leistung_w) && x.leistung_w >= 0 ? x.leistung_w : null,
+    heute_kwh: istZahl(x.heute_kwh) && x.heute_kwh >= 0 ? x.heute_kwh : null,
+    alt: x.alt !== false,
+  }));
+  const flaechen = [...venus, ...geraete];
+  return { art: 'schalten', titel: 'Schalten', flaechen, hinweis: venus.some((f) => f.alt) ? HINWEIS : '' };
 }
 
 // Hat der Stand den gewünschten Zustand bestätigt?
 export function bestaetigt(f, a) {
   if (!a) return true;
-  if (f.art === 'schalter') return f.an === (a.ziel === 1);
+  if (f.art === 'schalter' || f.art === 'licht') return f.an === (a.ziel === 1);
   if (f.art === 'temperatur') return istZahl(f.wert) && istZahl(a.ziel) && Math.abs(f.wert - a.ziel) < EPS;
   return true; // Taster: bestätigt wird nur das Absenden
 }
@@ -53,23 +77,43 @@ const gradText = (x) => (istZahl(x) ? `${zahl(x, 1)}°` : STRICH);
 const imRand = (f, w, richtung) => istZahl(w) && istZahl(f.min) && istZahl(f.max) && istZahl(f.schritt)
   && (richtung < 0 ? w - f.schritt >= f.min - EPS : w + f.schritt <= f.max + EPS);
 
-// Anzeige einer Fläche. a: gewünscht {ziel, seit} oder null; fehlBis: bis dahin „nicht geschaltet“; jetzt in ms
-export function anzeige(f, a, fehlBis, jetzt) {
-  // Zustand noch nicht gemeldet (Schalter ohne an, Solltemperatur ohne Wert): gesperrt und grau wie bei alt
-  const bedienbar = !f.alt && (f.art === 'schalter' ? typeof f.an === 'boolean' : f.art === 'temperatur' ? istZahl(f.wert) : true);
+// Helligkeit bestätigt? (gewünscht {ziel, seit}: an und genau diese Helligkeit)
+export const hellBestaetigt = (f, h) => !h || (f.an === true && f.helligkeit === h.ziel);
+const leistungText = (w) => (istZahl(w) ? `${Math.round(w)} W` : STRICH);
+const kwhText = (x) => (istZahl(x) ? `heute ${zahl(x, 2)} kWh` : 'heute –');
+
+// Anzeige einer Fläche. a: gewünscht {ziel, seit} oder null (Schalter, Licht: ziel 0/1; Solltemperatur: Wert); fehlBis: bis dahin
+// „nicht geschaltet“; jetzt in ms; h (nur dimmbare Lichter): gewünschte Helligkeit {ziel, seit} oder null
+export function anzeige(f, a, fehlBis, jetzt, h = null) {
+  // Zustand noch nicht gemeldet (Schalter/Licht ohne an, Solltemperatur ohne Wert): gesperrt und grau wie bei alt; nur lesen nie bedienbar
+  const bedienbar = !f.alt && (f.art === 'schalter' || f.art === 'licht' ? typeof f.an === 'boolean' : f.art === 'temperatur' ? istZahl(f.wert) : f.art === 'taster');
   const unterwegs = bedienbar && !!a && !bestaetigt(f, a) && istZahl(a.seit) && jetzt - a.seit < UNTERWEGS_MS;
-  const fehl = !f.alt && !unterwegs && istZahl(fehlBis) && jetzt < fehlBis;
+  const hU = bedienbar && f.art === 'licht' && f.dimmbar && !!h && !hellBestaetigt(f, h) && istZahl(h.seit) && jetzt - h.seit < UNTERWEGS_MS;
+  const fehl = !f.alt && !unterwegs && !hU && istZahl(fehlBis) && jetzt < fehlBis;
   let hell = false;
   let wort = STRICH;
   let wertText = null;
   let minus = false;
   let plus = false;
-  if (f.art === 'schalter') {
-    const an = unterwegs ? a.ziel === 1 : f.an;
+  let warnung = false;
+  let prozent = null;
+  if (f.art === 'schalter' || f.art === 'licht') {
+    const an = unterwegs ? a.ziel === 1 : hU ? true : f.an;
     hell = an === true;
-    wort = unterwegs ? 'schaltet …' : an === true ? 'an' : an === false ? 'aus' : STRICH;
+    wort = unterwegs || hU ? 'schaltet …' : an === true ? 'an' : an === false ? 'aus' : STRICH;
+    if (f.art === 'licht' && f.dimmbar) {
+      prozent = hU ? h.ziel : f.helligkeit;
+      minus = bedienbar && istZahl(prozent) && prozent > DIMM.MIN;
+      plus = bedienbar && (!istZahl(prozent) || prozent < DIMM.MAX);
+    }
   } else if (f.art === 'taster') {
     wort = 'Taster';
+  } else if (f.art === 'anzeige') {
+    // nur lesen (Gefrierschrank): Leistung im Ring, Energie heute darunter; aus oder ohne Antwort in Orange
+    wertText = f.alt ? STRICH : leistungText(f.leistung_w);
+    warnung = f.alt || f.an === false;
+    wort = f.alt ? 'keine Antwort' : f.an === false ? 'ausgeschaltet' : kwhText(f.heute_kwh);
+    hell = !warnung && f.an === true;
   } else {
     const w = unterwegs ? a.ziel : f.wert;
     wertText = gradText(w);
@@ -78,9 +122,18 @@ export function anzeige(f, a, fehlBis, jetzt) {
     minus = bedienbar && imRand(f, w, -1);
     plus = bedienbar && imRand(f, w, 1);
   }
-  if (f.alt) { hell = false; if (f.art === 'schalter') wort = STRICH; } // ohne Verbindung kein Zustand behaupten
+  if (f.alt && f.art !== 'anzeige') { hell = false; if (f.art === 'schalter' || f.art === 'licht') wort = STRICH; } // ohne Verbindung kein Zustand behaupten
   if (fehl) wort = 'nicht geschaltet';
-  return { hell, unterwegs, wort, fehl, wertText, bedienbar, minus, plus };
+  return { hell, unterwegs: unterwegs || hU, wort, fehl, wertText, bedienbar, minus, plus, warnung, prozent };
+}
+
+// Nächste Helligkeit in Zehnerschritten (10 bis 100) vom gewünschten, sonst gemeldeten Wert; null an den Grenzen
+export function naechsteHelligkeit(f, h, richtung) {
+  const basis = h && istZahl(h.ziel) ? h.ziel : istZahl(f.helligkeit) ? f.helligkeit : null;
+  if (basis === null) return richtung > 0 ? DIMM.MIN : null;
+  const n = richtung > 0 ? Math.floor(basis / DIMM.SCHRITT) * DIMM.SCHRITT + DIMM.SCHRITT : Math.ceil(basis / DIMM.SCHRITT) * DIMM.SCHRITT - DIMM.SCHRITT;
+  const k = Math.max(DIMM.MIN, Math.min(DIMM.MAX, n));
+  return k === basis || (richtung > 0 ? k < basis : k > basis) ? null : k;
 }
 
 // Nächster Sollwert in Richtung ±1 vom gewünschten (sonst gemeldeten) Wert; null an den Grenzen oder ohne Wert
@@ -90,37 +143,85 @@ export function naechster(f, a, richtung) {
   return Number((Math.round((basis + richtung * f.schritt) / f.schritt) * f.schritt).toFixed(3));
 }
 
-// Anordnung: bis vier Flächen in einer Reihe, sonst zwei Reihen (oben die erste Hälfte). Solltemperatur ist 1,8 Teile
-// breit (Ring mit „−“ und „+“). Gleich große Ringe; jede Lage {cx, cy, R, breite, taste, nameY, wortY}.
-export function lage(arten) {
-  const n = arten.length;
-  const reihen = n <= 4 ? [arten.map((_, i) => i)] : [arten.map((_, i) => i).slice(0, Math.ceil(n / 2)), arten.map((_, i) => i).slice(Math.ceil(n / 2))];
-  const eine = reihen.length === 1;
-  const teil = (i) => (arten[i] === 'temperatur' ? 1.8 : 1);
-  const u = reihen.map((r) => Math.min(1200 / r.reduce((s, i) => s + teil(i), 0), eine ? 300 : 270));
-  // Ring (außen D = 2R·60/54): normal D ≤ u − 24; Solltemperatur D/2 + 14 + 2·TASTE_R ≤ (1,8u − 12)/2
-  let R = eine ? 100 : 72;
-  reihen.forEach((r, k) => {
-    R = Math.min(R, ((u[k] - 24) * 54) / 120);
-    if (r.some((i) => arten[i] === 'temperatur')) R = Math.min(R, ((1.8 * u[k] - 12 - 28 - 4 * TASTE_R) * 54) / 120);
-  });
-  R = Math.floor(R);
-  const D = (2 * R * 60) / 54;
-  const cys = eine ? [372] : [205, 485];
-  const aus = new Array(n);
-  reihen.forEach((r, k) => {
-    const breite = r.reduce((s, i) => s + teil(i) * u[k], 0);
-    let x = 640 - breite / 2;
-    for (const i of r) {
-      const b = teil(i) * u[k];
-      const cy = cys[k];
-      const nameY = Math.round(cy + D / 2 + 30);
-      aus[i] = { cx: Math.round(x + b / 2), cy, R, breite: b, taste: Math.round(D / 2 + 14 + TASTE_R), nameY, wortY: nameY + 36 };
-      x += b;
+// Anordnung in Gruppen: Zellen von 190 px (Solltemperatur zwei Zellen, mit „−“ und „+“), bis sechs je Reihe, zwischen zwei
+// Gruppen in einer Reihe 24 px Luft, je Reihe mittig. Eine Gruppe beginnt eine neue Reihe, wenn sie nicht mehr ganz in die
+// laufende passt; braucht das mehr Seiten als das dichte Füllen (Gruppen laufen in der Reihe weiter), wird dicht gefüllt.
+// Reihen: Gruppenkopf 24 px, Ring (außen D = 2R·60/54 ≈ 96 px), Name, Wort; mit dimmbarem Licht zusätzlich die feine Leiste.
+// Passen die Reihen nicht in die Höhe, kommen sie auf weitere Seiten. Ergebnis: {lagen: je Fläche {cx, cy, R, breite, taste,
+// nameY, wortY, dimmY, seite}, koepfe: [{text, x, y, seite, gruppe}], seiten}
+export const RASTER = Object.freeze({ ZELLE: 190, JE_REIHE: 6, LUFT: 24, R: 43, OBEN: 96, UNTEN: 744, REIHE: 184, DIMM: 56, ABSTAND: 12, KOPF: 22 });
+const zellen = (art) => (art === 'temperatur' ? 2 : 1);
+function reihenBauen(flaechen, zusammen) {
+  const reihen = [];
+  let r = null;
+  let i = 0;
+  while (i < flaechen.length) {
+    const g = flaechen[i].gruppe;
+    let j = i;
+    while (j < flaechen.length && flaechen[j].gruppe === g) j++;
+    const gruppe = flaechen.slice(i, j).map((_, k) => i + k);
+    const bedarf = gruppe.reduce((s2, k) => s2 + zellen(flaechen[k].art), 0);
+    if (r && zusammen && r.zellen + bedarf > RASTER.JE_REIHE) r = null; // ganze Gruppe in eine neue Reihe
+    let erste = true;
+    for (const k of gruppe) {
+      const z = zellen(flaechen[k].art);
+      if (!r || r.zellen + z > RASTER.JE_REIHE) { r = { teile: [], zellen: 0 }; reihen.push(r); erste = true; }
+      if (erste) r.teile.push({ gruppe: g, idx: [] });
+      r.teile[r.teile.length - 1].idx.push(k);
+      r.zellen += z;
+      erste = false;
+    }
+    i = j;
+  }
+  return reihen;
+}
+const reiheHoehe = (r, flaechen) => RASTER.REIHE + (r.teile.some((t) => t.idx.some((k) => flaechen[k].dimmbar)) ? RASTER.DIMM : 0);
+function seitenBauen(reihen, flaechen) {
+  const seiten = [];
+  let platz = -1;
+  for (const r of reihen) {
+    const hh = reiheHoehe(r, flaechen);
+    if (!seiten.length || platz < hh) { seiten.push([]); platz = RASTER.UNTEN - RASTER.OBEN; }
+    seiten[seiten.length - 1].push(r);
+    platz -= hh + RASTER.ABSTAND;
+  }
+  return seiten;
+}
+export function lage(flaechen) {
+  const fl = flaechen.map((f) => (typeof f === 'string' ? { art: f, gruppe: ANLAGE } : f));
+  const D = (2 * RASTER.R * 60) / 54;
+  let seiten = seitenBauen(reihenBauen(fl, true), fl);
+  const dicht = seitenBauen(reihenBauen(fl, false), fl);
+  if (dicht.length < seiten.length) seiten = dicht;
+  const lagen = new Array(fl.length);
+  const koepfe = [];
+  seiten.forEach((reihen, seite) => {
+    let y = RASTER.OBEN;
+    for (const r of reihen) {
+      const breite = r.zellen * RASTER.ZELLE + (r.teile.length - 1) * RASTER.LUFT;
+      let x = 640 - breite / 2;
+      const cy = Math.round(y + RASTER.KOPF + 4 + D / 2);
+      const nameY = Math.round(cy + D / 2 + 8);
+      r.teile.forEach((t, ti) => {
+        if (ti > 0) x += RASTER.LUFT;
+        const neu = t.idx[0] === 0 || fl[t.idx[0] - 1].gruppe !== t.gruppe;
+        koepfe.push({ text: t.gruppe, gruppe: t.gruppe, x: Math.round(x + 8), y, seite, fortsetzung: !neu });
+        for (const k of t.idx) {
+          const b = zellen(fl[k].art) * RASTER.ZELLE;
+          lagen[k] = { cx: Math.round(x + b / 2), cy, R: RASTER.R, breite: b, taste: Math.round(D / 2 + 14 + TASTE_R), nameY, wortY: nameY + 26, dimmY: nameY + 26 + 50, seite };
+          x += b;
+        }
+      });
+      y += reiheHoehe(r, fl) + RASTER.ABSTAND;
     }
   });
-  return aus;
+  return { lagen, koepfe: koepfe.filter((k) => !k.fortsetzung), seiten: Math.max(1, seiten.length) };
 }
 
-// y des Hinweises „keine Verbindung zur Anlage“
-export const hinweisY = (n) => (n <= 4 ? 640 : 700);
+// Punkte unten für die Seiten (nur bei mehr als einer Seite): Mitte, Abstand, Tippfläche je Punkt
+export const PUNKTE = Object.freeze({ y: 762, abstand: 44, tipp: 40 }); // unter den Reihen (die enden bei 736), rechts neben der Meldung
+export function punkte(n) {
+  if (!Number.isInteger(n) || n < 2) return [];
+  return Array.from({ length: n }, (_, i) => ({ x: Math.round(640 + (i - (n - 1) / 2) * PUNKTE.abstand), y: PUNKTE.y }));
+}
+
