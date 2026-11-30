@@ -49,10 +49,10 @@ const eingabe = (ueber = {}) => ({
   ...ueber,
 });
 
-test('Stand hat detail mit allen acht Ansichten; keine Kennungen, keine Adressen', () => {
+test('Stand hat detail mit allen neun Ansichten; keine Kennungen, keine Adressen', () => {
   const s = stand.baue(eingabe());
   assert.deepEqual(Object.keys(s).sort(), ['autos', 'bewegung', 'detail', 'meldungen', 'plan', 'preis_ct', 'ringe', 'schalter', 't', 'temperaturen', 'wetter']);
-  assert.deepEqual(Object.keys(s.detail), ['autos', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter']);
+  assert.deepEqual(Object.keys(s.detail), ['autos', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter', 'optimizer']);
   assert.deepEqual(Object.keys(s.detail.autos), ['Model 3', 'Model Y']);
   const t = JSON.stringify(s.detail);
   assert.ok(!/TESTVIN|XXX|vin|db:\d|192\.0\.2|http|limitSoc|mode"/i.test(t), t);
@@ -453,4 +453,18 @@ test('Wetter ohne evcc: kein Verlauf, keine Tage; jetzt bleibt', () => {
   assert.equal(w.verlauf, null); assert.equal(w.hoch, null); assert.equal(w.tief, null);
   assert.deepEqual(w.tage, []);
   assert.equal(w.temp, 0.7);
+});
+
+// ---------- Optimizer im Stand
+test('detail.optimizer: mit evcc der Plan (oder kein Plan mit Grund), ohne evcc „evcc meldet kein Ergebnis“; nie Kennungen', () => {
+  const s = stand.baue(eingabe());
+  const o = s.detail.optimizer;
+  assert.equal(typeof o.gueltig, 'boolean');
+  if (o.gueltig) assert.ok(o.reihen.h.length > 10);
+  else assert.ok(['evcc meldet kein Ergebnis', 'Berechnung älter als eine Stunde'].includes(o.grund));
+  const e = eingabe(); e.zeiten.evcc = JETZT - 31000;
+  const ohne = stand.baue(e).detail.optimizer;
+  assert.deepEqual([ohne.gueltig, ohne.grund, ohne.reihen], [false, 'evcc meldet kein Ergebnis', null]);
+  assert.ok(!/TESTVIN|192\.0\.2|db:\d/.test(JSON.stringify(o)));
+  assert.equal(detail.leer({}).optimizer, null);
 });

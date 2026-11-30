@@ -206,3 +206,12 @@ test('W4: zwei Täler: das erste lokale Minimum zählt, auch wenn das zweite tie
   const c = mini({ soc: (i) => (i < 8 ? 8000 - i * 500 : i === 8 ? 4000 : i < 20 ? 4100 : 4500) });
   assert.equal(baue(c, START, []).satz, 'Akku am tiefsten um 20:00 (40 %)');
 });
+
+test('Günstige Zeiten: sehr lange Preisliste (200 000 Einträge im Fenster) ohne Math.min/max(...) – wirft nicht', () => {
+  const a = JSON.parse(JSON.stringify(abend));
+  const s0 = Math.floor(JETZT / 1000);
+  a.forecast.grid = Array.from({ length: 200000 }, (_, i) => [s0 + i * 0.5, s0 + i * 0.5 + 0.5, i % 1000 < 100 ? 0.1 : 0.3]);
+  const p = baue(a, JETZT, []);
+  assert.ok(p === null || Array.isArray(p.guenstig));
+  if (p) assert.ok(p.guenstig.length > 0);
+});

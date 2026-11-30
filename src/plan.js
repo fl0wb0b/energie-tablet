@@ -63,9 +63,10 @@ function baueGuenstig(forecast, jetztMs) {
   }
   if (!eintraege.length) return [];
   eintraege.sort((a, b) => a.von - b.von);
-  const preise = eintraege.map((e) => e.preis);
-  const min = Math.min(...preise);
-  const max = Math.max(...preise);
+  // Schleife statt Math.min/max(...): kein RangeError bei sehr langen Listen
+  let min = Infinity;
+  let max = -Infinity;
+  for (const e of eintraege) { if (e.preis < min) min = e.preis; if (e.preis > max) max = e.preis; }
   if (max - min < GUENSTIG_ABSTAND) return [];
   const grenze = min + GUENSTIG_ANTEIL * (max - min);
   const eps = 1e-9;

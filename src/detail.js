@@ -9,6 +9,7 @@ const plan = require('./plan.js');
 const { zahl, istObjekt } = require('./quellen/hilfen.js');
 const venusQuelle = require('./quellen/venus.js');
 const wetterdienst = require('./quellen/wetterdienst.js');
+const optimizer = require('./optimizer.js');
 
 // HeishaMon sendet alles etwa alle 300 s neu, dazwischen nur Änderungen: zwei Runden plus Luft
 const WP_ALT_MS = 660000;
@@ -395,8 +396,12 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     seit,
   };
 
+  // Optimizer: Plan von evcc (gleiche Gültigkeit wie der Plan der Übersicht); ohne evcc kein Plan mit Grund
+  const namen = Array.isArray(E && E.autos) ? E.autos.map((x) => (x && typeof x.name === 'string' ? x.name : '')) : [];
+  const opt = mitEvcc ? optimizer.baue(a, jetzt, namen) : optimizer.leer(optimizer.KEIN_ERGEBNIS);
+
   return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt), pv, netz, wallbox, haus,
-    wetter: baueWetter(wetterJetzt, tagHell, a, mitEvcc, jetzt, dienst) };
+    wetter: baueWetter(wetterJetzt, tagHell, a, mitEvcc, jetzt, dienst), optimizer: opt };
 }
 
 // Block gleicher Form mit lauter null, falls baue() einmal wirft; /api/stand soll weiter antworten
@@ -419,6 +424,7 @@ function leer({ autos, E } = {}) {
     wallbox: namen.map((name) => ({ name: titel(name), ...nur(['zustand', 'auto', 'w', 'modus', 'ladung_wh', 'heute_wh']) })),
     haus: nur(['w', 'wp_w', 'warmwasser_w', 'wallbox_w', 'uebrig_w', 'sonne_anteil', 'heute_wh', 'seit']),
     wetter: nur(['temp', 'wolken', 'rh', 'wind', 'taupunkt', 'alt', 'tag', 'verlauf', 'hoch', 'tief', 'tage', 'quelle', 'code', 'regen', 'regen_heute', 'vorhersage_alt']),
+    optimizer: null,
   };
 }
 
