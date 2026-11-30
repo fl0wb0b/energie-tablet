@@ -3,6 +3,7 @@
 // Farben: Grün gibt ab, Orange nimmt auf; beim Akku (Wunsch des Nutzers) lädt = Grün mit Pfeil nach oben,
 // entlädt = Orange mit Pfeil nach unten.
 import { FARBE, zahl, baue as baueUebersicht, wetter as wetterKopf, wmo, tempFarbe } from './modell.mjs';
+import { ringWort } from './ringtext.mjs';
 
 export const STRICH = '–';
 export const ARTEN = ['auto', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter', 'optimizer'];
@@ -145,7 +146,7 @@ function wp(stand, d) {
   const o = { grau: alt };
   const waerme = istZahl(x.waerme_w) ? x.waerme_w : null;
   return {
-    art: 'wp', titel: 'Wärmepumpe', ring: r, alt,
+    art: 'wp', titel: 'Wärmepumpe', ring: r, alt, wortRing: ringWort('wp', 'Arbeitszahl'),
     betriebsart: typeof x.betriebsart === 'string' ? x.betriebsart : STRICH,
     // untere Reihe: ohne Warmwasser-Fühler (Wert null) entfällt dieses Feld
     felder: ['vorlauf', 'ruecklauf', 'aussen', 'verdichter', 'warmwasser', 'abtauen'].filter((k) => k !== 'warmwasser' || istZahl(x.warmwasser)),
@@ -218,7 +219,7 @@ function netz(stand, d) {
   }
   const str = Array.isArray(n.stroeme) ? n.stroeme : [];
   return {
-    art: 'netz', titel: 'Netz', ring: r,
+    art: 'netz', titel: 'Netz', ring: r, wortRing: ringWort('netz', bezug ? 'Bezug' : einsp ? 'Einspeisung' : w === null ? '' : 'ruht'),
     werte: {
       haupt: wert(kw(w), 'kW', bezug ? 'Bezug' : einsp ? 'Einspeisung' : w === null ? '' : 'ruht',
         { pfeil: bezug ? '↓' : einsp ? '↑' : '', pfeilFarbe: bezug ? FARBE.nimmt : FARBE.gibt }),
@@ -439,6 +440,8 @@ function wetter(stand, d) {
   const rh = istObjekt(x.regen_heute) ? x.regen_heute : null;
   return {
     art: 'wetter', titel: 'Wetter', alt, dienst,
+    // Wort im Ring: bei Bedarf zwei Zeilen oder kleiner (die Gruppe rückt dann hoch)
+    wortRing: ringWort(v ? 'wetter' : 'wetterGross', kopf ? kopf.wort : ''),
     // Tag oder Nacht wie im Kopf (gleiche Quelle), sonst aus detail.wetter
     himmel: { art: kopf ? kopf.art : null, tag: istObjekt(stand.wetter) && typeof stand.wetter.tag === 'boolean' ? stand.wetter.tag : x.tag !== false },
     // Rand des Rings in der Farbe der aktuellen Temperatur (ohne Wert oder alt ruhiges Grau)
@@ -592,7 +595,7 @@ export function form(m) {
     z: m.zustand ? m.zustand.text : null, ba: m.balken || null, s: m.sonne === undefined ? null : m.sonne === null ? null : Math.round(m.sonne * 100),
     p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
     f: [m.felder ? m.felder.join() : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true],
-    zl: m.zellen === true, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => [t.name, t.art, t.regen ? t.regen.text : null]) : null,
+    zl: m.zellen === true, wr: m.wortRing ? [m.wortRing.zeilen.length, m.wortRing.schriftPx, m.wortRing.hoch] : null, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => [t.name, t.art, t.regen ? t.regen.text : null]) : null,
     og: m.art === 'optimizer' ? [m.gueltig, m.grund, m.autarkie.anteil === null ? null : Math.round(m.autarkie.anteil * 100), m.autarkie.netz !== null, m.schaubild ? [m.schaubild.hMax, m.schaubild.pv.length, m.schaubild.autos.map((a) => a.name), m.schaubild.guenstig, m.schaubild.nacht] : null, m.naechstes.map((x) => x.zeit + x.satz)] : null,
     vb: m.verlauf && m.verlauf.balken ? m.verlauf.balken.liste.map((b) => [b.von, b.mm, b.p, b.schnee]) : null, vf: m.verlauf ? m.verlauf.farbig === true : null,
   });

@@ -11,6 +11,7 @@ import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe
 import * as SM from './schaltmodell.mjs';
 import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE } from './detailmodell.mjs';
 import * as Z from './detailzusatz.mjs'; // Ansichten „Räume“ und „Abfall“ (eigene Datei)
+import { RINGLAGE, ZEILENABSTAND, wortImRing } from './ringtext.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -247,7 +248,19 @@ function passeZahl(zl, gr, passe) {
   zl.style.display = '';
   if (b > passe) zl.style.fontSize = `${(gr * passe / b).toFixed(1)}px`;
 }
-function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett, schluessel, ohneName, passe } = {}) {
+// Wort unter der Zahl im Ring: Zeilen und Schriftgröße aus wortImRing (Modell); mehrere Zeilen je eine eigene Zeile
+function setzeName(name, wr) {
+  while (name.firstChild) name.removeChild(name.firstChild);
+  const px = wr.schriftPx;
+  name.style.fontSize = `${px}px`;
+  const zh = Math.round(px * ZEILENABSTAND);
+  wr.zeilen.forEach((z, i) => {
+    const d = h('div', '', name, z);
+    d.style.lineHeight = `${px}px`;
+    if (i > 0) d.style.marginTop = `${zh - px}px`;
+  });
+}
+function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett, schluessel, ohneName, passe, wortRing } = {}) {
   const b = h('div', `d-wert inhalt${ausr !== 'links' ? ` ${ausr}` : ''}`, eltern);
   b.style.top = `${y}px`;
   if (ausr === 'mitte') { b.style.left = `${x - breite / 2}px`; b.style.width = `${breite}px`; } else if (ausr === 'rechts') { b.style.left = `${x - breite}px`; b.style.width = `${breite}px`; } else b.style.left = `${x}px`;
@@ -258,15 +271,19 @@ function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett,
   if (fett) zl.style.fontWeight = w.leicht ? '' : fett;
   if (passe) passeZahl(zl, gr, passe);
   let name = null;
-  if (!ohneName && w.name) name = h('div', 'd-name', b, w.name);
+  if (!ohneName && w.name) {
+    name = h('div', 'd-name', b, wortRing ? '' : w.name);
+    if (wortRing) setzeName(name, wortRing);
+  }
   if (schluessel) o.felder[schluessel] = { zl, name, fett, gr, passe };
   return b;
 }
-function setzeWert(f, w) {
+function setzeWert(f, w, wortRing) {
   fuelleZahl(f.zl, w);
   if (f.fett) f.zl.style.fontWeight = w.leicht ? '' : f.fett;
   if (f.passe) passeZahl(f.zl, f.gr, f.passe);
-  if (f.name && f.name.textContent !== w.name) f.name.textContent = w.name;
+  if (f.name && wortRing) setzeName(f.name, wortRing);
+  else if (f.name && f.name.textContent !== w.name) f.name.textContent = w.name;
 }
 
 // Bogen (Ladestand, Eigenstrom): zwei Halbkreise, die in je einer Hälfte gedreht werden – nur transform
@@ -409,7 +426,7 @@ function symbol(id, sv, o, ic, IG, ring) {
 }
 
 // Held: der Ring aus der Übersicht, groß an seinem neuen Platz gebaut und von der alten Lage aus hineingezogen
-function heldRing(o, id, K, cx, cy, R, ring, icon, mitSpur) {
+function heldRing(o, id, K, cx, cy, R, ring, icon, mitSpur, hoch = 0) {
   const D = (2 * R * 60) / 54;
   const box = lage(h('div', 'd-held inhalt', ebene), cx - D / 2, cy - D / 2, D, D);
   const sv = s('svg', { viewBox: '-60 -60 120 120', width: D, height: D }, box);
@@ -427,7 +444,7 @@ function heldRing(o, id, K, cx, cy, R, ring, icon, mitSpur) {
   umkehrbar(o, box, [{ transform: `translate(${(K.x - cx).toFixed(1)}px, ${(K.y - cy).toFixed(1)}px) scale(${s0.toFixed(4)})` },
     { transform: 'translate(0px, 0px) scale(1)' }], { duration: dauer, easing: RAUS });
   const f0 = 1.12 / ((IG / 48) * s0);
-  umkehrbar(o, ic, [{ transform: `translate(0px, 0px) scale(${f0.toFixed(4)})` }, { transform: `translate(0px, ${icon.dy}px) scale(${icon.f})` }],
+  umkehrbar(o, ic, [{ transform: `translate(0px, 0px) scale(${f0.toFixed(4)})` }, { transform: `translate(0px, ${icon.dy - hoch}px) scale(${icon.f})` }],
     { duration: dauer, easing: RAUS });
   if (mitSpur) umkehrbar(o, farbig, [{ opacity: 1 }, { opacity: 0 }], { duration: 240, delay: 400, easing: 'linear' });
   o.verbergen.push(...K.ring);
@@ -663,9 +680,10 @@ BAU.pv = (o, m, T) => {
 BAU.netz = (o, m, T) => {
   const K = T.knoten.netz;
   const L = m.verlauf ? MIT : OHNE;
-  heldRing(o, 'netz', K, L.cx, L.cy, L.R, m.ring, { dy: -84, f: 0.58 }, false);
+  const hoch = m.wortRing ? m.wortRing.hoch : 0;
+  heldRing(o, 'netz', K, L.cx, L.cy, L.R, m.ring, { dy: -84, f: 0.58 }, false, hoch);
   const n = o.reihe;
-  n.push(wert(o, ebene, L.cx, L.cy - 34, m.werte.haupt, { gr: 84, ausr: 'mitte', breite: 290, fett: 800, schluessel: 'haupt', passe: 204 }));
+  n.push(wert(o, ebene, L.cx, L.cy + RINGLAGE.netz.top - hoch, m.werte.haupt, { gr: RINGLAGE.netz.gr, ausr: 'mitte', breite: 290, fett: 800, schluessel: 'haupt', passe: 204, wortRing: m.wortRing }));
   const phasen = (y, mitte) => ['l1', 'l2', 'l3'].forEach((k, i) => {
     n.push(wert(o, ebene, mitte + (i - 1) * 104, y, m.werte[k], { gr: 34, ausr: 'mitte', breite: 100, schluessel: k }));
   });
@@ -753,9 +771,10 @@ BAU.haus = (o, m, T) => {
 BAU.wp = (o, m, T) => {
   const K = T.knoten.wp;
   const cx = 640; const cy = 318; const R = 142;
-  heldRing(o, 'wp', K, cx, cy, R, m.ring, { dy: -72, f: 0.66 }, false);
+  const hoch = m.wortRing ? m.wortRing.hoch : 0;
+  heldRing(o, 'wp', K, cx, cy, R, m.ring, { dy: -72, f: 0.66 }, false, hoch);
   const n = o.reihe;
-  n.push(wert(o, ebene, cx, cy - 30, m.werte.cop, { gr: 92, ausr: 'mitte', breite: 240, fett: 800, schluessel: 'cop', passe: 193 }));
+  n.push(wert(o, ebene, cx, cy + RINGLAGE.wp.top - hoch, m.werte.cop, { gr: RINGLAGE.wp.gr, ausr: 'mitte', breite: 240, fett: 800, schluessel: 'cop', passe: 193, wortRing: m.wortRing }));
   n.push(wert(o, ebene, 200, cy - 46, m.werte.strom, { gr: 60, ausr: 'mitte', breite: 260, schluessel: 'strom' }));
   n.push(wert(o, ebene, 1080, cy - 46, m.werte.waerme, { gr: 60, ausr: 'mitte', breite: 260, schluessel: 'waerme' }));
   if (m.stromFliesst) fluss(o, 336, cx - R - 18, cy, ORANGE, 3, 1500, 760);
@@ -934,7 +953,7 @@ BAU.schalten = (o, m) => {
     const minus = temp ? taste(o, p.cx - p.taste, p.cy, false, i) : null;
     const plus = temp ? taste(o, p.cx + p.taste, p.cy, true, i) : null;
     o.aus.push(hof);
-    o.flaechen.push({ name: f.name, nameEl: name, art: f.art, hof, box, puls, kreis, blitz, sv, isv, wert, wort, minus, plus, pulsA: null });
+    o.flaechen.push({ name: f.name, nameEl: name, art: f.art, D, hof, box, puls, kreis, blitz, sv, isv, wert, wort, minus, plus, pulsA: null });
   });
   const hin = lage(h('div', 'd-klein d-mittig', ebene, m.hinweis), 240, SM.hinweisY(m.flaechen.length), 800);
   o.felder.hinweis = { text: hin };
@@ -965,7 +984,14 @@ function schaltZeige(o) {
     fl.isv.style.color = farbe;
     fl.box.style.opacity = a.bedienbar ? '' : '0.45';
     if (!(o.gefroren && probe && probe.bestaetigt && probe.bestaetigt.name === f.name)) fl.hof.style.opacity = a.hell && !a.unterwegs ? '1' : '0';
-    if (fl.wert) { fl.wert.textContent = a.wertText; fl.wert.style.color = a.hell ? WEISS : GRAU; }
+    if (fl.wert) {
+      // Solltemperatur im Ring: höchstens so breit wie die Sehne des Rings auf ihrer Höhe abzüglich der Luft (sonst kleiner)
+      const px = Math.round(fl.D * 0.25);
+      const r = wortImRing({ wort: a.wertText, R: fl.D * 0.45, oben: -0.1 * fl.D, schriftPx: px });
+      fl.wert.textContent = r.zeilen.length ? r.zeilen[0] : '';
+      fl.wert.style.fontSize = `${r.schriftPx}px`;
+      fl.wert.style.color = a.hell ? WEISS : GRAU;
+    }
     if (fl.wort.textContent !== a.wort) fl.wort.textContent = a.wort;
     fl.wort.style.color = a.fehl || (a.hell && !a.unterwegs && f.art === 'schalter') ? WEISS : GRAU;
     fl.nameEl.style.color = a.bedienbar ? '' : GRAU;
@@ -1090,7 +1116,7 @@ function himmel(o, ic, IG, hm, alt) {
 
 // Held: das Wetter aus dem Kopf wächst zu einem Ring (Symbol oben, Temperatur in der Mitte), von seiner Lage im Kopf aus;
 // der Rand des Rings in der Farbe der aktuellen Temperatur
-function heldWetter(o, m, cx, cy, R, kw) {
+function heldWetter(o, m, cx, cy, R, kw, hoch = 0) {
   const D = (2 * R * 60) / 54;
   const box = lage(h('div', 'd-held inhalt', ebene), cx - D / 2, cy - D / 2, D, D);
   const sv = s('svg', { viewBox: '-60 -60 120 120', width: D, height: D }, box);
@@ -1108,7 +1134,7 @@ function heldWetter(o, m, cx, cy, R, kw) {
     { transform: 'translate(0px, 0px) scale(1)' }], { duration: dauer, easing: RAUS });
   // Symbol: am Anfang so groß wie im Kopf, am Ende wie die Symbole der übrigen Ansichten
   const f0 = WETTER_SYMBOL.k / ((IG / 48) * s0);
-  umkehrbar(o, ic, [{ transform: `translate(0px, 0px) scale(${f0.toFixed(4)})` }, { transform: `translate(0px, ${(-82 * R / 150).toFixed(1)}px) scale(${(0.62 * Math.min(1, R / 120)).toFixed(3)})` }],
+  umkehrbar(o, ic, [{ transform: `translate(0px, 0px) scale(${f0.toFixed(4)})` }, { transform: `translate(0px, ${(-82 * R / 150 - hoch).toFixed(1)}px) scale(${(0.62 * Math.min(1, R / 120)).toFixed(3)})` }],
     { duration: dauer, easing: RAUS });
   umkehrbar(o, rand, [{ opacity: 0 }, { opacity: 1 }], { duration: 300, delay: 300, easing: 'linear' });
   if (kw) o.ausKopf.push(kw.g);
@@ -1126,9 +1152,11 @@ BAU.wetter = (o, m) => {
   const kw = kopfWetter();
   const mit = !!m.verlauf;
   const L = mit ? WL : OHNE;
-  const bau = heldWetter(o, m, L.cx, L.cy, L.R, kw);
+  const hoch = m.wortRing ? m.wortRing.hoch : 0;
+  const bau = heldWetter(o, m, L.cx, L.cy, L.R, kw, hoch);
   const n = o.reihe;
-  n.push(wert(o, ebene, L.cx, L.cy - 30 * L.R / 150, m.werte.haupt, { gr: Math.round(92 * L.R / 150), ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 * L.R / 150 }));
+  const RL = mit ? RINGLAGE.wetter : RINGLAGE.wetterGross;
+  n.push(wert(o, ebene, L.cx, L.cy + RL.top - hoch, m.werte.haupt, { gr: RL.gr, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 * L.R / 150, wortRing: m.wortRing }));
   // „Regen heute“ nur mit Wetterdienst
   const JETZT = m.dienst ? ['rh', 'wind', 'taupunkt', 'wolken', 'regen'] : ['rh', 'wind', 'taupunkt', 'wolken'];
   if (mit) {
@@ -1468,7 +1496,7 @@ function auffrischen() {
   });
   for (const k in o.felder) {
     const f = o.felder[k];
-    if (f.zl && werte[k]) setzeWert(f, werte[k]);
+    if (f.zl && werte[k]) setzeWert(f, werte[k], (k === 'haupt' || k === 'cop') ? m.wortRing : null);
   }
   if (o.felder.meldung && o.felder.meldung.text.textContent !== m.meldung) o.felder.meldung.text.textContent = m.meldung;
   if (o.felder.zeile && o.felder.zeile.text.textContent !== m.zeile) o.felder.zeile.text.textContent = m.zeile;

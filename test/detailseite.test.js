@@ -65,7 +65,7 @@ test('Zahl im Ring: jede Leistung im Ring wird auf die Breite des Rings angepass
   assert.equal(ringZahlen.length, 7, 'Speicher, PV, Netz, Wallbox, Haus, Wärmepumpe, Wetter');
   for (const z of ringZahlen) assert.match(z, /passe: \d/, z);
   assert.match(js, /function passeZahl\(/);
-  assert.match(js, /function setzeWert\(f, w\) \{[^}]*passeZahl\(/);
+  assert.match(js, /function setzeWert\(f, w, wortRing\) \{[^}]*passeZahl\(/);
 });
 
 test('Wetter-Ansicht: bewegt nur transform und opacity (auch Sonne und Wolken), keine Filter, keine Zeitgeber', () => {

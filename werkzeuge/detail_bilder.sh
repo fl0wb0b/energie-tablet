@@ -6,7 +6,7 @@
 # Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
 #         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
 #         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png; au: dieselben mit Autarkie als au_*.png;
-#         zs: zusammengeführter Stand, zs_*.png)
+#         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -121,6 +121,15 @@ wd() {
   ls -l "$AUS"/wd_*.png
 }
 
+# Wort im Ring der Wetter-Ansicht: „gefrierender Regen“ (WMO 56) und „Schnee“ nach Schneeschauer (85), 1280 × 800 und 768 × 480
+wr() {
+  bild "$AUS/wr_gefrierend.png" "/?vorlage=stand_wd_eisregen&zeige=wetter#t=4" 0 & b0=$!
+  bild "$AUS/wr_schneeschauer.png" "/?vorlage=stand_wd_schneeschauer&zeige=wetter#t=4" 1 & b1=$!
+  FENSTER=768,480 bild "$AUS/wr_gefrierend_768.png" "/?vorlage=stand_wd_eisregen&zeige=wetter#t=4" 2 & b2=$!
+  wait $b0 $b1 $b2
+  ls -l "$AUS"/wr_*.png
+}
+
 # Ansicht „Optimizer“ (Vorlagen stand_op mit erdachtem Plan, stand_op_ohne_plan: Berechnung älter als eine Stunde); mit „au“ als au_*.png
 op() {
   local P="${1:-op}" A="${2:-ansicht}" O="${3:-ohne_plan}"
@@ -210,6 +219,7 @@ case "${1:-alles}" in
   wz) wz ;;
   sch) sch ;;
   wd) wd ;;
+  wr) sleep 4; wr ;;
   op) op ;;
   au) op au optimizer optimizer_ohne_plan ;;
   zs) sleep 4; zs ;;

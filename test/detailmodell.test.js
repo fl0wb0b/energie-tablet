@@ -602,3 +602,46 @@ test('Autarkie: heute groß mit Ringbogen, Monat und Jahr, erwartet laut Plan; N
   const md = baueDetail(d, 'optimizer');
   assert.deepEqual([md.werte.autarkieHeute.zahl, md.werte.autarkieMonat.zahl, md.werte.autarkieJahr.zahl, md.autarkie.anteil], ['–', '–', '–', null]);
 });
+
+// ---------- Wort im Ring (seite/ringtext.mjs)
+test('Wetter: „gefrierender Regen“ im kleinen Ring in zwei Zeilen, Gruppe rückt hoch; kurze Wörter bleiben unverändert', async () => {
+  const { baueDetail } = await M();
+  const mit = (code) => { const s = kopie(vorlage('stand_wd.json')); s.wetter.code = code; s.detail.wetter.code = code; return baueDetail(s, 'wetter'); };
+  const eis = mit(56);
+  assert.equal(eis.werte.haupt.name, 'gefrierender Regen');
+  assert.deepEqual(eis.wortRing.zeilen, ['gefrierender', 'Regen']);
+  assert.ok(eis.wortRing.hoch > 0 && eis.wortRing.schriftPx >= 14);
+  const regen = mit(61);
+  assert.deepEqual(regen.wortRing.zeilen, ['Regen']);
+  assert.equal(regen.wortRing.hoch, 0);
+  assert.equal(regen.wortRing.schriftPx, 20);
+});
+
+test('Wetter ohne Verlauf (großer Ring): „gefrierender Regen“ passt einzeilig', async () => {
+  const { baueDetail } = await M();
+  const s = kopie(vorlage('stand_wd.json')); s.wetter.code = 56; s.detail.wetter.code = 56;
+  delete s.detail.wetter.verlauf;
+  const m = baueDetail(s, 'wetter');
+  assert.equal(m.verlauf, null);
+  assert.equal(m.wortRing.zeilen.length, 1);
+  assert.equal(m.wortRing.hoch, 0);
+});
+
+test('Form ändert sich, wenn sich Zeilen oder Größe des Worts im Ring ändern (dann baut die Ansicht neu)', async () => {
+  const { baueDetail, form } = await M();
+  const f = (code) => { const s = kopie(vorlage('stand_wd.json')); s.wetter.code = code; s.detail.wetter.code = code; return form(baueDetail(s, 'wetter')); };
+  assert.notEqual(f(56), f(61));
+  assert.equal(f(61), f(63), 'gleiches Wort, gleiche Form');
+});
+
+test('Netz und Wärmepumpe: Wort im Ring mit Zeilen (Bezug, Einspeisung, ruht, Arbeitszahl) innerhalb des Rings', async () => {
+  const { baueDetail } = await M();
+  for (const w of [3000, -3000, 0]) {
+    const s = kopie(st); s.detail.netz.w = w; s.ringe.netz.w = w;
+    const m = baueDetail(s, 'netz');
+    assert.equal(m.wortRing.zeilen.length, 1);
+    assert.equal(m.wortRing.zeilen[0], m.werte.haupt.name);
+  }
+  const wp = baueDetail(st, 'wp');
+  assert.deepEqual(wp.wortRing.zeilen, ['Arbeitszahl']);
+});
