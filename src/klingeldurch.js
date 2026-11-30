@@ -7,10 +7,13 @@
 // keine Erweiterungen oder Protokolle). Die Antwort von go2rtc wird erst geprüft (101 und die zum Schlüssel passende Annahme), dann bekommt
 // das Tablet einen eigenen 101-Handschlag; erst danach fließen Bytes in beide Richtungen. Alles andere von go2rtc (/api/streams mit dem
 // Passwort der Klingel, /api/config, /api, Abspielseiten) ist über die App nicht erreichbar: es gibt dafür schlicht keinen Weg.
+// Die Richtung Tablet → go2rtc bleibt roh (socket.pipe), weil die Antworten von go2rtc der einzige Rückweg sind und der durch den Riegel
+// src/klingelrahmen.js läuft (nur Binärdaten, die eine mse-Nachricht und leere Steuerrahmen kommen zum Tablet, nie ein Fehlertext).
 // Angenommen wird nur mit eigener Herkunft (wie POST /api/schalte), nur innerhalb eines Klingel-Fensters (fenster(jetzt).offen) und
 // höchstens MAX_VERBINDUNGEN zugleich; jede Verbindung endet spätestens zu fenster(jetzt).ende (Klingeln + dauer_s + 30 s).
 const net = require('node:net');
 const crypto = require('node:crypto');
+const klingelrahmen = require('./klingelrahmen.js');
 
 const WEG = '/klingel/ws';
 const MAX_VERBINDUNGEN = 2;
@@ -123,10 +126,27 @@ function erstelle({ video, strom, fenster, uhr = Date.now, log, verbinde = (o) =
       durch = true;
       clearTimeout(v.frist);
       socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${annahme(key)}\r\n\r\n`);
-      if (rest.length) socket.write(rest);
+      let angehalten = false;
+      const riegel = klingelrahmen.erstelle({
+        weiter: (b) => {
+          if (v.fertig) return true;
+          let frei = true;
+          try { frei = socket.write(b) !== false; } catch { frei = true; }
+          if (!frei && !angehalten) { // Rückstau: go2rtc anhalten, bis das Tablet wieder Platz hat
+            angehalten = true;
+            oben.pause();
+            socket.once('drain', () => { angehalten = false; if (!v.fertig) oben.resume(); });
+          }
+          return frei;
+        },
+        schluss: ende,
+      });
+      oben.on('data', (d) => { riegel.schreibe(d); });
+      if (rest.length) riegel.schreibe(rest);
+      if (v.fertig) return;
       if (head && head.length) oben.write(head);
       socket.pipe(oben);
-      oben.pipe(socket);
+      oben.resume();
       melde('Klingel: Video verbunden');
     };
     oben.on('data', kopfLesen);

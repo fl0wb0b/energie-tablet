@@ -23,7 +23,10 @@ const TMP = path.join(__dirname, 'tmp', 'klingeldurch-test');
 let go2rtc;
 let goPort;
 const gesehen = []; // rohe Köpfe der Anfragen an die Attrappe
-let goArt = 'gut'; // 'gut' | 'falsche_annahme' | 'stumm' | 'abgelehnt'
+let goArt = 'gut'; // 'gut' | 'falsche_annahme' | 'stumm' | 'abgelehnt' | 'fehler_gleich' | 'fehler_spaet' | 'mse_binaer'
+let goZu = 0; // wie viele Verbindungen zur Attrappe geschlossen wurden
+const ERDACHT = 'rtsp://erdacht:erdacht@192.0.2.9/Preview';
+const textRahmen = (o) => { const t = Buffer.from(JSON.stringify(o)); return Buffer.concat([Buffer.from([0x81, t.length]), t]); }; // FIN + Text, unmaskiert
 let goEmpfangen = Buffer.alloc(0);
 function rahmen(daten) { return Buffer.concat([Buffer.from([0x82, daten.length]), daten]); } // FIN + binär, unmaskiert (Server)
 
@@ -35,6 +38,7 @@ test.before(async () => {
     let roh = Buffer.alloc(0);
     let kopfDa = false;
     s.on('error', () => {});
+    s.on('close', () => { goZu += 1; });
     s.on('data', (d) => {
       if (kopfDa) { goEmpfangen = Buffer.concat([goEmpfangen, d]); return; }
       roh = Buffer.concat([roh, d]);
@@ -50,8 +54,13 @@ test.before(async () => {
       if (goArt === 'stumm') return;
       if (!istWs || goArt === 'abgelehnt') { s.end(`HTTP/1.1 200 OK\r\nContent-Length: ${GEHEIM.length}\r\n\r\n${GEHEIM}`); return; }
       const acc = goArt === 'falsche_annahme' ? annahme('AAAAAAAAAAAAAAAAAAAAAA==') : annahme(key.trim());
-      s.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acc}\r\n\r\n`);
+      const antwort = `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${acc}\r\n\r\n`;
+      const fehler = textRahmen({ type: 'error', value: ERDACHT });
+      if (goArt === 'fehler_gleich') { s.write(Buffer.concat([Buffer.from(antwort), fehler])); return; } // im selben Paket wie der Antwortkopf
+      if (goArt === 'mse_binaer') { s.write(Buffer.concat([Buffer.from(antwort), textRahmen({ type: 'mse', value: 'video/mp4; codecs="avc1.640029"' })])); s.write(rahmen(TESTDATEN)); return; }
+      s.write(antwort);
       s.write(rahmen(TESTDATEN));
+      if (goArt === 'fehler_spaet') setTimeout(() => { try { s.write(fehler); } catch { /* ignorieren */ } }, 150);
     });
   });
   await new Promise((r) => go2rtc.listen(0, '127.0.0.1', r));
@@ -230,6 +239,56 @@ test('go2rtc antwortet falsch oder gar nicht: 502/504 an das Tablet, nichts von 
     await mitDienst(async (port) => {
       const a = await roh(port, wsAnfrage(port, '/klingel/ws'), 4500);
       assert.equal(status(a), 504);
+    });
+  } finally { goArt = 'gut'; }
+});
+
+// Wartet, bis die Gegenstelle zu ist (oder ms um sind); liefert alles, was bis dahin ankam, und ob sie geschlossen wurde
+function lies(port, text, ms) {
+  return new Promise((resolve) => {
+    const c = net.connect(port, '127.0.0.1');
+    let aus = Buffer.alloc(0);
+    let zu = false;
+    const t = setTimeout(() => { c.destroy(); resolve({ aus, zu }); }, ms);
+    c.on('data', (d) => { aus = Buffer.concat([aus, d]); });
+    const fertig = () => { zu = true; clearTimeout(t); c.destroy(); resolve({ aus, zu }); };
+    c.on('close', fertig);
+    c.on('error', () => {});
+    c.on('connect', () => c.write(text));
+  });
+}
+
+test('Fehlernachricht von go2rtc mit Zugang (im Paket des Antwortkopfs oder später): kein Byte davon beim Tablet, beide Seiten werden geschlossen', async () => {
+  fensterWert = { offen: true, ende: Date.now() + 60000 };
+  try {
+    for (const art of ['fehler_gleich', 'fehler_spaet']) {
+      goArt = art;
+      const zuVorher = goZu;
+      await mitDienst(async (port, durch) => {
+        const { aus, zu } = await lies(port, wsAnfrage(port, '/klingel/ws'), 2500);
+        const t = aus.toString('latin1');
+        assert.equal(status(aus), 101, art);
+        assert.ok(zu, `${art}: Tablet-Seite geschlossen`);
+        assert.ok(!t.includes('erdacht') && !t.includes('rtsp') && !t.includes('error') && !t.includes('192.0.2.9'), `${art}: nichts vom Zugang beim Tablet`);
+        const rumpf = aus.subarray(aus.indexOf('\r\n\r\n') + 4);
+        assert.ok(rumpf.equals(art === 'fehler_spaet' ? rahmen(TESTDATEN) : Buffer.alloc(0)), `${art}: nach dem Kopf nur die Binärdaten`);
+        await new Promise((r) => setTimeout(r, 100));
+        assert.equal(durch.anzahl(), 0, `${art}: Verbindung aufgeräumt`);
+        assert.equal(goZu, zuVorher + 1, `${art}: go2rtc-Seite geschlossen`);
+      });
+    }
+  } finally { goArt = 'gut'; }
+});
+
+test('mse-Nachricht und Binärdaten von go2rtc kommen beim Tablet bytegleich an', async () => {
+  fensterWert = { offen: true, ende: Date.now() + 60000 };
+  try {
+    goArt = 'mse_binaer';
+    await mitDienst(async (port) => {
+      const erwartet = Buffer.concat([textRahmen({ type: 'mse', value: 'video/mp4; codecs="avc1.640029"' }), rahmen(TESTDATEN)]);
+      const { aus } = await lies(port, wsAnfrage(port, '/klingel/ws'), 600);
+      assert.equal(status(aus), 101);
+      assert.ok(aus.subarray(aus.indexOf('\r\n\r\n') + 4).equals(erwartet));
     });
   } finally { goArt = 'gut'; }
 });
