@@ -1142,7 +1142,7 @@ BAU.wetter = (o, m) => {
     const sp = TAGE.B / Math.max(TAGE.MIN, m.tage.length);
     m.tage.forEach((t, i) => {
       const cx = TAGE.X + i * sp + sp / 2;
-      const mitte = (el, y, w = sp - 8) => lage(el, cx - w / 2, y, w);
+      const mitte = (el, y, w = sp - 8) => { el.style.lineHeight = '1.25'; return lage(el, cx - w / 2, y, w); };
       if (t.zusatz) n.push(mitte(h('div', 'd-klein d-mittig inhalt', ebene, t.zusatz), TAGE.Y));
       n.push(mitte(h('div', 'd-zeilenname d-mittig inhalt', ebene, t.name), TAGE.Y + 26));
       let y = TAGE.Y + 60;
@@ -1194,6 +1194,157 @@ BAU.wetter = (o, m) => {
     });
   }
   return bau;
+};
+
+// ---------- Optimizer: großes Schaubild über die ganze Breite (PV-Fläche, Verbrauch, Ladestände, darunter Netz und Preis),
+// Kennzahlen, „Als Nächstes“, Zeile mit Zeit der Berechnung und Strategie. Der Rahmen wächst aus dem kleinen Schaubild der
+// Übersicht, die Daten zeichnen sich danach von links nach rechts (Fenster wie beim Verlauf; nur transform und opacity).
+const OP = { X: 100, W: 1060, Y: 132, H: 220, NY: 236, NH: 60, PY: 308, PH: 36, GY: 350 };
+const NACHT = 'rgba(140,160,230,0.065)';
+const VERBRAUCH = '#d6d6d6';
+const PREIS = '#9a9a9a';
+function optSchaubild(o, v, T) {
+  const RAND = 14;
+  const HT = OP.GY + 6;
+  const BW = OP.W + 2 * RAND; const BH = HT + 2 * RAND;
+  const xz = (t) => RAND + (Math.max(0, Math.min(v.hMax, t)) / v.hMax) * OP.W;
+  const ym = (kw) => RAND + OP.H - (Math.max(0, Math.min(v.kwMax, kw)) / v.kwMax) * OP.H;
+  const yp = (pct) => RAND + OP.H - (Math.max(0, Math.min(100, pct)) / 100) * OP.H;
+  const nNull = RAND + OP.NY + OP.NH / 2;
+  const nh = (kw) => (Math.max(0, Math.min(v.netzMax, kw)) / v.netzMax) * (OP.NH / 2 - 2);
+  const pMin = v.preisMin === null ? 0 : v.preisMin; const pMax = v.preisMax === null ? 1 : Math.max(v.preisMax, pMin + 1);
+  const yc = (ct) => RAND + OP.PY + OP.PH - ((ct - pMin) / (pMax - pMin)) * OP.PH;
+  // Rahmen: wächst aus dem kleinen Schaubild der Übersicht
+  const box = lage(h('div', 'd-held inhalt', ebene), OP.X - RAND, OP.Y - RAND, BW, BH);
+  box.style.transformOrigin = '0 0';
+  const rs = lage(s('svg', { viewBox: `0 0 ${BW} ${BH}`, width: BW, height: BH }, box), 0, 0);
+  for (const [a, b] of v.nacht) s('rect', { x: xz(a).toFixed(1), y: RAND - 6, width: Math.max(0, xz(b) - xz(a)).toFixed(1), height: HT + 6, fill: NACHT }, rs);
+  for (const f of [0, 0.5, 1]) s('rect', { x: RAND, y: (RAND + OP.H * f - 1).toFixed(1), width: OP.W, height: 2, fill: '#1a1a1a' }, rs);
+  s('rect', { x: RAND, y: nNull - 1, width: OP.W, height: 2, fill: '#2a2a2a' }, rs);
+  s('rect', { x: RAND, y: RAND + OP.PY + OP.PH, width: OP.W, height: 2, fill: '#1a1a1a' }, rs);
+  for (const mk of v.marken) if (/^[A-Z]/.test(mk[1])) s('rect', { x: (xz(mk[0]) - 1).toFixed(1), y: RAND - 6, width: 2, height: HT + 6, fill: '#262626' }, rs);
+  const P = ORT.plan;
+  umkehrbar(o, box, [{ transform: `translate(${(P.px - (OP.X - RAND)).toFixed(1)}px, ${(P.py - (OP.Y - RAND)).toFixed(1)}px) scale(${(P.pw / BW).toFixed(4)}, ${(P.ph / BH).toFixed(4)})`, opacity: 0.4 },
+    { transform: 'translate(0px, 0px) scale(1, 1)', opacity: 1 }], { duration: 720, easing: RAUS });
+  if (T.plan && T.plan.g) o.verbergen.push(T.plan.g);
+  // Daten im Fenster, das sich von links nach rechts öffnet
+  const fenster = lage(h('div', 'd-fenster', box), 0, 0, BW, BH);
+  const innen = lage(h('div', '', fenster), 0, 0, BW, BH);
+  const sv = lage(s('svg', { viewBox: `0 0 ${BW} ${BH}`, width: BW, height: BH }, innen), 0, 0);
+  // PV als grüne Fläche mit Kante, Verbrauch als feine helle Linie
+  const linie = (p, y) => p.map((q, i) => `${i ? 'L' : 'M'}${xz(q[0]).toFixed(1)},${y(q[1]).toFixed(1)}`).join(' ');
+  if (v.pv.length > 1) {
+    s('path', { d: `${linie(v.pv, ym)} L${xz(v.pv[v.pv.length - 1][0]).toFixed(1)},${RAND + OP.H} L${xz(v.pv[0][0]).toFixed(1)},${RAND + OP.H} Z`, fill: GRUEN, opacity: 0.3 }, sv);
+    s('path', { d: linie(v.pv, ym), fill: 'none', stroke: GRUEN, 'stroke-width': 2, 'stroke-linejoin': 'round' }, sv);
+  }
+  if (v.last.length > 1) s('path', { d: linie(v.last, ym), fill: 'none', stroke: VERBRAUCH, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, sv);
+  // Netz: Bezug orange nach unten, Einspeisung grün nach oben (eigene kleine Achse)
+  for (const b of v.netz) {
+    const x = xz(b.von) + 0.6; const w = Math.max(1, xz(b.bis) - xz(b.von) - 1.2);
+    if (b.bezug > 0.05) s('rect', { x: x.toFixed(1), y: nNull + 1, width: w.toFixed(1), height: Math.max(1.5, nh(b.bezug)).toFixed(1), fill: ORANGE }, sv);
+    if (b.einspeisung > 0.05) { const hh = Math.max(1.5, nh(b.einspeisung)); s('rect', { x: x.toFixed(1), y: (nNull - 1 - hh).toFixed(1), width: w.toFixed(1), height: hh.toFixed(1), fill: GRUEN }, sv); }
+  }
+  // Strompreis als dünne Stufenlinie, günstige Zeiten darunter grün (wie in der Übersicht)
+  if (v.preis.length) {
+    let d = '';
+    v.preis.forEach((p, i) => { d += `${i ? 'L' : 'M'}${xz(p[0]).toFixed(1)},${yc(p[2]).toFixed(1)} L${xz(p[1]).toFixed(1)},${yc(p[2]).toFixed(1)} `; });
+    s('path', { d, fill: 'none', stroke: PREIS, 'stroke-width': 1.6, 'stroke-linejoin': 'round' }, sv);
+  }
+  for (const [a, b] of v.guenstig) s('rect', { x: xz(a).toFixed(1), y: RAND + OP.GY, width: Math.max(2, xz(b) - xz(a)).toFixed(1), height: 5, rx: 1, fill: GRUEN }, sv);
+  // Ladestände: Hausakku weiß, Autos gestrichelt in eigener heller Farbe (rechte Achse in %)
+  for (const a of v.autos) s('path', { d: linie(a.punkte, yp), fill: 'none', stroke: a.farbe, 'stroke-width': 2.2, 'stroke-dasharray': '7 6', 'stroke-linejoin': 'round' }, sv);
+  if (v.akku.length > 1) s('path', { d: linie(v.akku, yp), fill: 'none', stroke: WEISS, 'stroke-width': 2.6, 'stroke-linejoin': 'round' }, sv);
+  const START = 600; const DAUER = 1500;
+  const ease = `cubic-bezier(${ZEICHNEN.join(',')})`;
+  anim(o, fenster, [{ transform: `translateX(${-BW}px)` }, { transform: 'translateX(0px)' }], { duration: DAUER, delay: START, easing: ease });
+  anim(o, innen, [{ transform: `translateX(${BW}px)` }, { transform: 'translateX(0px)' }], { duration: DAUER, delay: START, easing: ease });
+  // Stift auf der Linie des Hausakkus an der Kante des Fensters (wie beim Verlauf im Speicher)
+  if (v.akku.length > 1) {
+    const pb = v.akku.map((q) => [OP.X - RAND + xz(q[0]), OP.Y - RAND + yp(q[1])]);
+    const yAn = (x) => { for (let i = 1; i < pb.length; i++) if (pb[i][0] >= x) { const a = pb[i - 1]; const b = pb[i]; return a[1] + (b[1] - a[1]) * (b[0] > a[0] ? (x - a[0]) / (b[0] - a[0]) : 1); } return pb[pb.length - 1][1]; };
+    const stift = lage(h('div', '', ebene), 0, 0);
+    h('div', 'd-hofstift', stift);
+    h('div', 'd-stift', stift);
+    const kf = [];
+    for (let i = 0; i <= 80; i++) {
+      const x = Math.max(pb[0][0], Math.min(pb[pb.length - 1][0], OP.X - RAND + (BW * i) / 80));
+      kf.push({ transform: `translate(${x.toFixed(1)}px, ${yAn(x).toFixed(1)}px)`, opacity: i === 0 || i >= 76 ? 0 : 1 });
+    }
+    anim(o, stift, kf, { duration: DAUER, delay: START, easing: ease });
+    o.aus.push(stift);
+  }
+  // Achsen und Namen (außerhalb des Rahmens, blenden nach dem Wachsen ein)
+  const achse = (text, x, y, kl = 'd-achse rechts', w = 66) => { const e = lage(h('div', kl, ebene, text), x, y, w); blendeEin(o, e, 520, 360); return e; };
+  const kw = (x) => `${String(x).replace('.', ',')} kW`;
+  achse(kw(v.kwMax), OP.X - 76, OP.Y - 9); achse(kw(v.kwMax / 2), OP.X - 76, OP.Y + OP.H / 2 - 9); achse('0', OP.X - 76, OP.Y + OP.H - 9);
+  achse('100 %', OP.X + OP.W + 10, OP.Y - 9, 'd-achse'); achse('50 %', OP.X + OP.W + 10, OP.Y + OP.H / 2 - 9, 'd-achse'); achse('0 %', OP.X + OP.W + 10, OP.Y + OP.H - 9, 'd-achse');
+  achse('Netz', OP.X - 76, OP.Y + OP.NY + OP.NH / 2 - 9);
+  achse(`± ${kw(v.netzMax)}`, OP.X + OP.W + 10, OP.Y + OP.NY + OP.NH / 2 - 9, 'd-achse', 90);
+  achse('Preis', OP.X - 76, OP.Y + OP.PY + OP.PH / 2 - 9);
+  if (v.preisMin !== null) achse(`${Math.round(v.preisMin)}–${Math.round(v.preisMax)} ct`, OP.X + OP.W + 10, OP.Y + OP.PY + OP.PH / 2 - 9, 'd-achse', 110);
+  for (const mk of v.marken) {
+    const e = lage(h('div', 'd-achse mitte', ebene, mk[1]), OP.X + xz(mk[0]) - RAND, OP.Y + OP.GY + 14);
+    if (/^[A-Z]/.test(mk[1])) e.style.color = '#a0a0a0';
+    blendeEin(o, e, 520, 360);
+  }
+  // Name jedes Autos am Ende seiner Linie (nach dem Zeichnen)
+  for (const a of v.autos) {
+    const q = a.punkte[a.punkte.length - 1];
+    const e = lage(h('div', 'd-achse rechts', ebene, a.name), OP.X + OP.W - 160, Math.max(OP.Y - 2, Math.min(OP.Y + OP.H - 40, yp(q[1]) - RAND + OP.Y - 26)), 156);
+    e.style.color = a.farbe;
+    blendeEin(o, e, START + DAUER - 200, 400);
+  }
+  // Legende in der Titelzeile, rechtsbündig
+  const leg = [[GRUEN, 0.45, 'PV', 10], [VERBRAUCH, 1, 'Verbrauch', 2], [WEISS, 1, 'Akku', 4], [ORANGE, 1, 'Bezug', 10], [GRUEN, 1, 'Einspeisung', 10], [PREIS, 1, 'Preis', 2], [GRUEN, 1, 'günstig', 5]];
+  let lx = OP.X + OP.W;
+  for (let i = leg.length - 1; i >= 0; i--) {
+    const [f, op, t, hh] = leg[i];
+    lx -= t.length * 8.4 + 8;
+    const e = lage(h('div', 'd-achse', ebene, t), lx, 104);
+    e.style.fontSize = '16px';
+    const mk = lage(h('div', 'd-farbmarke', ebene), lx - 20, 104 + 9 - hh / 2, 14, hh);
+    mk.style.background = f; mk.style.opacity = String(op);
+    lx -= 34;
+    blendeEin(o, e, 400, 360); blendeEin(o, mk, 400, 360);
+  }
+}
+
+BAU.optimizer = (o, m, T) => {
+  const P = ORT.plan;
+  const n = o.reihe;
+  if (m.gueltig) {
+    const t = lage(h('div', 'd-klein', ebene, `Plan · nächste ${Math.max(1, Math.round(m.schaubild.hMax))} Stunden`), OP.X - 72, 104);
+    auf(o, t, 240, 10);
+    optSchaubild(o, m.schaubild, T);
+    const strich = lage(h('div', 'd-strich', ebene), 40, 520, 1200);
+    o.aus.push(strich);
+    blendeEin(o, strich, 420, 400);
+    // Kennzahlen in einer Reihe, darunter der tiefste Stand des Akkus
+    [['pv', 40], ['verbrauch', 236], ['bezug', 432], ['einspeisung', 640]].forEach(([k, x]) => n.push(wert(o, ebene, x, 548, m.werte[k], { gr: 40, schluessel: k })));
+    n.push(wert(o, ebene, 40, 652, m.werte.akkuTief, { gr: 40, schluessel: 'akkuTief' }));
+    // Als Nächstes: Uhrzeit hell, Satz grau-weiß
+    n.push(lage(h('div', 'd-klein inhalt', ebene, m.naechstes.length ? 'Als Nächstes' : 'Als Nächstes: nichts Besonderes'), 860, 548));
+    m.naechstes.forEach((x, i) => {
+      const z = lage(h('div', 'd-zeilenname inhalt', ebene, x.zeit), 860, 586 + i * 36);
+      z.style.fontSize = '21px';
+      const st = lage(h('div', 'd-klein inhalt', ebene, x.satz), 960, 586 + i * 36);
+      st.style.color = '#cfcfcf'; st.style.fontSize = '21px';
+      n.push(z, st);
+    });
+  } else {
+    // ruhige Fassung: „kein Plan“ und der Grund in einem Satz
+    const k = lage(h('div', 'd-zeilenname d-mittig inhalt', ebene, 'kein Plan'), 240, 250, 800);
+    k.style.fontSize = '44px'; k.style.color = GRAU; k.style.lineHeight = '1.25';
+    n.push(k);
+    const g = lage(h('div', 'd-klein d-mittig inhalt', ebene, m.grund), 240, 320, 800);
+    g.style.lineHeight = '1.3';
+    n.push(g);
+  }
+  const z = lage(h('div', 'd-meldung', ebene, m.zeile), 640, 770, 600);
+  z.style.textAlign = 'right';
+  o.felder.zeile = { text: z };
+  blendeEin(o, z, 700, 400);
+  return { ursprung: { x: P.px + P.pw / 2, y: P.py + P.ph / 2 } };
 };
 
 // ---------- Öffnen, Mitlaufen und Schließen
@@ -1297,6 +1448,7 @@ function auffrischen() {
     if (f.zl && werte[k]) setzeWert(f, werte[k]);
   }
   if (o.felder.meldung && o.felder.meldung.text.textContent !== m.meldung) o.felder.meldung.text.textContent = m.meldung;
+  if (o.felder.zeile && o.felder.zeile.text.textContent !== m.zeile) o.felder.zeile.text.textContent = m.zeile;
   if (o.felder.betriebsart) o.felder.betriebsart.text.firstChild.textContent = m.betriebsart;
 }
 
@@ -1359,6 +1511,9 @@ function treffer(p) {
     const k = T.knoten[id];
     if (Math.hypot(p.x - k.x, p.y - k.y) <= 80 && RINGE[id]) { oeffne(RINGE[id], null, false); return; }
   }
+  // ganzer Block „Optimizer“ rechts in der Übersicht
+  const P = ORT.plan;
+  if (p.x >= P.x0 - 10 && p.x <= P.x1 + 20 && p.y >= P.y0 && p.y <= P.y1) { oeffne('optimizer', null, false); return; }
   const autos = Array.isArray(stand.autos) ? stand.autos : [];
   for (let i = 0; i < ORT.autoY.length; i++) {
     const y = ORT.autoY[i];

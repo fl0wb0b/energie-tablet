@@ -94,3 +94,24 @@ test('Wetter im Kopf öffnet die Wetter-Ansicht (Tippfläche aus dem Umriss); da
   const stern = ohneKommentare(lies('stern.mjs'));
   assert.match(stern, /export function kopfWetter\(\)/);
 });
+
+test('Optimizer-Ansicht: bewegt nur transform und opacity (Rahmen wächst, Daten zeichnen sich von links), keine Zeitgeber; Tippen auf den ganzen Block öffnet sie', () => {
+  const js = ohneKommentare(lies('detail.mjs'));
+  const von = js.indexOf('function optSchaubild(');
+  const bis = js.indexOf('function kopfzeile(');
+  assert.ok(von > 0 && bis > von, 'Abschnitt Optimizer gefunden');
+  const teil = js.slice(von, bis);
+  assert.match(teil, /BAU\.optimizer = /);
+  const bewegt = teil.split('\n').filter((z) => /\b(anim|schleife|umkehrbar)\(o,|\.animate\(/.test(z));
+  assert.ok(bewegt.length >= 3, `${bewegt.length} Zeilen mit Bewegung`);
+  for (const [, frames] of teil.matchAll(/(?:anim|schleife|umkehrbar)\(o, [^,]+, (\[[\s\S]*?\])\s*,\s*\{/g)) {
+    for (const [, k] of frames.matchAll(/[{,]\s*([A-Za-z]+)\s*:/g)) assert.ok(['transform', 'opacity', 'offset'].includes(k), `${k} in ${frames}`);
+  }
+  for (const verboten of [/filter/, /stroke-dashoffset/, /requestAnimationFrame/, /setInterval/, /setTimeout/, /innerHTML/]) assert.doesNotMatch(teil, verboten);
+  // Tippfläche: ganzer Block aus ORT.plan, öffnet „optimizer“
+  const t = js.slice(js.indexOf('function treffer('), js.indexOf('let unten = null;'));
+  assert.match(t, /const P = ORT\.plan;\s*if \(p\.x >= P\.x0 - 10 && p\.x <= P\.x1 \+ 20 && p\.y >= P\.y0 && p\.y <= P\.y1\) \{ oeffne\('optimizer', null, false\); return; \}/);
+  // die Übersicht verbirgt beim Öffnen ihren Block (Gruppe aus stern.mjs)
+  assert.match(teil, /o\.verbergen\.push\(T\.plan\.g\)/);
+  assert.match(lies('stern.mjs'), /plan: \{ g: S\.opt \}/);
+});

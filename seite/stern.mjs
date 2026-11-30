@@ -64,7 +64,9 @@ const text = (e, s) => { if (e.textContent !== s) e.textContent = s; };
 let S = null; // Zustand des aufgebauten Bildes
 
 // Für die Detailansichten: Lage der Ringe und Autos (Entwurfsfläche) und die Elemente, die beim Öffnen verschwinden
-export const ORT = { M, R, r, autoX: 778, autoY: AUTO_Y, autoB: AUTO_B, autoH: AUTO_H, autoRechts: X1 };
+export const ORT = { M, R, r, autoX: 778, autoY: AUTO_Y, autoB: AUTO_B, autoH: AUTO_H, autoRechts: X1,
+  // Block „Optimizer“ (Tippfläche) und das kleine Schaubild darin
+  plan: { x0: X0, y0: 436, x1: X1, y1: 696, px: PX, py: PY, pw: PW, ph: PH } };
 export function teile() {
   if (!S) return null;
   const knoten = {};
@@ -72,7 +74,7 @@ export function teile() {
     const k = S.knoten[id];
     knoten[id] = { x: k.x, y: k.y, g: k.g, ring: [k.kreis, k.bild] };
   }
-  return { knoten, autos: S.autos.map((a) => ({ g: a.g, bild: a.bild })) };
+  return { knoten, autos: S.autos.map((a) => ({ g: a.g, bild: a.bild })), plan: { g: S.opt } };
 }
 
 export function aufbau(svg) {
@@ -143,11 +145,12 @@ export function aufbau(svg) {
   S.autoText = AUTO_Y.map((y) => autoZeile(y));
   el('line', { x1: X0, y1: 428, x2: X1, y2: 428, stroke: '#222', 'stroke-width': 2 }, svg);
 
-  // ---------- Optimizer
-  txt(X0, 462, 'Optimizer', { 'font-size': 22, fill: GRAU }, svg);
-  S.stunden = txt(X1, 462, '', { 'font-size': 17, fill: '#5f5f5f', 'text-anchor': 'end' }, svg);
-  S.plan = el('g', {}, svg);
-  S.kein = txt(X0, 520, 'kein Plan', { 'font-size': 20, fill: GRAU, visibility: 'hidden' }, svg);
+  // ---------- Optimizer (ganzer Block als eine Gruppe: Tippfläche öffnet die Ansicht „Optimizer“, die ihn dabei verbirgt)
+  S.opt = el('g', {}, svg);
+  txt(X0, 462, 'Optimizer', { 'font-size': 22, fill: GRAU }, S.opt);
+  S.stunden = txt(X1, 462, '', { 'font-size': 17, fill: '#5f5f5f', 'text-anchor': 'end' }, S.opt);
+  S.plan = el('g', {}, S.opt);
+  S.kein = txt(X0, 520, 'kein Plan', { 'font-size': 20, fill: GRAU, visibility: 'hidden' }, S.opt);
   el('line', { x1: X0, y1: 700, x2: X1, y2: 700, stroke: '#222', 'stroke-width': 2 }, svg);
   S.temp = el('g', {}, svg);
 
@@ -604,7 +607,8 @@ function zeichnePlan(m) {
   const xz = (t) => PX + grenz(t, 0, H) / H * PW;
   const sonne = Array.isArray(p.sonne) ? p.sonne : [];
   const soc = Array.isArray(p.soc) ? p.soc : [];
-  const mx = Math.max(3000, ...sonne.map((z) => z[1]));
+  let mx = 3000; // Schleife statt Math.max(...)
+  for (const z of sonne) if (z[1] > mx) mx = z[1];
   const ys = (w) => PY + PH - w / mx * PH;
   const yp = (v) => PY + PH - v / 100 * PH;
   (p.marken || []).forEach((mk) => {

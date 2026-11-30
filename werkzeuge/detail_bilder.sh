@@ -5,7 +5,7 @@
 # detail_oeffnen.mp4 (Übersicht → Speicher → zurück → Auto → zurück, 8 s), räumt auf.
 # Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
 #         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
-#         wd: Wetter mit Wetterdienst, wd_*.png)
+#         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -118,6 +118,17 @@ wd() {
   ls -l "$AUS"/wd_*.png
 }
 
+# Ansicht „Optimizer“ (Vorlagen stand_op mit erdachtem Plan, stand_op_ohne_plan: Berechnung älter als eine Stunde)
+op() {
+  local P="${1:-op}"
+  bild "$AUS/${P}_ansicht.png" "/?vorlage=stand_op&zeige=optimizer#t=4" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/${P}_ansicht_768.png" "/?vorlage=stand_op&zeige=optimizer#t=4" 1 & b1=$!
+  bild "$AUS/${P}_ohne_plan.png" "/?vorlage=stand_op_ohne_plan&zeige=optimizer#t=4" 2 & b2=$!
+  bild "$AUS/${P}_uebersicht.png" "/?vorlage=stand_op#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  ls -l "$AUS"/"${P}"_*.png
+}
+
 # Bereich „Schalten“ (Vorlagen stand_schalten*, Klingel an / aus, ohne Verbindung)
 sch() {
   local S="vorlage=stand_schalten"
@@ -179,6 +190,7 @@ case "${1:-alles}" in
   wz) wz ;;
   sch) sch ;;
   wd) wd ;;
+  op) op ;;
   schfilm) schfilm ;;
   bild) bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;

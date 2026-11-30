@@ -261,7 +261,7 @@ function mitWetter(ueber = {}) {
 test('Wetter jetzt: Temperatur groß mit Wort und Symbol wie im Kopf, Luftfeuchte, Wind, Taupunkt, Bewölkung; alt grau', async () => {
   const { baueDetail, ARTEN } = await M();
   assert.ok(ARTEN.includes('wetter'));
-  assert.equal(ARTEN.length, 8);
+  assert.equal(ARTEN.length, 9, 'mit optimizer');
   const m = baueDetail(mitWetter(), 'wetter');
   assert.equal(m.art, 'wetter'); assert.equal(m.titel, 'Wetter');
   assert.deepEqual(m.himmel, { art: 'wolkig', tag: true });
@@ -487,4 +487,86 @@ test('Wetterdienst je Tag: sieben Spalten mit Symbol, höchste in ihrer Farbe, t
   const { form } = await M();
   const anders = mitDienst(); anders.detail.wetter.tage[3].code = 0;
   assert.notEqual(form(baueDetail(anders, 'wetter')), form(m));
+});
+
+test('Speicher, PV, Netz: sehr lange Verläufe (200 000 Punkte) ohne Math.max(...) – werfen nicht', async () => {
+  const { baueDetail, hoechster } = await M();
+  assert.equal(hoechster([3, 9, 1]), 9);
+  assert.equal(hoechster([], (x) => x), -Infinity);
+  const a = kopie(st);
+  const lang = Array.from({ length: 200000 }, (_, i) => [i * 0.0001, i % 100]);
+  a.detail.speicher.verlauf = lang;
+  a.detail.pv.verlauf = lang.map(([h, w]) => [h, w * 50]);
+  a.detail.netz.preise = Array.from({ length: 200000 }, (_, i) => [i * 0.0001, i * 0.0001 + 0.0001, 20 + (i % 7)]);
+  assert.equal(baueDetail(a, 'speicher').verlauf.ymax, 100);
+  assert.ok(baueDetail(a, 'pv').verlauf.ymax >= 4.95);
+  assert.ok(baueDetail(a, 'netz').verlauf.ymax >= 26);
+});
+
+// ---------- Optimizer
+const { JETZT: OJ, H: OH, plan: oPlan, abend: oAbend } = require('./hilfen_optimizer.js');
+function mitOptimizer(o) {
+  const a = kopie(st);
+  a.t = OJ;
+  a.detail.optimizer = o === undefined ? require('../src/optimizer.js').baue(oPlan(oAbend(), { updated: OJ - 4 * 60000 }), OJ, ['Model 3']) : o;
+  return a;
+}
+
+test('Optimizer: Kennzahlen mit Kosten und Erlös, Akku tiefster mit Zeit, „Als Nächstes“, Zeile mit Zeit und Strategie', async () => {
+  const { baueDetail, ARTEN, wunsch } = await M();
+  assert.ok(ARTEN.includes('optimizer'));
+  assert.deepEqual(wunsch('optimizer'), [{ art: 'optimizer' }]);
+  const m = baueDetail(mitOptimizer(), 'optimizer');
+  assert.equal(m.titel, 'Optimizer');
+  assert.equal(m.gueltig, true);
+  const w = m.werte;
+  assert.deepEqual([w.pv.zahl, w.pv.einheit, w.pv.name], ['10,0', 'kWh', 'PV erwartet']);
+  assert.deepEqual([w.verbrauch.zahl, w.verbrauch.name], ['12,8', 'Verbrauch erwartet']);
+  assert.deepEqual([w.bezug.zahl, w.bezug.name, w.bezug.pfeil, w.bezug.pfeilFarbe], ['21,0', 'Netzbezug · 4,19 €', '↓', ORANGE]);
+  assert.deepEqual([w.einspeisung.zahl, w.einspeisung.name, w.einspeisung.pfeil, w.einspeisung.pfeilFarbe], ['4,0', 'Einspeisung · 0,32 €', '↑', GRUEN]);
+  assert.deepEqual([w.akkuTief.zahl, w.akkuTief.einheit, w.akkuTief.name], ['20', '%', 'Akku tiefster · 22:00']);
+  assert.deepEqual(m.naechstes.map((x) => x.zeit), ['22:00', 'Mo 01:00', 'Mo 02:00', 'Mo 10:00', 'Mo 11:00']);
+  assert.equal(m.naechstes[1].satz, 'Model 3 lädt bis 02:00');
+  assert.equal(m.zeile, 'berechnet 18:56 · erst laden, dann einspeisen · erst entladen, dann beziehen');
+});
+
+test('Optimizer Schaubild: PV und Verbrauch in kW, Akku und Auto in %, Netz je Schritt, Preis als Stufen, günstige Zeiten, Nacht', async () => {
+  const { baueDetail } = await M();
+  const v = baueDetail(mitOptimizer(), 'optimizer').schaubild;
+  assert.equal(v.hMax, 18);
+  assert.equal(v.pv[0][0], 0);
+  assert.equal(v.pv[v.pv.length - 1][0], 18);
+  assert.ok(v.pv.some((p) => p[1] === 4));
+  assert.ok(v.last.every((p) => p[1] >= 0.6 && p[1] <= 0.8));
+  assert.deepEqual(v.akku[0], [0, 80]);
+  assert.equal(v.autos.length, 1);
+  assert.equal(v.autos[0].name, 'Model 3');
+  assert.match(v.autos[0].farbe, /^#[0-9a-f]{6}$/);
+  assert.deepEqual(v.autos[0].punkte[0], [0, 50]);
+  assert.deepEqual(v.netz[6], { von: 6, bis: 7, bezug: 11.8, einspeisung: 0 });
+  assert.deepEqual(v.preis[0], [0, 1, 30]);
+  assert.ok(v.kwMax >= 4 && v.netzMax >= 11.8);
+  assert.deepEqual([v.preisMin, v.preisMax], [18, 30]);
+  // günstig: Preise im unteren Fünftel der Spanne (18 bis 20,4 ct)
+  assert.ok(v.guenstig.length >= 1);
+  assert.equal(v.guenstig[0][0], 6);
+  // Nacht: ohne PV von jetzt bis 09:00
+  assert.deepEqual(v.nacht[0], [0, 14]);
+  assert.ok(v.marken.some((x) => x[1] === 'Mo'));
+});
+
+test('Optimizer ohne Plan: ruhige Fassung mit Grund; Aufbau ändert sich nicht mit den Zahlen', async () => {
+  const { baueDetail, form } = await M();
+  const o = require('../src/optimizer.js');
+  const k = baueDetail(mitOptimizer(o.leer('Berechnung älter als eine Stunde')), 'optimizer');
+  assert.deepEqual([k.gueltig, k.grund, k.schaubild, k.naechstes], [false, 'Berechnung älter als eine Stunde', null, []]);
+  const n = baueDetail(mitOptimizer(null), 'optimizer');
+  assert.deepEqual([n.gueltig, n.grund], [false, 'evcc meldet kein Ergebnis']);
+  const m = baueDetail(mitOptimizer(), 'optimizer');
+  assert.notEqual(form(k), form(m));
+  const anders = mitOptimizer(); anders.detail.optimizer.kennzahlen.pv_kwh = 3;
+  assert.equal(form(baueDetail(anders, 'optimizer')), form(m), 'andere Zahl: gleicher Aufbau');
+  // kaputte Reihen: kein Schaubild, kein Wurf
+  const kaputt = mitOptimizer(); kaputt.detail.optimizer.reihen.h = 'x';
+  assert.equal(baueDetail(kaputt, 'optimizer').gueltig, false);
 });

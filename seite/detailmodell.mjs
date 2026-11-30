@@ -5,7 +5,7 @@
 import { FARBE, zahl, baue as baueUebersicht, wetter as wetterKopf, wmo, tempFarbe } from './modell.mjs';
 
 export const STRICH = '–';
-export const ARTEN = ['auto', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter'];
+export const ARTEN = ['auto', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter', 'optimizer'];
 const SCHWELLE_W = 60;
 const TAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const TAG_LANG = ['Sonntag', 'Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag'];
@@ -74,6 +74,13 @@ export function achse(hoch, { min = 0, schritte = [0.5, 1, 2, 5, 10, 20, 50, 100
   return { ymax: Math.ceil(ziel / s) * s, schritt: s };
 }
 
+// Höchster Wert einer Liste (Schleife statt Math.max(...): kein RangeError bei sehr langen Listen); leer: -Infinity
+export function hoechster(liste, wert = (x) => x) {
+  let h = -Infinity;
+  for (const x of liste) { const v = wert(x); if (v > h) h = v; }
+  return h;
+}
+
 // Höchster und tiefster Punkt (erster bei Gleichstand)
 function extreme(punkte) {
   let iH = 0;
@@ -94,7 +101,7 @@ function speicher(stand, d) {
   const verlauf = Array.isArray(sp.verlauf) && sp.verlauf.length > 1 ? sp.verlauf : null;
   let v = null;
   if (verlauf) {
-    const hoch = Math.max(...verlauf.map((p) => p[1]));
+    const hoch = hoechster(verlauf, (p) => p[1]);
     const ymax = Math.min(100, Math.max(40, Math.ceil((hoch * 1.35) / 20) * 20));
     const { iH, iT } = extreme(verlauf);
     const b = (i, art) => ({ i, zahl: String(Math.round(verlauf[i][1])), einheit: '%', name: `${art} · ${uhr(stand.t + verlauf[i][0] * 3600e3, stand.t)}` });
@@ -167,7 +174,7 @@ function pv(stand, d) {
   const punkte = Array.isArray(p.verlauf) && p.verlauf.length > 1 ? p.verlauf.map(([h, w]) => [h, w / 1000]) : null;
   let v = null;
   if (punkte) {
-    const { ymax, schritt } = achse(Math.max(...punkte.map((q) => q[1])), { min: 1 });
+    const { ymax, schritt } = achse(hoechster(punkte, (q) => q[1]), { min: 1 });
     const { iH } = extreme(punkte);
     v = {
       titel: 'Erzeugung · nächste 30 Stunden', punkte, hMax: 30, ymax, schritt, achse: (x) => `${zahl(x, schritt < 1 ? 1 : 0)} kW`, stufen: false,
@@ -200,7 +207,7 @@ function netz(stand, d) {
     // Stufen: je Abschnitt ein waagrechtes Stück
     const punkte = [];
     for (const [von, bis, ct] of preise) punkte.push([von, ct], [bis, ct]);
-    const { ymax, schritt } = achse(Math.max(...preise.map((p) => p[2])), { min: 10, schritte: [5, 10, 20, 50] });
+    const { ymax, schritt } = achse(hoechster(preise, (p) => p[2]), { min: 10, schritte: [5, 10, 20, 50] });
     const b = [];
     const finde = (x) => (x ? punkte.findIndex((p) => p[0] === x.h && p[1] === x.ct) : -1);
     const iG = finde(n.guenstig);
@@ -449,6 +456,88 @@ function wetter(stand, d) {
   };
 }
 
+// ---------- Optimizer
+export const AUTO_FARBEN = ['#9cc8ff', '#d9b8ff', '#ffd59a', '#b5f0d0'];
+const GUENSTIG_ANTEIL = 0.2; // wie die Übersicht (src/plan.js): unteres Fünftel der Spanne, mindestens 2 ct unter dem teuersten
+const GUENSTIG_ABSTAND_CT = 2;
+const NACHT_W = 10;
+const r3 = (x) => Math.round(x * 1000) / 1000;
+const r2 = (x) => Math.round(x * 100) / 100;
+// zusammenhängende Bereiche [von, bis] zusammenfassen
+function fasse(liste) {
+  const aus = [];
+  for (const [v, b] of liste) { const l = aus[aus.length - 1]; if (l && v <= l[1] + 1e-6) l[1] = Math.max(l[1], b); else aus.push([v, b]); }
+  return aus;
+}
+// Linie je Schritt: Mitte des Schritts, dazu Anfang und Ende der Achse (Wert des ersten bzw. letzten Schritts)
+function mitten(h, d, werte, f = (x) => x) {
+  const p = [];
+  for (let i = 0; i < h.length; i++) if (istZahl(werte[i])) p.push([r3(h[i] + d[i] / 2), r2(f(werte[i]))]);
+  if (!p.length) return [];
+  return [[r3(h[0]), p[0][1]], ...p, [r3(h[h.length - 1] + d[d.length - 1]), p[p.length - 1][1]]];
+}
+// Stand je Schrittbeginn (Ladestand), dazu das Ende
+function anfaenge(h, d, werte) {
+  const p = [];
+  for (let i = 0; i < h.length; i++) if (istZahl(werte[i])) p.push([r3(h[i]), werte[i]]);
+  if (p.length) p.push([r3(h[h.length - 1] + d[d.length - 1]), p[p.length - 1][1]]);
+  return p;
+}
+const einRund = (x) => { for (const s of [1, 2, 3, 5, 8, 10, 12, 15, 20, 25, 30, 40, 50]) if (x <= s) return s; return Math.ceil(x / 50) * 50; };
+
+function optimizer(stand, d) {
+  const o = d && istObjekt(d.optimizer) ? d.optimizer : null;
+  const r = o && istObjekt(o.reihen) ? o.reihen : null;
+  const gueltig = !!o && o.gueltig === true && !!r && Array.isArray(r.h) && r.h.length > 0 && ['d', 'pv', 'verbrauch', 'bezug', 'einspeisung', 'preis_ct', 'akku_pct']
+    .every((k) => Array.isArray(r[k]) && r[k].length === r.h.length);
+  const m = { art: 'optimizer', titel: 'Optimizer', gueltig, grund: null, schaubild: null, naechstes: [], zeile: '', werte: {} };
+  if (!gueltig) {
+    m.grund = o && typeof o.grund === 'string' && o.grund !== '' ? o.grund : 'evcc meldet kein Ergebnis';
+    return m;
+  }
+  const { h, d: dd } = r;
+  const n = h.length;
+  const hMax = istZahl(o.ende_h) ? o.ende_h : r3(h[n - 1] + dd[n - 1]);
+  const pv = mitten(h, dd, r.pv, (w) => w / 1000);
+  const last = mitten(h, dd, r.verbrauch, (w) => w / 1000);
+  const netzSchritte = h.map((x, i) => ({ von: r3(x), bis: r3(x + dd[i]), bezug: istZahl(r.bezug[i]) ? r2(r.bezug[i] / 1000) : 0, einspeisung: istZahl(r.einspeisung[i]) ? r2(r.einspeisung[i] / 1000) : 0 }));
+  const preis = [];
+  let pMin = Infinity; let pMax = -Infinity;
+  h.forEach((x, i) => { const c = r.preis_ct[i]; if (!istZahl(c)) return; preis.push([r3(x), r3(x + dd[i]), c]); if (c < pMin) pMin = c; if (c > pMax) pMax = c; });
+  let guenstig = [];
+  if (preis.length && pMax - pMin >= GUENSTIG_ABSTAND_CT) {
+    const grenze = pMin + GUENSTIG_ANTEIL * (pMax - pMin);
+    guenstig = fasse(preis.filter((p) => p[2] <= grenze + 1e-9 && p[2] <= pMax - GUENSTIG_ABSTAND_CT + 1e-9).map((p) => [p[0], p[1]]));
+  }
+  const nacht = fasse(h.map((x, i) => (istZahl(r.pv[i]) && r.pv[i] <= NACHT_W ? [r3(x), r3(x + dd[i])] : null)).filter(Boolean));
+  const autos = (Array.isArray(o.autos) ? o.autos : []).filter((a) => istObjekt(a) && Array.isArray(a.soc_pct)).slice(0, AUTO_FARBEN.length)
+    .map((a, i) => ({ name: String(a.name || 'Auto'), farbe: AUTO_FARBEN[i], punkte: anfaenge(h, dd, a.soc_pct.slice(0, n)) }))
+    .filter((a) => a.punkte.length > 1);
+  m.schaubild = {
+    hMax, pv, last, akku: anfaenge(h, dd, r.akku_pct), autos, netz: netzSchritte, preis, guenstig, nacht,
+    kwMax: achse(Math.max(hoechster(pv, (p) => p[1]), hoechster(last, (p) => p[1]), 0), { min: 1, schritte: [1, 2, 5, 10, 20] }).ymax,
+    netzMax: einRund(Math.max(1, hoechster(netzSchritte, (x) => Math.max(x.bezug, x.einspeisung)))),
+    preisMin: preis.length ? pMin : null, preisMax: preis.length ? pMax : null,
+    marken: marken(stand.t, hMax),
+  };
+  const k = istObjekt(o.kennzahlen) ? o.kennzahlen : {};
+  const eur = (x) => (istZahl(x) ? ` · ${zahl(x, 2)} €` : '');
+  const kwh1 = (x) => (istZahl(x) ? zahl(x, 1) : null);
+  const tief = o.akku && istObjekt(o.akku.tief) && istZahl(o.akku.tief.pct) ? o.akku.tief : null;
+  m.werte = {
+    pv: wert(kwh1(k.pv_kwh), 'kWh', 'PV erwartet'),
+    verbrauch: wert(kwh1(k.verbrauch_kwh), 'kWh', 'Verbrauch erwartet'),
+    bezug: wert(kwh1(k.bezug_kwh), 'kWh', `Netzbezug${eur(k.kosten_eur)}`, { pfeil: '↓', pfeilFarbe: FARBE.nimmt }),
+    einspeisung: wert(kwh1(k.einspeisung_kwh), 'kWh', `Einspeisung${eur(k.erloes_eur)}`, { pfeil: '↑', pfeilFarbe: FARBE.gibt }),
+    akkuTief: wert(tief ? String(Math.round(tief.pct)) : null, '%', tief ? `Akku tiefster · ${uhr(stand.t + tief.h * 3600e3, stand.t)}` : 'Akku tiefster'),
+  };
+  m.naechstes = (Array.isArray(o.ereignisse) ? o.ereignisse : []).filter((e) => istObjekt(e) && typeof e.zeit === 'string' && typeof e.satz === 'string')
+    .slice(0, 5).map((e) => ({ zeit: e.zeit, satz: e.satz }));
+  const st = istObjekt(o.strategie) ? [o.strategie.laden, o.strategie.entladen].filter((x) => typeof x === 'string' && x !== '') : [];
+  m.zeile = [istZahl(o.berechnet) ? `berechnet ${uhr(o.berechnet, stand.t)}` : null, ...st].filter(Boolean).join(' · ');
+  return m;
+}
+
 // Tippfläche des Wetters im Kopf aus dessen Umriss (Bühnenmaß): so breit wie Symbol, Temperatur und Wort zusammen
 // (mit Rand), so hoch wie der Kopf (84 px); ohne Wetter im Kopf null
 export function tippflaeche(r) {
@@ -469,6 +558,7 @@ export function baueDetail(stand, art, arg) {
   else if (art === 'haus') m = haus(s, d);
   else if (art === 'auto') m = auto(s, d, arg);
   else if (art === 'wetter') m = wetter(s, d);
+  else if (art === 'optimizer') m = optimizer(s, d);
   if (!m) return null;
   const meldungen = Array.isArray(s.meldungen) ? s.meldungen : [];
   m.meldung = typeof meldungen[0] === 'string' ? meldungen[0] : '';
@@ -486,11 +576,12 @@ export function form(m) {
     p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
     f: [m.felder ? m.felder.join() : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true],
     zl: m.zellen === true, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => [t.name, t.art, t.regen ? t.regen.text : null]) : null,
+    og: m.art === 'optimizer' ? [m.gueltig, m.grund, m.schaubild ? [m.schaubild.hMax, m.schaubild.pv.length, m.schaubild.autos.map((a) => a.name), m.schaubild.guenstig, m.schaubild.nacht] : null, m.naechstes.map((x) => x.zeit + x.satz)] : null,
     vb: m.verlauf && m.verlauf.balken ? m.verlauf.balken.liste.map((b) => [b.von, b.mm, b.p, b.schnee]) : null, vf: m.verlauf ? m.verlauf.farbig === true : null,
   });
 }
 
-// ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | netz | wallbox | wall | haus | wetter | schalten | auto:<Name>
+// ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | netz | wallbox | wall | haus | wetter | optimizer | schalten | auto:<Name>
 // Bühne 1280 × 800 in die sichtbare Fläche einpassen. Die Quellen (window.innerWidth, visualViewport, 100vw-Messlatte,
 // clientWidth) können sich im WebView von Fully widersprechen (am Tablet meldete eine davon 1280 statt 768, die Seite war
 // nur zu einem Teil zu sehen): es gilt je Richtung die kleinste brauchbare Angabe, ohne Angabe die Entwurfsgröße.
