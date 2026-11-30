@@ -6,7 +6,7 @@
 # Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
 #         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
 #         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png; au: dieselben mit Autarkie als au_*.png;
-#         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png)
+#         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png; wb: Wallbox steuern, wb_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -173,6 +173,19 @@ sch() {
   ls -l "$AUS"/sch_*.png
 }
 
+# Wallbox steuern (Vorlagen stand_wb*: EV Charger „Smart“ mit Ladeziel, Garage „Aus“; „Schnell“ aktiv; gesperrt), wb_*.png
+wb() {
+  bild "$AUS/wb_ansicht.png" "/?vorlage=stand_wb&zeige=wallbox#t=4" 0 & b0=$!
+  bild "$AUS/wb_schnell.png" "/?vorlage=stand_wb_schnell&zeige=wallbox#t=4" 1 & b1=$!
+  bild "$AUS/wb_unterwegs.png" "/?vorlage=stand_wb&zeige=wallbox&unterwegs=Garage@4#t=4.5" 2 & b2=$!
+  FENSTER=768,480 bild "$AUS/wb_ansicht_768.png" "/?vorlage=stand_wb&zeige=wallbox#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/wb_gesperrt.png" "/?vorlage=stand_wb_gesperrt&zeige=wallbox#t=4" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/wb_schnell_768.png" "/?vorlage=stand_wb_schnell&zeige=wallbox#t=4" 1 & b1=$!
+  wait $b0 $b1
+  ls -l "$AUS"/wb_*.png
+}
+
 # Film: Übersicht → Schalten (0,5 s) → Klingel antippen (2,2 s, unterwegs) → bestätigt (3,4 s) → zurück (4,6 s), 6 s
 schfilm() {
   local FPS=30 N=180 D="$TMP/schfilm"
@@ -218,6 +231,7 @@ case "${1:-alles}" in
   alles) bilder; film ;;
   wz) wz ;;
   sch) sch ;;
+  wb) sleep 4; wb ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;
