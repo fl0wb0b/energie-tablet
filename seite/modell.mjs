@@ -110,6 +110,14 @@ export function wmo(code) {
   return e ? { art: e[1], wort: e[2] } : null;
 }
 
+// Kopf: Wetter (rechts neben dem Datum) und „Strom“ (mit Schalt-Knopf weiter links) dürfen sich nie überdecken. Reicht das Wort
+// des Wetters (rechter Rand in px) näher als KOPF_LUECKE an den linken Rand von „Strom“, entfällt das Wort. Ohne Messung bleibt es.
+export const KOPF_LUECKE = 16;
+export function wetterWortPasst(wetterRechts, preisLinks) {
+  if (!Number.isFinite(wetterRechts) || !Number.isFinite(preisLinks)) return true;
+  return wetterRechts <= preisLinks - KOPF_LUECKE;
+}
+
 // Farbe nach Temperatur: bis 0 °C kühles Blau, um 10 °C Grün, ab 20 °C Orange, dazwischen weich; ohne Wert Grau
 export const TEMP_FARBEN = [[0, '#4a90d9'], [10, '#69c350'], [20, '#f5a93b']];
 const rgb = (f) => [1, 3, 5].map((i) => parseInt(f.slice(i, i + 2), 16));

@@ -282,3 +282,17 @@ test('Fußzeile: ohne Meldung klein „Autarkie heute 72 %“ (Meldungen haben V
   s.autarkie_heute = 1.7;
   assert.equal(baue(s).fusszeile, '');
 });
+
+test('Kopf: das Wetter-Wort entfällt, wenn es an „Strom“ heranreicht (Symbol und Temperatur bleiben)', async () => {
+  const { wetterWortPasst, KOPF_LUECKE } = await import('../seite/modell.mjs');
+  assert.equal(KOPF_LUECKE, 16);
+  assert.equal(wetterWortPasst(1000, 1037), true);
+  assert.equal(wetterWortPasst(1021, 1037), true, 'genau die Lücke');
+  assert.equal(wetterWortPasst(1022, 1037), false);
+  assert.equal(wetterWortPasst(1140, 1037), false, '„−12,5° gefrierender Regen“ neben „Strom“ mit Schalt-Knopf');
+  for (const x of [[NaN, 1000], [1000, undefined], [null, null]]) assert.equal(wetterWortPasst(...x), true, 'ohne Messung bleibt das Wort');
+  // Die Seite misst nach dem Setzen von Wort und Lage von „Strom“ und nutzt dafür diese Funktion
+  const stern = fs.readFileSync(path.join(__dirname, '..', 'seite', 'stern.mjs'), 'utf8').replace(/\/\/[^\n]*/g, '');
+  assert.match(stern, /wetterWortPasst\(/);
+  assert.ok(stern.indexOf("setze(S.preisText, 'x'") < stern.indexOf('zeichneWetter(m);'), 'erst die Lage von „Strom“, dann das Wetter');
+});

@@ -1,6 +1,6 @@
 // Zeichnung: baut das SVG einmal auf (aufbau) und zeichnet ein Anzeigemodell hinein (zeichne).
 // Kein Abruf, keine Bewegung. Maße, Farben und Symbole wie im Prototyp (entwurf_stern.html).
-import { FARBE } from './modell.mjs';
+import { FARBE, wetterWortPasst } from './modell.mjs';
 import * as B from './bewegung.mjs';
 import { KNOPF, PREIS_X } from './schaltmodell.mjs';
 import * as AbfallKopf from './abfallkopf.mjs';
@@ -304,6 +304,13 @@ function zeichneWetter(m) {
   setze(W.t, 'fill', w.alt ? GRAU : WEISS);
   text(W.temp, w.temp);
   text(W.wort, w.wort);
+  // Platz bis „Strom“ messen (Lage von „Strom“ ist schon gesetzt); passt das Wort nicht, entfällt es
+  let passt = true;
+  try {
+    const b = W.t.getBBox(); const p = S.preisText.getBBox();
+    passt = !(b.width > 0 && p.width > 0) || wetterWortPasst(b.x + b.width, p.x);
+  } catch { passt = true; }
+  if (!passt) text(W.wort, '');
 }
 
 // Nur der Kopf (Wetter): solange eine Detailansicht die Übersicht ganz verdeckt

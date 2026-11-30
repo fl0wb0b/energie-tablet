@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Standbilder und Film der Detailansichten: startet den Dienst nur auf 127.0.0.1 mit der Nachbildung der Quellen
-# (HTTP für WP-App, TeslaBtle und den Wetterdienst, Broker für evcc und die Wärmepumpe; nichts aus dem Netz) und VORLAGEN=1,
+# (HTTP für WP-App, TeslaBtle, den Wetterdienst, den Verlauf von evcc und den Abfallkalender, Broker für evcc und die Wärmepumpe; nichts aus dem Netz) und VORLAGEN=1,
 # macht mit Firefox ohne Fenster die Bilder aus den Vorlagen stand_detail / stand_detail_ohne_plan und den Film
 # detail_oeffnen.mp4 (Übersicht → Speicher → zurück → Auto → zurück, 8 s), räumt auf.
 # Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
 #         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
-#         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png; au: dieselben mit Autarkie als au_*.png)
+#         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png; au: dieselben mit Autarkie als au_*.png;
+#         zs: zusammengeführter Stand, zs_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -131,6 +132,23 @@ op() {
   ls -l "$AUS"/"${P}"_*.png
 }
 
+# Zusammengeführter Stand: Übersicht aus dem laufenden Dienst mit der Nachbildung (Abfall-Hinweis, Wetter in Farbe, Schalt-Knopf,
+# Autarkie in der Fußzeile), dazu die Ansichten Wetter, Optimizer, Räume, Abfall und Schalten aus ihren Vorlagen und der engste Kopf
+# (stand_kopf_eng: langer Abfall-Hinweis, „−12,5° gefrierender Regen“, Schalt-Knopf); zs_*.png
+zs() {
+  bild "$AUS/zs_uebersicht.png" "/#t=2.6" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/zs_uebersicht_768.png" "/#t=2.6" 1 & b1=$!
+  bild "$AUS/zs_wetter.png" "/?vorlage=stand_wd&zeige=wetter#t=4" 2 & b2=$!
+  bild "$AUS/zs_optimizer.png" "/?vorlage=stand_op&zeige=optimizer#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/zs_raeume.png" "/?vorlage=stand_raeume&zeige=raeume#t=4" 0 & b0=$!
+  bild "$AUS/zs_abfall.png" "/?vorlage=stand_abfall&zeige=abfall#t=4" 1 & b1=$!
+  bild "$AUS/zs_schalten.png" "/?vorlage=stand_schalten&zeige=schalten#t=4" 2 & b2=$!
+  bild "$AUS/zs_kopf_eng.png" "/?vorlage=stand_kopf_eng#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  ls -l "$AUS"/zs_*.png
+}
+
 # Bereich „Schalten“ (Vorlagen stand_schalten*, Klingel an / aus, ohne Verbindung)
 sch() {
   local S="vorlage=stand_schalten"
@@ -194,8 +212,9 @@ case "${1:-alles}" in
   wd) wd ;;
   op) op ;;
   au) op au optimizer optimizer_ohne_plan ;;
+  zs) sleep 4; zs ;;
   schfilm) schfilm ;;
-  bild) bild "$2" "$3" 0 ;;
+  bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
   *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|bild <datei> <weg>]" ;;
 esac
