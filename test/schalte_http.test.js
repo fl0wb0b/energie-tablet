@@ -175,3 +175,30 @@ test('Wallbox über denselben Weg: {ladepunkt, modus} und {ladepunkt, ziel} gehe
     assert.equal((await p('{"name":"Klingel","wert":1}')).status, 404);
   } finally { await s3.stopp(); }
 });
+
+test('Geräte über denselben Weg: {geraet, an} und {geraet, helligkeit} gehen an geraet; 403/502/503 weitergereicht; andere Formen 400', async () => {
+  const an = [];
+  let gr = { status: 200 };
+  const s4 = await server.starte({ E: { adresse: '127.0.0.1', port: 0 }, stand: () => ({}), tick: () => Date.now(), seitenOrdner: TMP,
+    geraet: async (b) => { an.push(b); return gr; } });
+  const p = (koerper) => new Promise((ok, nein) => {
+    const req = http.request({ host: '127.0.0.1', port: s4.port, method: 'POST', path: '/api/schalte', agent: false, headers: { 'Content-Type': 'application/json', Origin: `http://127.0.0.1:${s4.port}` } },
+      (res) => { res.resume(); res.on('end', () => ok(res.statusCode)); });
+    req.on('error', nein);
+    req.end(koerper);
+  });
+  try {
+    assert.equal(await p('{"geraet":"Sofa","an":true}'), 200);
+    assert.equal(await p('{"helligkeit":40,"geraet":"LED-Streifen"}'), 200);
+    assert.deepEqual(an, [{ geraet: 'Sofa', an: true }, { geraet: 'LED-Streifen', helligkeit: 40 }]);
+    for (const st of [400, 403, 429, 502, 503]) { gr = { status: st }; assert.equal(await p('{"geraet":"Sofa","an":false}'), st); }
+    gr = { status: 200 };
+    const n = an.length;
+    for (const k of ['{"geraet":"Sofa"}', '{"geraet":"Sofa","an":1}', '{"geraet":"Sofa","an":"true"}', '{"geraet":"Sofa","an":true,"helligkeit":5}', '{"geraet":"Sofa","an":true,"host":"192.0.2.1"}',
+      '{"geraet":"","an":true}', '{"geraet":5,"an":true}', '{"geraet":"Sofa","helligkeit":"50"}', '{"geraet":"Sofa","helligkeit":null}', '{"geraet":"Sofa","pfad":"/reboot"}', '{"geraet":"Sofa","an":true,"kanal":3}']) {
+      assert.equal(await p(k), 400, k);
+    }
+    assert.equal(an.length, n);
+    assert.equal(await p('{"ladepunkt":"Garage","modus":"now"}'), 404, 'ohne wallbox');
+  } finally { await s4.stopp(); }
+});

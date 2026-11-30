@@ -258,3 +258,15 @@ test('wallbox_modi: optional, nicht leere Teilmenge der fünf Modi ohne Doppelte
     assert.match(m, /^wallbox_modi: muss eine nicht leere Liste ohne Doppelte aus off, pv, minpv, now, smart sein$/m, JSON.stringify(x));
   }
 });
+
+test('geraete: über src/quellen/geraete.js geprüft; die vier aus dem Auftrag sind gültig', () => {
+  const G = [
+    { name: 'Sofa', art: 'homekit', host: '192.0.2.11', kanal: 1, symbol: 'licht', gruppe: 'Licht' },
+    { name: 'Esstisch', art: 'homekit', host: '192.0.2.11', kanal: 2, symbol: 'licht', gruppe: 'Licht' },
+    { name: 'LED-Streifen', art: 'rgbw2', host: '192.0.2.12', kanal: 0, symbol: 'licht', gruppe: 'Licht', dimmbar: true },
+    { name: 'Gefrierschrank', art: 'tasmota', host: '192.0.2.13', nur_lesen: true, symbol: 'kaelte', gruppe: 'Haus', warnen: { aus: true, ohne_antwort_min: 15 } },
+  ];
+  assert.deepEqual(pruefe(mit({ geraete: G })), []);
+  assert.match(pruefe(mit({ geraete: [{ ...G[0], host: '192.0.2.11:8080' }] })).join('\n'), /^geraete\[0\]\.host: /m);
+  assert.ok(!pruefe(mit({ geraete: [{ ...G[0], host: '192.0.2.11:8080' }] })).join('\n').includes('192.0.2.11'), 'ohne Wert');
+});

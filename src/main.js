@@ -31,9 +31,11 @@ async function main() {
       E,
       stand: baueStand,
       tick: s.tick,
-      // POST /api/schalte: Schalter der Venus (ohne schalter 404) und Wallbox per HTTP an evcc (ohne quellen.evcc 404)
+      // POST /api/schalte: Schalter der Venus (ohne schalter 404), Wallbox per HTTP an evcc (ohne quellen.evcc 404),
+      // Geräte per HTTP direkt an das Gerät (ohne geraete 404)
       schalte: s.schalte,
       wallbox: s.steuereWallbox,
+      geraet: s.steuereGeraet,
       seitenOrdner: path.join(__dirname, '..', 'seite'),
     });
   } catch {

@@ -1,5 +1,5 @@
 'use strict';
-// Nachbildung der Quellen für Probeläufe und Tests: node quellen_nachbildung.js <http-port> [<mqtt-port>]
+// Nachbildung der Quellen für Probeläufe und Tests: node quellen_nachbildung.js <http-port> [<mqtt-port> [<geraete-port>]]
 // Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc mit Verlauf, WP-App, TeslaBtle, Wetterdienst unter /v1/forecast)
 // und unter /abfall.ics den erdachten Abfallkalender (abfall_beispiel.ics; für lokale Läufe
 // ABFALL_ADRESSE=http://127.0.0.1:<port>/abfall.ics, nur mit VORLAGEN=1).
@@ -18,6 +18,11 @@
 // chargerFeatureHeating; POST /api/loadpoints/<n>/mode/<modus> und …/limitsoc/<prozent> nimmt sie an (nur was
 // src/evccsteuern.js erlaubt, sonst 404), merkt sich den Wert, spiegelt ihn in /api/state und über den Broker
 // (evcc/loadpoints/<n>/mode bzw. …/limitSoc und effectiveLimitSoc); befehle() listet die angenommenen POST.
+// Geräte (starteGeraete, mit <geraete-port>; der Dienst nimmt ihn nur mit VORLAGEN=1 als GERAETE_PORT für Geräte auf
+// 127.0.0.1): EIN Server bildet alle drei Arten zugleich nach, erdacht: HomeKit-Firmware (GET /rpc/Shelly.GetInfoExt mit
+// Schaltern id 1 bis 8 und einem Taster-Eingang id 0; POST /rpc/Shelly.SetState nur in genau der erlaubten Form), RGBW2
+// (GET /status, GET /color/0?turn=on|off[&gain=n]) und Tasmota (GET /cm?cmnd=Status%208, GET /cm?cmnd=Power; nur lesend).
+// Alles andere 404 bzw. 400. befehle() listet die angenommenen Befehle.
 const http = require('node:http');
 const net = require('node:net');
 const fs = require('node:fs');
@@ -228,9 +233,10 @@ function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp =
 if (require.main === module) {
   const port = Number(process.argv[2]);
   const mqttPort = process.argv[3] === undefined ? null : Number(process.argv[3]);
+  const geraetePort = process.argv[4] === undefined ? null : Number(process.argv[4]);
   const gut = (p) => Number.isInteger(p) && p >= 0 && p <= 65535;
-  if (!gut(port) || (mqttPort !== null && !gut(mqttPort))) {
-    console.log('Aufruf: node quellen_nachbildung.js <http-port> [<mqtt-port>]');
+  if (!gut(port) || (mqttPort !== null && !gut(mqttPort)) || (geraetePort !== null && !gut(geraetePort))) {
+    console.log('Aufruf: node quellen_nachbildung.js <http-port> [<mqtt-port> [<geraete-port>]]');
     process.exit(1);
   }
   let broker = null;
@@ -238,6 +244,50 @@ if (require.main === module) {
   starteHttp(port, { evcc: true, beiBefehl }).then((web) => {
     if (mqttPort !== null) starteBroker({ port: mqttPort, zusatz: web.evccThemen() }).then((b) => { broker = b; });
   });
+  if (geraetePort !== null) starteGeraete(geraetePort);
 }
 
-module.exports = { starteBroker, starteHttp, passt };
+// ---------- Geräte (erdacht): ein Server für HomeKit-Firmware, RGBW2 und Tasmota
+function starteGeraete(port = 0, { schalter = { 1: true, 2: false, 3: true, 4: false, 5: false, 6: true, 7: false, 8: false }, licht = { ison: true, gain: 40 },
+  tasmota = { an: true, w: 112, heute: 0.58 } } = {}) {
+  const hk = { ...schalter };
+  const rgb = { ison: licht.ison, gain: licht.gain, red: 255, green: 180, blue: 90, white: 0, mode: 'color' };
+  const ta = { ...tasmota };
+  const befehle = [];
+  const json = (res, st, o) => { res.writeHead(st, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+  const srv = http.createServer((req, res) => {
+    let rumpf = '';
+    req.on('data', (d) => { if (rumpf.length < 1024) rumpf += d; });
+    req.on('end', () => {
+      const url = req.url || '';
+      if (req.method === 'GET' && url === '/rpc/Shelly.GetInfoExt') {
+        return json(res, 200, { id: 'erdacht', app: 'Plus1', version: '2.16.0', components: [{ id: 0, type: 3, name: 'Eingang', state: false },
+          ...Object.entries(hk).map(([id, st]) => ({ id: Number(id), type: 0, name: `Schalter ${id}`, state: st }))] });
+      }
+      if (req.method === 'POST' && url === '/rpc/Shelly.SetState') {
+        const m = /^\{"id":([0-8]),"type":0,"state":\{"state":(true|false)\}\}$/.exec(rumpf);
+        if (!m || !(m[1] in hk)) return json(res, 400, { code: 400 });
+        hk[m[1]] = m[2] === 'true';
+        befehle.push(`POST ${url} ${rumpf}`);
+        return json(res, 200, {});
+      }
+      if (req.method === 'GET' && url === '/status') return json(res, 200, { lights: [{ ...rgb }], meters: [{ power: rgb.ison ? 4.2 : 0 }] });
+      const c = /^\/color\/0\?turn=(on|off)(?:&gain=([0-9]{1,3}))?$/.exec(url);
+      if (req.method === 'GET' && c) {
+        rgb.ison = c[1] === 'on';
+        if (c[2] !== undefined) rgb.gain = Math.max(0, Math.min(100, Number(c[2])));
+        befehle.push(`GET ${url}`);
+        return json(res, 200, { ...rgb });
+      }
+      if (req.method === 'GET' && url === '/cm?cmnd=Status%208') return json(res, 200, { StatusSNS: { Time: '2026-11-30T12:00:00', ENERGY: { Total: 812.3, Yesterday: 1.1, Today: ta.heute, Power: ta.an ? ta.w : 0 } } });
+      if (req.method === 'GET' && url === '/cm?cmnd=Power') return json(res, 200, { POWER: ta.an ? 'ON' : 'OFF' });
+      res.writeHead(404);
+      res.end();
+    });
+  });
+  srv.befehle = () => [...befehle];
+  srv.setzeTasmota = (x) => Object.assign(ta, x);
+  return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
+}
+
+module.exports = { starteBroker, starteHttp, starteGeraete, passt };

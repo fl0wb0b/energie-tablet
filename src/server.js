@@ -7,7 +7,10 @@
 //   {name, wert}            Schalter der Venus (schalte); Instanz und Thema kommen nie aus der Anfrage
 //   {ladepunkt, modus}      Lademodus eines Ladepunkts der Wallbox (wallbox, per HTTP an evcc)
 //   {ladepunkt, ziel}       Ladeziel in Prozent (wallbox)
-// Was daraus gesendet wird, entscheiden allein schalte() bzw. wallbox() (src/schalten.js, src/evccsteuern.js).
+//   {geraet, an}            Gerät im Hausnetz ein/aus (geraet, per HTTP direkt an das Gerät)
+//   {geraet, helligkeit}    Helligkeit 1 bis 100 (geraet, nur dimmbare)
+// Was daraus gesendet wird, entscheiden allein schalte(), wallbox() bzw. geraet() (src/schalten.js, src/evccsteuern.js,
+// src/geraetesteuern.js).
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -49,6 +52,7 @@ function eigeneHerkunft(req) {
 // Rumpf in einer der Formen oben, mit genau diesen beiden Schlüsseln; sonst null.
 // {"name": Text, "wert": 0 | 1 | "druck" | Zahl} → {art: 'venus', name, wert}
 // {"ladepunkt": Text, "modus": Text} / {"ladepunkt": Text, "ziel": Zahl} → {art: 'wallbox', anfrage}
+// {"geraet": Text, "an": true|false} / {"geraet": Text, "helligkeit": Zahl} → {art: 'geraet', anfrage}
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 function leseBefehl(text) {
   let o;
@@ -66,10 +70,15 @@ function leseBefehl(text) {
     if (k === 'ladepunkt,modus') return typeof o.modus === 'string' ? { art: 'wallbox', anfrage: { ladepunkt: o.ladepunkt, modus: o.modus } } : null;
     return istZahl(o.ziel) ? { art: 'wallbox', anfrage: { ladepunkt: o.ladepunkt, ziel: o.ziel } } : null;
   }
+  if (k === 'an,geraet' || k === 'geraet,helligkeit') {
+    if (typeof o.geraet !== 'string' || o.geraet === '' || o.geraet.length > TITEL_MAX) return null;
+    if (k === 'an,geraet') return typeof o.an === 'boolean' ? { art: 'geraet', anfrage: { geraet: o.geraet, an: o.an } } : null;
+    return istZahl(o.helligkeit) ? { art: 'geraet', anfrage: { geraet: o.geraet, helligkeit: o.helligkeit } } : null;
+  }
   return null;
 }
 
-function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, vorlagenOrdner = path.join(__dirname, '..', 'test', 'vorlagen') }) {
+function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, vorlagenOrdner = path.join(__dirname, '..', 'test', 'vorlagen') }) {
   // Vorlagen für Standbilder nur, wenn die Umgebung beim Start VORLAGEN=1 setzt
   const vorlagenAn = process.env.VORLAGEN === '1';
   const sende = (req, res, status, typ, koerper, extra = {}) => {
@@ -92,7 +101,7 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, vorlagenOrdner
   // POST /api/schalte; Antwort {"ok":true}: Venus-Schalter abgesendet bzw. evcc hat angenommen (200)
   const schalteWeg = (req, res) => {
     const nein = (status) => { if (!res.headersSent) json(req, res, status, { ok: false }, { 'Cache-Control': 'no-store', Connection: 'close' }); };
-    if (typeof schalte !== 'function' && typeof wallbox !== 'function') { req.resume(); return nein(404); }
+    if (typeof schalte !== 'function' && typeof wallbox !== 'function' && typeof geraet !== 'function') { req.resume(); return nein(404); }
     if (!eigeneHerkunft(req)) { req.resume(); return nein(403); }
     if (!JSON_TYP.test(String(req.headers['content-type'] || ''))) { req.resume(); return nein(400); }
     const laenge = Number(req.headers['content-length']);
@@ -119,7 +128,7 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, vorlagenOrdner
         if (st !== 200) return nein(st);
         if (!res.headersSent) json(req, res, 200, { ok: true }, { 'Cache-Control': 'no-store' });
       };
-      const fn = b.art === 'venus' ? schalte : wallbox;
+      const fn = b.art === 'venus' ? schalte : b.art === 'wallbox' ? wallbox : geraet;
       if (typeof fn !== 'function') return nein(404);
       let r = null;
       try { r = b.art === 'venus' ? fn(b.name, b.wert) : fn(b.anfrage); } catch { r = null; }

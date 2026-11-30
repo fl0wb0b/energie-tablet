@@ -51,7 +51,7 @@ const eingabe = (ueber = {}) => ({
 
 test('Stand hat detail mit allen neun Ansichten; keine Kennungen, keine Adressen', () => {
   const s = stand.baue(eingabe());
-  assert.deepEqual(Object.keys(s).sort(), ['abfall', 'autarkie_heute', 'autos', 'bewegung', 'detail', 'meldungen', 'plan', 'preis_ct', 'ringe', 'schalter', 't', 'temperaturen', 'wetter']);
+  assert.deepEqual(Object.keys(s).sort(), ['abfall', 'autarkie_heute', 'autos', 'bewegung', 'detail', 'geraete', 'meldungen', 'plan', 'preis_ct', 'ringe', 'schalter', 't', 'temperaturen', 'wetter']);
   assert.deepEqual(Object.keys(s.detail), ['autos', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter', 'optimizer', 'raeume']);
   assert.deepEqual(Object.keys(s.detail.autos), ['Model 3', 'Model Y']);
   const t = JSON.stringify(s.detail);

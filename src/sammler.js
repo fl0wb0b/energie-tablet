@@ -17,12 +17,17 @@
 // Mit quellen.evcc kann die App außerdem die Ladepunkte der Wallbox steuern (Lademodus, Ladeziel): zweiter Schreibweg, nur per
 // HTTP an evcc und nur über src/evccsteuern.js (steuereWallbox, ausgelöst durch POST /api/schalte); nie über MQTT.
 // Alle Schreibwege teilen sich eine Bremse (src/bremse.js).
+// Mit geraete (Lichter, Steckdosen, Gefrierschrank) fragt der Sammler jedes Gerät alle 10 s mit GET ab (Zeitgrenze 2 s,
+// gestaffelt, je Gerät höchstens eine Abfrage zugleich; alt nach 60 s) und kann schaltbare Geräte schalten: dritter
+// Schreibweg, nur per HTTP direkt an den Rechner des Eintrags und nur über src/geraetesteuern.js (steuereGeraet).
 const evccmqtt = require('./quellen/evccmqtt.js');
 const wpmqtt = require('./quellen/wpmqtt.js');
 const venusQuelle = require('./quellen/venus.js');
 const schaltenModul = require('./schalten.js');
 const evccsteuern = require('./evccsteuern.js');
 const bremseModul = require('./bremse.js');
+const geraeteQuelle = require('./quellen/geraete.js');
+const geraetesteuern = require('./geraetesteuern.js');
 const wetterabruf = require('./wetterabruf.js');
 const verlaufabruf = require('./verlaufabruf.js');
 const feuchteQuelle = require('./quellen/feuchte.js');
@@ -30,6 +35,9 @@ const abfallQuelle = require('./quellen/abfall.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
+const GERAET_TAKT_MS = 10000; // jedes Gerät alle 10 s
+const GERAET_ZEIT_MS = 2000; // Zeitgrenze je Abruf eines Geräts
+const GERAET_MAX_BYTES = 65536;
 const WACH_MS = 30000; // Wachhalte-Befehl an die Venus in diesem Takt (die Venus hält 60 s)
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
 
@@ -239,6 +247,63 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     return r;
   }
 
+  // Geräte im Hausnetz (optional): je Gerät eigener Takt, gestaffelt über die 10 s; ein Gerät, das nicht antwortet,
+  // hält nur seine eigene Abfrage auf (Zeitgrenze 2 s je Abruf). Port 80; nur für Proben (VORLAGEN=1) auf 127.0.0.1 GERAETE_PORT.
+  const geraeteE = E && Array.isArray(E.geraete) && E.geraete.length > 0 ? E.geraete : null;
+  const geraetStart = Date.now();
+  const gz = new Map(); // je Name: {werte, zeit (letzte gute Antwort), laeuft, nochmal, gut}
+  const geraeteTimer = [];
+  const probePort = umgebung && umgebung.VORLAGEN === '1' && /^[0-9]{1,5}$/.test(String(umgebung.GERAETE_PORT || '')) ? Number(umgebung.GERAETE_PORT) : null;
+  const geraetPort = (host) => (probePort !== null && host === '127.0.0.1' ? probePort : geraetesteuern.PORT);
+  async function frageGeraet(g) {
+    const z = gz.get(g.name);
+    if (!z || gestoppt) return;
+    if (z.laeuft) { z.nochmal = true; return; }
+    z.laeuft = true;
+    try {
+      do {
+        z.nochmal = false;
+        const port = geraetPort(g.host);
+        const ant = [];
+        for (const weg of geraeteQuelle.WEGE[g.art] || []) {
+          let a = null;
+          try { a = await hole(`http://${g.host}${port === 80 ? '' : `:${port}`}${weg}`, GERAET_ZEIT_MS, GERAET_MAX_BYTES); } catch { a = null; }
+          if (gestoppt) return;
+          ant.push(gut(a) ? a.json : null);
+        }
+        const w = geraeteQuelle.lese(g.art === 'tasmota' ? { sns: ant[0], power: ant[1] } : ant[0], g);
+        const ok = geraeteQuelle.gut(w);
+        if (ok) { z.werte = w; z.zeit = Date.now(); }
+        if (ok !== z.gut) { if (ok) { if (z.gut === false) melde(`Gerät: ${g.name} antwortet wieder`); } else melde(`Gerät: ${g.name} antwortet nicht`); }
+        z.gut = ok;
+      } while (z.nochmal && !gestoppt);
+    } finally { z.laeuft = false; }
+  }
+  if (geraeteE) {
+    geraeteE.forEach((g, i) => {
+      gz.set(g.name, { werte: null, zeit: null, laeuft: false, nochmal: false, gut: undefined });
+      const versatz = Math.round((i * GERAET_TAKT_MS) / geraeteE.length);
+      geraeteTimer.push(setTimeout(() => {
+        frageGeraet(g);
+        geraeteTimer.push(setInterval(() => frageGeraet(g), GERAET_TAKT_MS));
+      }, versatz));
+    });
+  }
+  const geraetS = geraeteE ? geraetesteuern.erstelle({ geraete: geraeteE, bremse, log: melde, port: geraetPort }) : null;
+  // Befehl aus POST /api/schalte {geraet, an|helligkeit}: {status} 200, 400, 403, 404, 429, 502, 503; danach sofort neu abfragen
+  async function steuereGeraet(anfrage) {
+    if (!geraetS) return { status: 404 };
+    if (gestoppt) return { status: 503 };
+    const r = await geraetS.steuere(anfrage, (name) => {
+      const z = gz.get(name);
+      const alt = !z || typeof z.zeit !== 'number' || Date.now() - z.zeit > geraeteQuelle.ALT_MS;
+      return { alt, an: z && z.werte ? z.werte.an : null };
+    });
+    const g = r.name ? geraeteE.find((x) => x.name === r.name) : null;
+    if (g && !gestoppt) frageGeraet(g);
+    return { status: r.status };
+  }
+
   // Wetterdienst: eigener Takt (stündlich, nach Fehlschlag 10 min); lokal (127.0.0.1) nur mit VORLAGEN=1
   const wetter = wetterabruf.erstelle({
     adresse: umgebung ? umgebung.WETTER_ADRESSE : undefined,
@@ -275,16 +340,19 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   return {
     roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null,
       schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null, wetterdienst: wetter.stand(), verlauf: verl.stand(Date.now()),
-      feuchte: fe ? fe.werte() : null, abfall: ab ? ab.daten() : null }),
+      feuchte: fe ? fe.werte() : null, abfall: ab ? ab.daten() : null,
+      geraete: geraeteE ? { start: geraetStart, liste: geraeteE.map((g) => { const z = gz.get(g.name); return { name: g.name, werte: z.werte, zeit: z.zeit }; }) } : null }),
     zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,
     schalte,
     steuereWallbox,
+    steuereGeraet,
     stopp() {
       gestoppt = true;
       wetter.stopp();
       verl.stopp();
       for (const t of takte) clearInterval(t);
+      for (const t of geraeteTimer) clearTimeout(t); // gilt für setTimeout und setInterval
       for (const t of tasterTimer) clearTimeout(t);
       tasterTimer.clear();
       clearInterval(wachTakt);

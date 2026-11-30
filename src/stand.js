@@ -11,6 +11,7 @@ const detail = require('./detail.js');
 const schalten = require('./schalten.js');
 const raeume = require('./raeume.js');
 const abfall = require('./quellen/abfall.js');
+const geraeteQuelle = require('./quellen/geraete.js');
 
 const GRENZE_MS = { evcc: 30000, wpapp: 120000, teslable: 300000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
@@ -184,6 +185,11 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
       netz_bezug_wh: wh(vHeute.bezug), netz_eingespeist_wh: wh(vHeute.eingespeist), seit: null };
   }
   const evRoh = r.evcc && typeof r.evcc === 'object' ? (r.evcc.result || r.evcc) : null;
+  // Geräte im Hausnetz: Warnungen (Gefrierschrank aus oder ohne Antwort) stehen vor allen anderen Meldungen (Fußzeile)
+  const geraeteE = E && Array.isArray(E.geraete) ? E.geraete : null;
+  let warnungen = [];
+  try { warnungen = geraeteQuelle.warnungen(geraeteE, r.geraete, jetzt); } catch { warnungen = []; }
+  meldungen.unshift(...warnungen);
 
   return {
     t: jetzt,
@@ -201,6 +207,8 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     // Schalter der Venus nur mit venus und nicht leerer Liste; ohne Instanz, Kennung, Adresse
     schalter: E && E.venus && Array.isArray(E.schalter) && E.schalter.length > 0
       ? schalten.liste(E.schalter, r.schalter, !!(r.schalter && r.schalter.verbunden), jetzt) : null,
+    // Geräte (Lichter, Steckdosen, Gefrierschrank) nur mit geraete; ohne host und kanal
+    geraete: geraeteQuelle.liste(geraeteE, r.geraete, jetzt),
     detail: mitRaeume(baueDetail({
       a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
       venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: wetter ? wetter.tag : istTag(ev ? r.evcc : null, jetzt),
