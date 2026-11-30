@@ -7,6 +7,8 @@ const STRICH = '–';
 const WOCHENTAGE = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.'];
 export const KEINE_VERBINDUNG = 'Anzeige ohne Verbindung';
 
+import { hinweis as abfallHinweis } from './abfallmodell.mjs';
+
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const zwei = (n) => String(n).padStart(2, '0');
 
@@ -151,6 +153,7 @@ export function baue(stand) {
       return { name: String((t && t.name) || ''), text: c === null ? STRICH : zahl(c, 1), alt: c === null || !!(t && t.alt) };
     }),
     wetter: wetter(s.wetter),
+    abfall: abfallHinweis(s.abfall), // nächster Abholtermin im Kopf links oder null
     plan: s.plan || null,
     preis: istZahl(s.preis_ct) ? `${zahl(s.preis_ct, 1)} ct` : STRICH,
     // Knopf „Schalten“ oben rechts nur mit Schaltern im Stand
@@ -175,6 +178,11 @@ function namenWallbox(s) {
   return liste.filter((x) => istObjekt(x) && typeof x.name === 'string').map((x) => x.name);
 }
 
+function namenRaeume(s) {
+  const liste = istObjekt(s.detail) && Array.isArray(s.detail.raeume) ? s.detail.raeume : [];
+  return liste.filter((x) => istObjekt(x) && typeof x.name === 'string').map((x) => x.name);
+}
+
 function ohneWerte(stand, meldung) {
   const s = stand || {};
   const ringe = {};
@@ -193,7 +201,9 @@ function ohneWerte(stand, meldung) {
     schalter: Array.isArray(s.schalter) ? s.schalter.filter((x) => istObjekt(x) && typeof x.name === 'string')
       .map((x) => ({ name: x.name, art: x.art, symbol: x.symbol, an: null, wert: null, min: x.min, max: x.max, schritt: x.schritt, alt: true })) : null,
     // Die Wallbox-Ansicht behält ihre Ladepunkte (Namen vom letzten Stand), die Werte fehlen
-    detail: { wallbox: namenWallbox(s).map((name) => ({ name, zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null })) },
+    detail: { wallbox: namenWallbox(s).map((name) => ({ name, zustand: null, auto: null, w: null, modus: null, ladung_wh: null, heute_wh: null })),
+      // Die Ansicht „Räume“ behält ihre Räume (Namen vom letzten Stand), die Werte fehlen
+      raeume: namenRaeume(s).map((name) => ({ name, temp: null, trend: null, min: null, max: null, feuchte: null, feuchte_alt: false, alt: true })) },
   };
 }
 

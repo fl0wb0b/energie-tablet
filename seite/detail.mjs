@@ -10,6 +10,7 @@ import { FARBE, tempFarbe } from './modell.mjs';
 import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
 import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE } from './detailmodell.mjs';
+import * as Z from './detailzusatz.mjs'; // Ansichten „Räume“ und „Abfall“ (eigene Datei)
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -91,6 +92,7 @@ export function setzeStand(s) {
 
 // Modell und Form je Art; „Schalten“ kommt aus schaltmodell.mjs
 function modellFuer(art, arg) {
+  if (Z.ARTEN.includes(art)) return Z.modell(stand, art);
   if (art !== 'schalten') return baueDetail(stand, art, arg);
   const m = SM.modell(stand);
   if (!m.flaechen.length) return null;
@@ -98,7 +100,7 @@ function modellFuer(art, arg) {
   m.meldung = typeof mel[0] === 'string' ? mel[0] : '';
   return m;
 }
-const formFuer = (m) => (m && m.art === 'schalten' ? JSON.stringify(['schalten', m.flaechen.map((f) => [f.name, f.art, f.symbol, f.alt]), m.hinweis]) : form(m));
+const formFuer = (m) => (m && Z.ARTEN.includes(m.art) ? m.form : m && m.art === 'schalten' ? JSON.stringify(['schalten', m.flaechen.map((f) => [f.name, f.art, f.symbol, f.alt]), m.hinweis]) : form(m));
 
 // Stufe aus daten.mjs (gewünscht und Drossel)
 export function setzeStufe(st) {
@@ -1363,6 +1365,10 @@ BAU.optimizer = (o, m, T) => {
   return { ursprung: { x: P.px + P.pw / 2, y: P.py + P.ph / 2 } };
 };
 
+// ---------- Räume und Abfall: Zeichnung in detailzusatz.mjs mit den Bausteinen von hier
+const HELFER = { ebene, h, s, lage, anim, auf, blendeEin, umkehrbar, wert, RAUS };
+for (const art of Z.ARTEN) BAU[art] = (o, m, T) => Z.baue(o, m, T, HELFER);
+
 // ---------- Öffnen, Mitlaufen und Schließen
 function kopfzeile(o, titel) {
   const z = h('div', 'd-zurueck', ebene);
@@ -1387,6 +1393,7 @@ function baueAnsicht(o, m, T) {
   o.reihe.forEach((el, i) => auf(o, el, 300 + i * 55));
   o.spaeter.forEach(([el, d]) => auf(o, el, d, 10));
   // Meldung wie in der Übersicht (z. B. „Anzeige ohne Verbindung“, „Werte werden geholt“)
+  Z.kopfAus(o, HELFER); // Hinweis auf den Abholtermin im Kopf: dort stehen jetzt Zurück-Zeichen und Titel
   const meld = lage(h('div', 'd-meldung', ebene, m.meldung), 40, 770);
   o.felder.meldung = { text: meld };
   o.form = formFuer(m);
@@ -1528,9 +1535,12 @@ function treffer(p) {
     const k = T.knoten[id];
     if (Math.hypot(p.x - k.x, p.y - k.y) <= 80 && RINGE[id]) { oeffne(RINGE[id], null, false); return; }
   }
-  // ganzer Block „Optimizer“ rechts in der Übersicht
+  // ganzer Block „Optimizer“ rechts in der Übersicht (endet bei y 696, die Temperaturzeile beginnt bei 700)
   const P = ORT.plan;
   if (p.x >= P.x0 - 10 && p.x <= P.x1 + 20 && p.y >= P.y0 && p.y <= P.y1) { oeffne('optimizer', null, false); return; }
+  // Hinweis auf den Abholtermin im Kopf links → „Abfall“; Temperaturzeile unten rechts → „Räume“
+  if (Z.imAbfall(p, stand)) { oeffne('abfall', null, false); return; }
+  if (Z.imRaeume(p, stand)) { oeffne('raeume', null, false); return; }
   const autos = Array.isArray(stand.autos) ? stand.autos : [];
   for (let i = 0; i < ORT.autoY.length; i++) {
     const y = ORT.autoY[i];

@@ -1,6 +1,6 @@
 'use strict';
 // Das einzige Modul für ausgehende Abrufe: nur GET, keine Weiterleitungen,
-// wirft nie. Bei Zeitlimit, Verbindungsfehler oder Antwort über maxBytes (Vorgabe 5 MB) ist status 0.
+// wirft nie. Bei Zeitlimit, Verbindungsfehler oder Antwort über maxBytes (optional, Vorgabe und Obergrenze 5 MB) ist status 0.
 const http = require('node:http');
 const https = require('node:https');
 

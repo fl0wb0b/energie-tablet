@@ -9,6 +9,8 @@ const wpapp = require('./quellen/wpapp.js');
 const wetterdienst = require('./quellen/wetterdienst.js');
 const detail = require('./detail.js');
 const schalten = require('./schalten.js');
+const raeume = require('./raeume.js');
+const abfall = require('./quellen/abfall.js');
 
 const GRENZE_MS = { evcc: 30000, wpapp: 120000, teslable: 300000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
@@ -63,6 +65,13 @@ function verlaufWerte(x) {
   for (const k of ZAHLEN_VERLAUF) o[k] = typeof x[k] === 'number' && Number.isFinite(x[k]) && x[k] >= 0 ? x[k] : null;
   if (o.autarkie !== null && o.autarkie > 1) o.autarkie = null;
   return o.verbraucht === null && o.erzeugt === null ? null : o;
+}
+
+// Ansicht „Räume“ (detail.raeume): eigener Teil, ein Fehler darin lässt den übrigen Stand unberührt
+function mitRaeume(d, eingabe) {
+  let liste;
+  try { liste = raeume.baue(eingabe); } catch { liste = []; }
+  return { ...d, raeume: liste };
 }
 
 function verbrauch(ringe) {
@@ -186,17 +195,18 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     preis_ct: ev ? ev.preis_ct : null,
     // Autarkie heute aus dem Verlauf von evcc (0 bis 1) für die Fußzeile der Übersicht
     autarkie_heute: vHeute ? vHeute.autarkie : null,
+    abfall: abfall.stand(r.abfall, jetzt), // Abfallkalender: {termine, alt} oder null (nie Daten); nie die Adresse
     bewegung: E ? E.bewegung : null,
     meldungen,
     // Schalter der Venus nur mit venus und nicht leerer Liste; ohne Instanz, Kennung, Adresse
     schalter: E && E.venus && Array.isArray(E.schalter) && E.schalter.length > 0
       ? schalten.liste(E.schalter, r.schalter, !!(r.schalter && r.schalter.verbunden), jetzt) : null,
-    detail: baueDetail({
+    detail: mitRaeume(baueDetail({
       a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
       venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: wetter ? wetter.tag : istTag(ev ? r.evcc : null, jetzt),
       dienst: dienst ? { ...dienst, jetzt: dj } : null,
       verlauf: { heute: vHeute, monat: vMonat, jahr: vJahr },
-    }),
+    }), { wpapp: r.wpapp, wpFrisch: frischWp, feuchte: r.feuchte, E, jetzt }),
   };
 }
 

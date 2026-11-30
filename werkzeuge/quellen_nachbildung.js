@@ -1,10 +1,13 @@
 'use strict';
 // Nachbildung der Quellen für Probeläufe und Tests: node quellen_nachbildung.js <http-port> [<mqtt-port>]
-// Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc mit Verlauf, WP-App, TeslaBtle, Wetterdienst unter /v1/forecast).
+// Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc mit Verlauf, WP-App, TeslaBtle, Wetterdienst unter /v1/forecast)
+// und unter /abfall.ics den erdachten Abfallkalender (abfall_beispiel.ics; für lokale Läufe
+// ABFALL_ADRESSE=http://127.0.0.1:<port>/abfall.ics, nur mit VORLAGEN=1).
 // Mit <mqtt-port> läuft dazu ein kleiner MQTT-Broker (nur für Proben und Tests; er sendet als Server PUBLISH):
 // er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
 // Victron-Anlage, erdachte Kennung) ab, sobald abonniert wird, schickt danach im Takt die Momentwerte erneut und zählt
-// <wurzel>/updated (Unix-Sekunden) weiter. Derselbe Broker dient für die NAS und die Anlage (zweite Verbindung).
+// <wurzel>/updated (Unix-Sekunden) weiter. Dazu feuchte_mqtt.json: Luftfeuchte der Venus-Fühler 103, 104, 106 (und 105, nicht
+// eingetragen) und eines Shelly H&T „ht-wohn“ (erdacht). Derselbe Broker dient für die NAS und die Anlage (zweite Verbindung).
 // Schalter der Anlage (test/vorlagen/venus_schalter.json, erdacht): das gespeicherte N/<K>/system/0/Serial kommt beim
 // Abonnieren; die Themen der Schalter erst nach R/<K>/keepalive mit leerer Nutzlast (wie die Venus; mit
 // suppress-republish nicht). W/<K>/switch/… spiegelt er als N/<K>/switch/… zurück und merkt sich den Wert.
@@ -49,6 +52,10 @@ function aufHeute(text) {
 function starteHttp(port) {
   const srv = http.createServer((req, res) => {
     const weg = (req.url || '').split('?')[0];
+    if (weg === '/abfall.ics') {
+      res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8' });
+      return res.end(fs.readFileSync(path.join(V, 'abfall_beispiel.ics')));
+    }
     const name = Object.prototype.hasOwnProperty.call(WEGE, weg) ? WEGE[weg] : null;
     if (!name) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
@@ -78,11 +85,11 @@ function passt(filter, thema) {
 
 // starteBroker({port, vorlage, wp, venus, schalter, taktMs, wurzel}) → Promise<{port, stopp(), verbindungen(), empfangen(), veroeffentlicht()}>
 function starteBroker({ port = 0, vorlage = path.join(V, 'evcc_mqtt.json'), wp = path.join(V, 'wp_mqtt.json'), venus = path.join(V, 'venus_mqtt.json'),
-  schalter = path.join(V, 'venus_schalter.json'), taktMs = 10000, wurzel = 'evcc' } = {}) {
+  schalter = path.join(V, 'venus_schalter.json'), feuchte = path.join(V, 'feuchte_mqtt.json'), taktMs = 10000, wurzel = 'evcc' } = {}) {
   const lies = (p) => (p ? JSON.parse(fs.readFileSync(p, 'utf8')) : []);
   const sch = lies(schalter);
   // gespeicherte Themen der Schalter (Serial) kommen beim Abonnieren, die übrigen nur nach keepalive
-  const themen = [...lies(vorlage), ...lies(wp), ...lies(venus), ...sch.filter((t) => t.retain)];
+  const themen = [...lies(vorlage), ...lies(wp), ...lies(venus), ...sch.filter((t) => t.retain), ...lies(feuchte)];
   const schaltStand = new Map(sch.filter((t) => !t.retain).map((t) => [t.topic, t.payload]));
   const serial = sch.find((t) => /^N\/[^/]+\/system\/0\/Serial$/.test(t.topic));
   const kennung = serial ? serial.topic.split('/')[1] : null;

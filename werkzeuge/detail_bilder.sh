@@ -54,13 +54,14 @@ cat > "$TMP/config.json" <<JSON
     {"name": "Model Y", "bild": "modely", "modell": "Y"}
   ],
   "raeume": {"wohn": "Wohnen", "schlaf": "Schlafen", "ki_oben": "Kind oben", "ki_unten": "Kind unten"},
+  "feuchte": {"ki_oben": {"venus": 103}, "ki_unten": {"venus": 104}, "schlaf": {"venus": 106}, "wohn": {"shelly": "ht-wohn"}},
   "bewegung": "voll",
   "daten": {"ordner": "$TMP/daten"}
 }
 JSON
 
 "${NODE[@]}" "$HIER/werkzeuge/quellen_nachbildung.js" "$P_QUELLE" "$P_MQTT" & PIDS+=($!)
-EINSTELLUNGEN="$TMP/config.json" VORLAGEN=1 WETTER_ADRESSE="http://127.0.0.1:$P_QUELLE/v1/forecast?latitude=0&longitude=0" "${NODE[@]}" "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
+EINSTELLUNGEN="$TMP/config.json" VORLAGEN=1 WETTER_ADRESSE="http://127.0.0.1:$P_QUELLE/v1/forecast?latitude=0&longitude=0" ABFALL_ADRESSE="http://127.0.0.1:$P_QUELLE/abfall.ics" "${NODE[@]}" "$HIER/src/main.js" >"$TMP/dienst.log" 2>&1 & PIDS+=($!)
 for _ in $(seq 1 50); do
   python3 -c 'import socket,sys;s=socket.socket();s.settimeout(0.3);s.connect(("127.0.0.1",int(sys.argv[1])))' "$P_DIENST" 2>/dev/null && break
   sleep 0.2
