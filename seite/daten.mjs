@@ -6,6 +6,7 @@ import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from
 import * as Detail from './detail.mjs';
 import { istFolge, folgeZurZeit, folgePunkte } from './folge.mjs';
 import * as Klingel from './klingel.mjs';
+import { tonFaellig, tonSchritt } from './abfallmodell.mjs';
 
 const ABRUF_MS = 4000;
 const KLINGEL_MS = 900; // Frist für GET /api/klingel (kleiner als der 1-s-Takt)
@@ -24,6 +25,7 @@ const mitVorlage = vorlage !== null && VORLAGE.test(vorlage);
 const festT = festeZeit ? parseFloat(festeZeit[1]) + (mitVorlage && parameter.has('zeige') ? 4 : 0) : null;
 const diagnose = parameter.has('diagnose');
 Klingel.setzeDiagnose(diagnose);
+const abfallHeute = diagnose && parameter.has('abfallheute'); // Prüfmodus: der nächste Abholtermin gilt als heute
 const jetztMs = () => performance.now();
 
 const svg = document.getElementById('bild');
@@ -51,6 +53,8 @@ let abrufTimer = 0, ausfallTimer = 0, messTimer = 0;
 let klingelAn = false; // steht klingel in der Konfiguration (detail.klingel im Stand)? Dann läuft der Abruf jede Sekunde
 let letzterStandAbruf = -Infinity;
 let klingelLaeuft = false;
+let tonZustand = { aus: false }; // „Ton steht aus“: gesetzt beim Aufwachen (nicht beim Laden), erledigt beim ersten frischen Stand
+let letzterTon = null; // jetztMs() des letzten Tons
 
 // ---------- Stufe
 const stufeJetzt = () => STUFEN[Math.max(STUFEN.indexOf(gewuenscht), drossel)];
@@ -175,6 +179,26 @@ function neuerStand(stand) {
   }
 }
 
+// Kurzer Ton über Fully (nie werfen; ohne window.fully oder playSound nichts tun): erst mit Lautstärke-Strom 3, sonst ohne
+function spieleMuellton() {
+  try {
+    const fully = window.fully;
+    if (!fully || typeof fully.playSound !== 'function') return;
+    letzterTon = jetztMs();
+    const adresse = location.origin + '/ton/muell.mp3';
+    try { window.fully.playSound(adresse, false, 3); } catch { try { window.fully.playSound(adresse, false); } catch { /* kein Ton */ } }
+  } catch { /* kein Ton */ }
+}
+
+// Nach dem Aufwachen: beim ersten frischen Stand einmal die Regel prüfen (der alte Stand kann von gestern sein)
+function tonNachStand(stand) {
+  try {
+    const r = tonSchritt(tonZustand, 'stand');
+    tonZustand = r.zustand;
+    if (r.pruefen && tonFaellig({ abfall: stand && stand.abfall, klingelOffen: Klingel.offen(), seitLetztemTonMs: letzterTon === null ? null : jetztMs() - letzterTon, probe: abfallHeute })) spieleMuellton();
+  } catch (e) { melde(e); }
+}
+
 // ---------- Abruf
 let laeuft = false;
 let gen = 0; // Nummer der jüngsten Runde; ältere, überholte Antworten werden verworfen
@@ -210,6 +234,7 @@ async function runde(erzwingen) {
     }
     neuerStand(stand);
     klingelAusStand(stand);
+    tonNachStand(stand);
   }
 }
 
@@ -331,6 +356,7 @@ function stoppeTimer() {
 function ruhen() {
   ruht = true;
   detailZu(); // Bildschirm aus: zurück zur Übersicht, ohne Bewegung
+  tonZustand = tonSchritt(tonZustand, 'ruhen').zustand;
   try { Klingel.zu(); } catch (e) { melde(e); } // Klingel-Video beenden
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
   taktStart = null;
@@ -341,11 +367,12 @@ function ruhen() {
 
 // Gibt true zurück, wenn wirklich aufgewacht wurde (nicht bei mehreren Zeichen kurz hintereinander).
 // Ab hier gilt der alte Stand nicht mehr: gezeigt wird „Werte werden geholt“, bis der erste Stand NACH dem Aufwachen da ist.
-function aufwachen() {
+function aufwachen(mitTon) {
   const jetzt = jetztMs();
   if (jetzt - letzteWache < 500) return false; // mehrere Zeichen zugleich
   letzteWache = jetzt;
   ruht = false;
+  if (mitTon === true) tonZustand = tonSchritt(tonZustand, 'aufwachen').zustand; // nur Zeichen von Fully/Sichtbarwerden, nicht das Laden
   if (raf) { cancelAnimationFrame(raf); raf = 0; } // die Bilderschleife startet erst mit dem ersten frischen Stand
   letztesBild = 0; taktStart = null;
   T0 = jetzt; start = jetzt; letzterEmpfang = null; ausgefallen = false; wartet = true;
@@ -370,7 +397,7 @@ function zeigeWartend() {
 }
 
 // Fully Kiosk führt die übergebene Zeichenkette als JavaScript aus
-window.tabletAn = () => { if (festT !== null) return; if (document.visibilityState === 'visible') aufwachen(); };
+window.tabletAn = () => { if (festT !== null) return; if (document.visibilityState === 'visible') aufwachen(true); };
 window.tabletAus = () => { if (festT !== null) return; ruhen(); };
 
 if (festT !== null) {
@@ -400,7 +427,7 @@ if (festT !== null) {
     } catch { /* Seite bleibt leer */ }
   }
 } else {
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') aufwachen(); else ruhen(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') aufwachen(true); else ruhen(); });
   if (window.fully && typeof window.fully.bind === 'function') {
     try {
       window.fully.bind('screenOn', 'window.tabletAn()');

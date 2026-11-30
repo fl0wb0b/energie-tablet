@@ -75,3 +75,29 @@ export function modell(stand) {
     form,
   };
 }
+
+// Kurzer Ton am Abholtag: Regel (tonFaellig) und die kleine Abfolge „Aufwachen → erster frischer Stand“ (tonSchritt).
+export const TON_PAUSE_MS = 60000; // so lange nach einem Ton kein zweiter (Schutz gegen doppelte Einschalt-Zeichen)
+
+// Ton fällig? Nur mit gültigem, nicht „altem“ Kalender und einem Termin heute, nicht unter der Klingel-Überlagerung (dann hat die
+// Klingel das Display eingeschaltet), nicht binnen 60 s nach dem letzten Ton. probe (nur Prüfmodus): der nächste Termin gilt als heute.
+export function tonFaellig(p) {
+  try {
+    if (!istObjekt(p) || !istObjekt(p.abfall) || p.abfall.alt === true) return false;
+    if (p.klingelOffen === true) return false;
+    const s = p.seitLetztemTonMs;
+    if (typeof s === 'number' && s < TON_PAUSE_MS) return false;
+    const t = termineAus(p.abfall);
+    return p.probe === true ? t.length > 0 : t.some((x) => x.in_tagen === 0);
+  } catch { return false; }
+}
+
+// Zustand {aus}: „Ton steht aus“ – gesetzt beim Aufwachen, erledigt beim ersten Stand danach. Laden zählt nicht als Aufwachen.
+// Ereignisse: 'aufwachen', 'stand' (frisch empfangen), 'ruhen'. Ergebnis {zustand, pruefen}: pruefen = jetzt die Regel prüfen.
+export function tonSchritt(zustand, ereignis) {
+  const aus = istObjekt(zustand) && zustand.aus === true;
+  if (ereignis === 'aufwachen') return { zustand: { aus: true }, pruefen: false };
+  if (ereignis === 'ruhen') return { zustand: { aus: false }, pruefen: false };
+  if (ereignis === 'stand') return { zustand: { aus: false }, pruefen: aus };
+  return { zustand: { aus }, pruefen: false };
+}

@@ -49,6 +49,9 @@ test.before(async () => {
   fs.writeFileSync(path.join(SEITE, 'bild', 'model3.png'), PNG);
   fs.writeFileSync(path.join(SEITE, 'bild', 'modely.png'), Buffer.concat([PNG, Buffer.from([9])]));
   fs.writeFileSync(path.join(SEITE, 'bild', 'fremd.png'), PNG);
+  fs.mkdirSync(path.join(SEITE, 'ton'), { recursive: true });
+  fs.writeFileSync(path.join(SEITE, 'ton', 'muell.mp3'), Buffer.from([0xff, 0xfb, 1, 2]));
+  fs.writeFileSync(path.join(SEITE, 'ton', 'fremd.mp3'), Buffer.from([0xff, 0xfb, 3]));
   tickWert = Date.now();
   standFn = () => STAND;
   s = await server.starte({
@@ -154,6 +157,18 @@ test('Bild: Name nicht in der Liste: 404, auch wenn die Datei da ist', async () 
   assert.equal((await get('/bild/unbekannt.png')).status, 404);
   assert.equal((await get('/bild/fremd.png')).status, 404);
   assert.equal((await get('/bild/model3-2024-base.png')).status, 404);
+});
+
+test('Ton: nur muell.mp3 aus der festen Liste, mit Typ; alles andere unter /ton/ 404', async () => {
+  const r = await get('/ton/muell.mp3');
+  assert.equal(r.status, 200);
+  assert.equal(r.kopf['content-type'], 'audio/mpeg');
+  assert.equal(r.kopf['cache-control'], 'no-cache');
+  assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+  assert.deepEqual([...r.roh], [0xff, 0xfb, 1, 2]);
+  for (const p of ['/ton/fremd.mp3', '/ton/../index.html', '/ton/..%2findex.html', '/ton/%2e%2e/index.html', '/ton/muell.wav', '/ton/muell.mp3/x', '/ton/MUELL.mp3', '/ton/', '/ton', '/ton/muell']) {
+    assert.equal((await get(p)).status, 404, p);
+  }
 });
 
 test('Bild: mitgelieferte Dateien sind PNG mit durchsichtigem Grund', () => {

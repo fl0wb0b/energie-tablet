@@ -35,6 +35,8 @@ const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'd
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
 const BILDER = new Set(['model3', 'modely']); // mitgelieferte Bilder in seite/bild
+const TON = /^\/ton\/([a-z0-9-]{1,40})\.mp3$/;
+const TOENE = new Set(['muell']); // mitgelieferte Töne in seite/ton
 const VORLAGE = /^\/vorlage\/([a-z0-9_]{1,40})\.json$/;
 const TICK_MAX_MS = 30000;
 const SCHALTE = '/api/schalte';
@@ -199,6 +201,10 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, klinge
     const bm = BILD.exec(weg);
     if (bm && BILDER.has(bm[1])) {
       return datei(req, res, path.join(seitenOrdner, 'bild', `${bm[1]}.png`), 'image/png', { 'Cache-Control': 'no-cache' });
+    }
+    const tm = TON.exec(weg);
+    if (tm && TOENE.has(tm[1])) {
+      return datei(req, res, path.join(seitenOrdner, 'ton', `${tm[1]}.mp3`), 'audio/mpeg', { 'Cache-Control': 'no-cache' });
     }
     return nichtDa(req, res);
   };
