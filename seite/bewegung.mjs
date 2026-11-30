@@ -14,20 +14,57 @@ export const sanft = (x) => (x < 0.5 ? 2 * x * x : 1 - ((-2 * x + 2) ** 2) / 2);
 
 const anzahl = (w) => (w > SCHWELLE_W ? Math.min(6, 2 + Math.floor(w / 1300)) : 0);
 const radius = (w) => 4.2 + Math.min(1.8, w / 3500);
+const tempo = (w) => 38 + Math.min(130, w / 40); // Einheiten je Sekunde
 
-// Punkte auf einer Speiche. richtung +1: zum Knotenpunkt hin, −1: vom Knotenpunkt weg (s gespiegelt).
-export function punkte(w, T, laenge, richtung) {
+// ---------- Punkte auf einer Speiche: stetig in Ort und Anzahl
+// Je Speiche läuft eine Phase (Weg in Einheiten) mit: phase += tempo(w) · dt. Der Ort hängt nur an der Phase, daher
+// springt nichts, wenn sich die Leistung ändert. Die Punkte sitzen auf 12 festen Plätzen (Bruchteile des Wegs: alle
+// i / Anzahl für 2 bis 6 Punkte); die Leistung bestimmt nur, welche Plätze sichtbar sind, und jeder Platz blendet in
+// BLEND_S weich ein und aus. So stehen die sichtbaren Punkte immer genau gleichmäßig, wie bisher.
+export const BLEND_S = 0.4;
+export const DT_MAX = 0.1; // längere Pausen zwischen zwei Bildern (Ruhen, Aufwachen, Detailansicht) zählen nur so viel
+export const PLAETZE = [0, 1 / 6, 1 / 5, 1 / 4, 1 / 3, 2 / 5, 1 / 2, 3 / 5, 2 / 3, 3 / 4, 4 / 5, 5 / 6];
+const ganz = (x) => Math.abs(x - Math.round(x)) < 1e-9;
+
+// Welche Plätze bei der Leistung w sichtbar sind (true/false je Platz)
+export function sichtbarePlaetze(w) {
   const anz = anzahl(w);
+  return PLAETZE.map((f) => anz > 0 && ganz(f * anz));
+}
+
+// Ein Bild weiter. z: Zustand der Speiche {T, phase, richtung, deck[12]} oder null (erstes Bild: wie bei fester Last,
+// phase = T · v, sichtbare Plätze voll da). eingabe: {T, w (Betrag), richtung (+1, −1; 0 = keine Punkte: Ring ruht
+// oder baut sich auf)}. Richtungswechsel: erst blenden alle Plätze aus (die alte Richtung läuft dabei weiter), dann
+// gilt die neue Richtung und die Plätze blenden wieder ein. Gibt einen neuen Zustand zurück, z bleibt unverändert.
+export function schritt(z, { T, w, richtung }) {
+  if (typeof T !== 'number' || !Number.isFinite(T)) return z;
+  const ziel = sichtbarePlaetze(w);
+  const v = tempo(w);
+  if (!z) return { T, phase: T * v, richtung, deck: ziel.map((an) => (an && richtung !== 0 ? 1 : 0)) };
+  const dt = grenz(T - z.T, 0, DT_MAX);
+  const wechsel = richtung !== z.richtung;
+  const d = dt / BLEND_S;
+  const deck = z.deck.map((x, j) => {
+    const soll = !wechsel && ziel[j] ? 1 : 0;
+    const neu = soll > x ? Math.min(soll, x + d) : Math.max(soll, x - d);
+    return Math.abs(neu - soll) < 1e-9 ? soll : neu;
+  });
+  const r = wechsel && richtung !== 0 && deck.every((x) => x === 0) ? richtung : z.richtung;
+  return { T, phase: z.phase + v * dt, richtung: r, deck };
+}
+
+// Punkte eines Zustands auf einer Speiche der Länge laenge: je Platz {s, deckkraft, radius}; richtung +1: zum
+// Knotenpunkt hin, −1: vom Knotenpunkt weg (s gespiegelt). An beiden Enden blenden die Punkte über RAND ein und aus.
+export function punkteAus(z, w, laenge) {
+  if (!z) return [];
   const weg = laenge - REST;
-  const v = 38 + Math.min(130, w / 40);
-  const aus = [];
-  for (let i = 0; i < anz; i++) {
-    let s = (((T * v + i * weg / anz) % weg) + weg) % weg;
-    const deckkraft = grenz(Math.min(s, weg - s) / RAND, 0, 1);
-    if (richtung < 0) s = weg - s;
-    aus.push({ s, deckkraft, radius: radius(w) });
-  }
-  return aus;
+  const r = radius(w);
+  return PLAETZE.map((f, j) => {
+    let s = (((z.phase + f * weg) % weg) + weg) % weg;
+    const deckkraft = grenz(Math.min(s, weg - s) / RAND, 0, 1) * sanft(z.deck[j]);
+    if (z.richtung < 0) s = weg - s;
+    return { s, deckkraft, radius: r };
+  });
 }
 
 // Ruhende Punkte (Stufe „aus“): gleichmäßig verteilt

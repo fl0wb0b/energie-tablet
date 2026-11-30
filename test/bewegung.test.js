@@ -4,8 +4,34 @@ const assert = require('node:assert/strict');
 
 const laden = () => import('../seite/bewegung.mjs');
 
+// Punkte bei fester Last (erster Zustand zur Zeit T, wie ein Standbild): nur die sichtbaren Plätze, in Reihenfolge
+async function punkteFest() {
+  const { schritt, punkteAus, sichtbarePlaetze } = await laden();
+  return (w, T, laenge, richtung) => {
+    const z = schritt(null, { T, w, richtung });
+    const an = sichtbarePlaetze(w);
+    return punkteAus(z, w, laenge).filter((_, j) => an[j]);
+  };
+}
+
+// Die Formel vor der Behebung (Ort = T · v), zum Vergleich
+const WEG_ALT = (laenge) => laenge - 12;
+function punkteAlt(w, T, laenge, richtung) {
+  const anz = w > 60 ? Math.min(6, 2 + Math.floor(w / 1300)) : 0;
+  const weg = WEG_ALT(laenge);
+  const v = 38 + Math.min(130, w / 40);
+  const aus = [];
+  for (let i = 0; i < anz; i++) {
+    let s = (((T * v + i * weg / anz) % weg) + weg) % weg;
+    const deckkraft = Math.max(0, Math.min(1, Math.min(s, weg - s) / 14));
+    if (richtung < 0) s = weg - s;
+    aus.push({ s, deckkraft, radius: 4.2 + Math.min(1.8, w / 3500) });
+  }
+  return aus;
+}
+
 test('Punkte: Anzahl, Tempo, Richtung, Grenzen', async () => {
-  const { punkte } = await laden();
+  const punkte = await punkteFest();
   assert.deepEqual(punkte(40, 3, 165, 1), []);
   assert.deepEqual(punkte(60, 3, 165, 1), []);
   assert.equal(punkte(700, 3, 165, 1).length, 2);
@@ -25,7 +51,7 @@ test('Punkte: Anzahl, Tempo, Richtung, Grenzen', async () => {
 });
 
 test('Punkte blenden an beiden Enden über 14 Einheiten ein und aus', async () => {
-  const { punkte } = await laden();
+  const punkte = await punkteFest();
   const weg = 153;
   // Punkt 0 bei T=0 steht bei s=0: unsichtbar; nach 14 Einheiten voll da
   assert.equal(punkte(2000, 0, 165, 1)[0].deckkraft, 0);
@@ -45,6 +71,164 @@ test('Ruhende Punkte: gleichmäßig verteilt, gespiegelt bei Gegenrichtung', asy
   assert.equal(p.length, 4);
   assert.ok(Math.abs(p[0].s + q[0].s - 153) < 1e-9);
   assert.ok(p.every((x) => x.deckkraft > 0 && x.deckkraft <= 1));
+});
+
+// ---------- Stetige Punkte: Phase je Speiche, feste Plätze, weiches Ein- und Ausblenden
+const L = 165, WEG = 153, BILD = 1 / 60;
+// Abstand zweier Orte auf dem Weg (über das Ende hinweg)
+const abstand = (a, b) => { const d = Math.abs(a - b) % WEG; return Math.min(d, WEG - d); };
+// Lauf über mehrere Bilder: eingabe(T) → {w, richtung}; Ergebnis: je Bild die Punkte und der Zustand
+async function lauf(T0, bilder, eingabe, dt = BILD) {
+  const { schritt, punkteAus } = await laden();
+  let z = null;
+  const aus = [];
+  for (let n = 0; n <= bilder; n++) {
+    const T = T0 + n * dt;
+    const e = eingabe(T, n);
+    z = schritt(z, { T, ...e });
+    aus.push({ T, w: e.w, z, p: punkteAus(z, e.w, L) });
+  }
+  return aus;
+}
+// Kein sichtbarer Punkt springt: je Platz, der in zwei Bildern nacheinander zu sehen ist, höchstens Tempo · dt weiter
+function pruefeStetig(folge, text) {
+  for (let n = 1; n < folge.length; n++) {
+    const a = folge[n - 1], b = folge[n];
+    const dt = b.T - a.T;
+    a.p.forEach((q, j) => {
+      const r = b.p[j];
+      if (q.deckkraft > 0 && r.deckkraft > 0) {
+        assert.ok(abstand(q.s, r.s) <= 168 * Math.min(dt, 0.1) + 1e-6, `${text}: Platz ${j} springt in Bild ${n} um ${abstand(q.s, r.s)}`);
+      }
+      // auch die Deckkraft ändert sich nur weich (Rand: 168 · dt / 14, Blenden: höchstens doppelt dt / 0,4)
+      assert.ok(Math.abs(q.deckkraft - r.deckkraft) <= 168 * dt / 14 + 2 * dt / 0.4 + 1e-6, `${text}: Platz ${j} blinkt in Bild ${n}`);
+    });
+  }
+}
+
+test('Plätze: 12 feste Plätze; sichtbar sind je Anzahl genau gleichmäßig verteilte', async () => {
+  const { PLAETZE, sichtbarePlaetze } = await laden();
+  assert.equal(PLAETZE.length, 12);
+  assert.ok(PLAETZE.every((f, j) => f >= 0 && f < 1 && (j === 0 || f > PLAETZE[j - 1])));
+  assert.deepEqual(sichtbarePlaetze(40), new Array(12).fill(false));
+  for (const [w, anz] of [[700, 2], [1300, 3], [2600, 4], [5000, 5], [5200, 6], [9000, 6]]) {
+    const f = PLAETZE.filter((_, j) => sichtbarePlaetze(w)[j]);
+    assert.equal(f.length, anz, `${w} W`);
+    f.forEach((x, i) => assert.ok(Math.abs(x - i / anz) < 1e-12, `${w} W Platz ${i}`));
+  }
+});
+
+test('feste Last: dieselben Orte, Deckkraft und Größe wie bisher (Ort = T · v), auch bei großem T und Gegenrichtung', async () => {
+  const punkte = await punkteFest();
+  for (const w of [100, 700, 1999, 2600, 4000, 5500, 6000, 9000, 20000]) {
+    for (const T of [0, 0.37, 3.3, 7200.4, 36000.07]) {
+      for (const r of [1, -1]) {
+        const neu = punkte(w, T, L, r), alt = punkteAlt(w, T, L, r);
+        assert.equal(neu.length, alt.length);
+        neu.forEach((p, i) => {
+          assert.ok(Math.abs(p.s - alt[i].s) < 1e-6 || abstand(p.s, alt[i].s) < 1e-6, `${w} W, T ${T}, r ${r}, Punkt ${i}`);
+          assert.ok(Math.abs(p.deckkraft - alt[i].deckkraft) < 1e-6);
+          assert.equal(p.radius, alt[i].radius);
+        });
+      }
+    }
+  }
+  // fester Lauf über viele Bilder: Phase = T · v bleibt (Summe statt Produkt)
+  const f = await lauf(7200, 120, () => ({ w: 2000, richtung: 1 }));
+  const ende = f[f.length - 1];
+  const alt = punkteAlt(2000, ende.T, L, 1);
+  ende.p.filter((p) => p.deckkraft > 0).forEach((p) => assert.ok(alt.some((q) => abstand(q.s, p.s) < 1e-6)));
+});
+
+test('stetiger Ort: kleine und große Änderung der Leistung zwischen zwei Bildern bei T = 2 h', async () => {
+  for (const [von, nach] of [[2000, 2050], [2000, 1950], [550, 1800], [1200, 11000], [11000, 700]]) {
+    const f = await lauf(7200, 90, (T, n) => ({ w: n < 30 ? von : nach, richtung: 1 }));
+    pruefeStetig(f, `${von} → ${nach} W`);
+    // vorher sprang der Ort bei derselben Änderung (T · Δv)
+    const a = punkteAlt(von, f[29].T, L, 1)[0], b = punkteAlt(nach, f[30].T, L, 1)[0];
+    assert.ok(abstand(a.s, b.s) > 168 / 60 + 1, `vorher kein Sprung bei ${von} → ${nach}?`);
+  }
+  // gleitende Leistung (wie daten.mjs, 0,9 s): in jedem Bild ein anderes w, nichts springt
+  const { gleite } = await laden();
+  const f = await lauf(7200, 120, (T, n) => ({ w: gleite(2600, 1200, (n - 20) / 54), richtung: 1 }));
+  pruefeStetig(f, 'gleiten');
+});
+
+test('Anzahlwechsel: sichtbare Punkte bleiben, neue blenden in 0,4 s ein, alte aus', async () => {
+  const { BLEND_S } = await laden();
+  assert.equal(BLEND_S, 0.4);
+  // 2000 W (3 Punkte) → 2600 W (4 Punkte): Platz 0 (Bruchteil 0) bleibt, 1/3 und 2/3 gehen, 1/4, 1/2, 3/4 kommen
+  const f = await lauf(7200, 60, (T, n) => ({ w: n < 10 ? 2000 : 2600, richtung: 1 }));
+  pruefeStetig(f, 'Anzahl 3 → 4');
+  const deck = (n) => f[n].z.deck;
+  assert.equal(deck(9)[0], 1);
+  assert.equal(deck(10)[0], 1, 'der bleibende Platz bleibt voll');
+  assert.ok(deck(11)[4] < 1 && deck(11)[4] > 0.9, 'Platz 1/3 blendet aus, nicht schlagartig');
+  assert.ok(deck(11)[3] > 0 && deck(11)[3] < 0.1, 'Platz 1/4 blendet ein, nicht schlagartig');
+  // nach 0,4 s (24 Bilder) ist der Wechsel durch
+  assert.equal(deck(10 + 25)[4], 0);
+  assert.equal(deck(10 + 25)[3], 1);
+  assert.equal(f[40].p.filter((p, j) => f[40].z.deck[j] === 1).length, 4);
+});
+
+test('Richtungswechsel: erst blenden alle Punkte aus (alte Richtung läuft weiter), dann läuft die Speiche neu an', async () => {
+  const f = await lauf(7200, 90, (T, n) => ({ w: n < 10 ? 1500 : 1600, richtung: n < 10 ? 1 : -1 }));
+  pruefeStetig(f, 'Richtungswechsel');
+  assert.equal(f[9].z.richtung, 1);
+  // während des Ausblendens bleibt die alte Richtung, kein Punkt wird gespiegelt
+  for (let n = 10; n < 10 + 23; n++) {
+    assert.equal(f[n].z.richtung, 1, `Bild ${n}`);
+    assert.ok(f[n].z.deck.some((d) => d > 0));
+  }
+  // dann alle aus, neue Richtung, wieder einblenden
+  const k = f.findIndex((x) => x.z.richtung === -1);
+  assert.ok(k > 10);
+  assert.ok(f[k].z.deck.every((d) => d === 0));
+  assert.ok(f[k].p.every((p) => p.deckkraft === 0), 'beim Umschalten ist nichts zu sehen');
+  assert.ok(f[90].z.deck.filter((d) => d === 1).length === 3);
+  // ab dem Umschalten laufen die Punkte vom Knoten weg: s wächst nicht mehr, sondern fällt
+  const a = f[89].p.find((p, j) => f[89].z.deck[j] === 1);
+  const j = f[89].p.indexOf(a);
+  assert.ok(abstand(f[90].p[j].s, a.s) > 0 && (f[90].p[j].s < a.s || a.s < 10));
+});
+
+test('unter der Schwelle: Punkte blenden aus, statt zu verschwinden; darüber wieder ein', async () => {
+  const f = await lauf(7200, 90, (T, n) => (n < 10 || n >= 50 ? { w: 2000, richtung: 1 } : { w: 40, richtung: 0 }));
+  pruefeStetig(f, 'Schwelle');
+  assert.ok(f[10].z.deck[0] > 0.9, 'nicht schlagartig weg');
+  assert.ok(f[40].z.deck.every((d) => d === 0));
+  assert.equal(f[50].z.richtung, 1, 'gleiche Richtung: kein Umweg über Ausblenden');
+  assert.ok(f[51].z.deck[0] > 0 && f[51].z.deck[0] < 0.1);
+});
+
+test('dt ist begrenzt: nach Ruhen oder Aufwachen springt nichts; rückwärts laufende Zeit bewegt nichts', async () => {
+  const { schritt, DT_MAX } = await laden();
+  assert.equal(DT_MAX, 0.1);
+  const z = schritt(null, { T: 100, w: 2000, richtung: 1 });
+  const v = 38 + 2000 / 40;
+  const nach = schritt(z, { T: 3700, w: 2000, richtung: 1 });
+  assert.ok(Math.abs(nach.phase - z.phase - v * 0.1) < 1e-9);
+  assert.equal(nach.T, 3700);
+  const zurueck = schritt(nach, { T: 0.2, w: 2000, richtung: 1 });
+  assert.equal(zurueck.phase, nach.phase);
+  assert.equal(zurueck.T, 0.2);
+  // ohne gültige Zeit bleibt der Zustand
+  assert.equal(schritt(z, { T: undefined, w: 2000, richtung: 1 }), z);
+  // der Zustand ist ein Wert: schritt ändert den alten nicht
+  const kopie = JSON.stringify(z);
+  schritt(z, { T: 100.05, w: 9000, richtung: -1 });
+  assert.equal(JSON.stringify(z), kopie);
+});
+
+test('erster Zustand: ohne Richtung (Ring baut sich auf) ist nichts zu sehen; ohne Zustand keine Punkte', async () => {
+  const { schritt, punkteAus } = await laden();
+  assert.deepEqual(punkteAus(null, 2000, L), []);
+  const z = schritt(null, { T: 0.5, w: 2000, richtung: 0 });
+  assert.ok(punkteAus(z, 2000, L).every((p) => p.deckkraft === 0));
+  // Aufbau fertig: die Punkte blenden ein
+  const f = await lauf(0.5, 40, (T, n) => ({ w: 2000, richtung: n < 5 ? 0 : 1 }));
+  pruefeStetig(f, 'Aufbau');
+  assert.ok(f[40].z.deck.filter((d) => d === 1).length === 3);
 });
 
 test('gleite: Anfang, Ende, Mitte, Begrenzung', async () => {

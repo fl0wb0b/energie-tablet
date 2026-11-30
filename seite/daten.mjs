@@ -1,10 +1,10 @@
 // Holt den Stand, baut das Modell, zeichnet und taktet die Bewegung. Kein Abruf in den anderen Modulen.
 // Einziger Schreibweg der Seite: schalte(rumpf) → POST /api/schalte (Bereich „Schalten“ und Wallbox-Ansicht in detail.mjs).
 import { baue, ausfall, ohneVerbindung, wartend } from './modell.mjs';
-import { aufbau, zeichne, zeigeZahlen, bewege, bewegeKopf } from './stern.mjs';
+import { aufbau, zeichne, zeigeZahlen, bewege, bewegeKopf, setzePunkte } from './stern.mjs';
 import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from './bewegung.mjs';
 import * as Detail from './detail.mjs';
-import { istFolge, folgeZurZeit } from './folge.mjs';
+import { istFolge, folgeZurZeit, folgePunkte } from './folge.mjs';
 
 const ABRUF_MS = 4000;
 const SCHALTE_MS = 6000;
@@ -125,6 +125,7 @@ function zeigeFolge(f) {
       gleitSchritt(anteil * GLEIT_S * 1000);
     }
     gleitVon = null;
+    setzePunkte(folgePunkte(f, festT)); // Zustand der Punkte zur Zeit T, wie ihn die Seite Bild für Bild fortschreibt
     bewege(T, 'voll');
   } catch (e) { melde(e); }
 }

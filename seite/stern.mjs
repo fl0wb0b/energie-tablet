@@ -136,8 +136,10 @@ export function aufbau(svg) {
     k.a = { x: k.x + dx * (r + 3), y: k.y + dy * (r + 3) };
     k.len = R - r - 3;
     k.linie = el('line', { x1: k.a.x, y1: k.a.y, x2: M.x, y2: M.y, 'stroke-width': 3, 'stroke-linecap': 'round' }, speichen);
+    // feste Punkte je Speiche, einer je Platz (bewegung.mjs); bewegt nur über transform und opacity
     k.p = [];
-    for (let i = 0; i < 6; i++) k.p.push(el('circle', { r: 5, opacity: 0 }, punkte));
+    for (let i = 0; i < B.PLAETZE.length; i++) k.p.push(el('circle', { r: 5, opacity: 0 }, punkte));
+    k.pz = null; // Zustand der Punkte dieser Speiche (Phase, Richtung, Deckkraft je Platz)
     k.g = el('g', {}, svg);
     k.kreis = el('circle', { cx: k.x, cy: k.y, r, fill: FL, 'stroke-width': 5 }, k.g);
     k.bild = el('g', { transform: `translate(${k.x} ${k.y}) scale(1.12)`, fill: 'none', stroke: WEISS, 'stroke-width': 2.6,
@@ -529,6 +531,12 @@ export function zeigeZahlen(mZiel, mG) {
   });
 }
 
+// Zustände der Punkte je Speiche von außen setzen (nur Film mit Lastfolge: rechnerisch hergeleitet, folge.mjs)
+export function setzePunkte(zustaende) {
+  if (!S) return;
+  for (const id in S.knoten) S.knoten[id].pz = (zustaende && zustaende[id]) || null;
+}
+
 // Bewegung für die Zeit T (Sekunden seit Aufbau) und die Stufe 'voll' | 'ruhig' | 'aus'. Setzt nur Attribute vorhandener Elemente.
 export function bewege(T, stufe) {
   if (!S) return;
@@ -551,14 +559,21 @@ export function bewege(T, stufe) {
     setze(k.linie, 'x2', rund(k.a.x + (M.x - k.a.x) * e));
     setze(k.linie, 'y2', rund(k.a.y + (M.y - k.a.y) * e));
     setze(k.kreis, 'stroke-width', an ? rund(voll ? B.atmen(T, k.nr) : 5.8) : 5);
-    const pt = an && ein >= 1 ? (laufen ? B.punkte(w, T, k.len, ring.richtung) : B.punkteStill(w, k.len, ring.richtung)) : [];
+    // Laufende Punkte: der Zustand wird je Bild fortgeschrieben (stetig, auch wenn w gleitet); Stufe „aus“: ruhende Punkte,
+    // der Zustand beginnt danach neu
+    let pt;
+    if (laufen) {
+      k.pz = B.schritt(k.pz, { T, w, richtung: an && ein >= 1 ? ring.richtung : 0 });
+      pt = B.punkteAus(k.pz, w, k.len);
+    } else {
+      k.pz = null;
+      pt = an && ein >= 1 ? B.punkteStill(w, k.len, ring.richtung) : [];
+    }
     k.p.forEach((c, i) => {
       const q = pt[i];
-      if (!q) { setze(c, 'opacity', 0); return; }
-      setze(c, 'cx', rund(k.a.x + k.dx * (q.s + 4)));
-      setze(c, 'cy', rund(k.a.y + k.dy * (q.s + 4)));
+      if (!q || !(q.deckkraft > 0)) { setze(c, 'opacity', 0); return; }
+      setze(c, 'transform', `translate(${rund(k.a.x + k.dx * (q.s + 4))} ${rund(k.a.y + k.dy * (q.s + 4))}) scale(${(q.radius / 5).toFixed(3)})`);
       setze(c, 'fill', farbe);
-      setze(c, 'r', rund(q.radius));
       setze(c, 'opacity', rund(q.deckkraft));
     });
   }

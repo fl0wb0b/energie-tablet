@@ -100,8 +100,20 @@ test('Seite: Start, Ruhen, Aufwachen, Takt, Drossel und Bilder', async () => {
   assert.equal(abrufe.length, 1);
   assert.equal(diagnose(), 'voll');
 
+  // ---- Punkte auf den Speichen: je Bild keine Elemente anlegen; sie bewegen sich nur über transform und opacity
+  const elemente = alle.length;
+  const punkte = () => alle.filter((e) => e.name === 'circle' && /^translate\([^)]*\) scale\([^)]*\)$/.test(e.attr.transform || ''));
+  await vor(1800); // Aufbau fertig, Punkte blenden ein
+  assert.equal(alle.length, elemente, 'je Bild keine neuen Elemente');
+  const sichtbar = punkte().filter((e) => Number(e.attr.opacity) > 0);
+  assert.ok(sichtbar.length >= 6, 'Punkte laufen');
+  assert.ok(sichtbar.every((e) => !('cx' in e.attr)), 'kein cx/cy');
+  const orte = sichtbar.map((e) => e.attr.transform);
+  await vor(100);
+  assert.ok(sichtbar.some((e, i) => e.attr.transform !== orte[i]), 'die Punkte bewegen sich');
+
   // ---- danach nur alle 5 s, nie zwei Anfragen zugleich
-  await vor(4900);
+  await vor(4900 - 1900);
   assert.equal(abrufe.length, 1, 'kein Abruf vor 5 s');
   await vor(200);
   assert.equal(abrufe.length, 2);
