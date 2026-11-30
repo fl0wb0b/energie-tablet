@@ -3,6 +3,9 @@
 // Leistung × Zeit seit dem letzten Lauf aufsummiert. Lücken über 60 s zählen nicht, um Mitternacht (Ortszeit)
 // beginnt es bei 0. Der Stand wird jede Minute nach <ordner>/tageszaehler.json geschrieben (Nebendatei, dann
 // umbenennen) und beim Start gelesen, wenn er vom selben Tag ist. Wirft nie.
+// Dazu Zählerstände (kWh, etwa der Gesamtzähler eines PV-Wechselrichters der Venus, Schlüssel wie „pvinverter/32“): je Lauf der
+// aktuelle Stand (null = gerade nicht sicher bekannt). Der letzte Stand vor Mitternacht ist der Stand zu Tagesbeginn, wenn der
+// Lauf höchstens 60 s vor dem ersten Lauf nach Mitternacht lag; sonst bleibt „heute“ für diesen Tag null.
 // Vorzeichen wie in evcc: Akku positiv = Entladen, Netz positiv = Bezug.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -12,6 +15,9 @@ const SCHREIBEN_MS = 60000;
 const MAX_BYTE = 4096;
 const QUELLEN = ['pv', 'verbrauch', 'akku', 'netz'];
 const FELDER = ['pv', 'verbrauch', 'akku_geladen', 'akku_entladen', 'netz_bezug', 'netz_eingespeist'];
+const ZAEHLER_MAX = 16;
+const SCHLUESSEL = /^[a-z]{1,20}\/[0-9]{1,4}$/;
+const HEUTE_MAX_KWH = 10000; // mehr an einem Tag: Zähler getauscht oder Unsinn
 
 const zwei = (n) => String(n).padStart(2, '0');
 const tagVon = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`; };
@@ -32,13 +38,20 @@ function lies(datei, heute) {
     }
     const letzte = {};
     for (const q of QUELLEN) letzte[q] = o.letzte && istZahl(o.letzte[q]) ? o.letzte[q] : null;
-    return { tag: o.tag, wh, seit: istZahl(o.seit) ? o.seit : null, letzte };
+    const zaehler = {};
+    if (o.zaehler && typeof o.zaehler === 'object' && !Array.isArray(o.zaehler)) {
+      for (const [k, e] of Object.entries(o.zaehler).slice(0, ZAEHLER_MAX)) {
+        if (!SCHLUESSEL.test(k) || !e || typeof e !== 'object') continue;
+        zaehler[k] = { beginn: istZahl(e.beginn) ? e.beginn : null, stand: istZahl(e.stand) ? e.stand : null, t: istZahl(e.t) ? e.t : null };
+      }
+    }
+    return { tag: o.tag, wh, seit: istZahl(o.seit) ? o.seit : null, letzte, zaehler };
   } catch { return null; }
 }
 
 function erstelle({ ordner, jetzt = Date.now() } = {}) {
   const datei = typeof ordner === 'string' && ordner !== '' ? path.join(ordner, 'tageszaehler.json') : null;
-  let z = (datei && lies(datei, tagVon(jetzt))) || { tag: null, wh: leer(), seit: null, letzte: Object.fromEntries(QUELLEN.map((q) => [q, null])) };
+  let z = (datei && lies(datei, tagVon(jetzt))) || { tag: null, wh: leer(), seit: null, letzte: Object.fromEntries(QUELLEN.map((q) => [q, null])), zaehler: {} };
   let geschrieben = null;
 
   function schreibe(ms) {
@@ -53,8 +66,8 @@ function erstelle({ ordner, jetzt = Date.now() } = {}) {
     }
   }
 
-  // leistungen: {pv, haus, akku, netz} in W (null = gerade nicht bekannt)
-  function lauf(leistungen, ms) {
+  // leistungen: {pv, haus, akku, netz} in W (null = gerade nicht bekannt); staende (optional): {Schlüssel: kWh | null}
+  function lauf(leistungen, ms, staende) {
     try {
       if (!istZahl(ms)) return;
       const l = leistungen || {};
@@ -67,8 +80,25 @@ function erstelle({ ordner, jetzt = Date.now() } = {}) {
         const m0 = mitternacht(ms);
         // Den Wechsel gesehen, wenn ein Lauf höchstens 60 s vor jetzt (und vor Mitternacht) lag
         const gesehen = QUELLEN.some((q) => istZahl(z.letzte[q]) && z.letzte[q] < m0 && ms - z.letzte[q] <= LUECKE_MS);
-        z = { tag, wh: leer(), seit: gesehen ? null : ms, letzte: gesehen ? z.letzte : Object.fromEntries(QUELLEN.map((q) => [q, null])) };
+        // Zählerstände: der letzte sichere Stand vor Mitternacht (höchstens 60 s vor jetzt) ist der Stand zu Tagesbeginn
+        const zaehler = {};
+        for (const [k, e] of Object.entries(z.zaehler || {})) {
+          const gilt = istZahl(e.stand) && istZahl(e.t) && e.t < m0 && ms - e.t <= LUECKE_MS;
+          zaehler[k] = { beginn: gilt ? e.stand : null, stand: e.stand, t: e.t };
+        }
+        z = { tag, wh: leer(), seit: gesehen ? null : ms, letzte: gesehen ? z.letzte : Object.fromEntries(QUELLEN.map((q) => [q, null])), zaehler };
         ab = m0;
+      }
+      if (staende && typeof staende === 'object') {
+        if (!z.zaehler) z.zaehler = {};
+        for (const [k, v] of Object.entries(staende)) {
+          if (!SCHLUESSEL.test(k)) continue;
+          if (!z.zaehler[k]) {
+            if (Object.keys(z.zaehler).length >= ZAEHLER_MAX) continue;
+            z.zaehler[k] = { beginn: null, stand: null, t: null };
+          }
+          if (istZahl(v) && v >= 0) { z.zaehler[k].stand = v; z.zaehler[k].t = ms; }
+        }
       }
       for (const q of QUELLEN) {
         const w = l[q];
@@ -92,7 +122,20 @@ function erstelle({ ordner, jetzt = Date.now() } = {}) {
     return { ...Object.fromEntries(FELDER.map((f) => [`${f}_wh`, Math.round(z.wh[f] * 10) / 10])), seit: z.seit };
   }
 
-  return { lauf, stand };
+  // Ertrag heute je Zählerstand (kWh, auf 0,001 gerundet): letzter Stand − Stand zu Tagesbeginn; ohne Tagesbeginn null
+  function heute(ms) {
+    const aus = {};
+    try {
+      const gleich = z.tag !== null && z.tag === tagVon(ms);
+      for (const [k, e] of Object.entries(z.zaehler || {})) {
+        const d = gleich && istZahl(e.beginn) && istZahl(e.stand) ? e.stand - e.beginn : null;
+        aus[k] = d !== null && d >= 0 && d <= HEUTE_MAX_KWH ? Math.round(d * 1000) / 1000 : null;
+      }
+    } catch { /* nie werfen */ }
+    return aus;
+  }
+
+  return { lauf, stand, heute };
 }
 
 module.exports = { erstelle };

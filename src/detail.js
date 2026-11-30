@@ -337,6 +337,7 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     erwartet_heute_wh: sol && istObjekt(sol.today) ? runde(zahl(sol.today.energy)) : null,
     erwartet_morgen_wh: sol && istObjekt(sol.tomorrow) ? runde(zahl(sol.tomorrow.energy)) : null,
     verlauf: sonne.length ? sonne : null,
+    felder: null, // PV nach Modulfeldern: setzt stand.js (src/quellen/pvfelder.js), ohne pv_felder null
   };
 
   // Netz
@@ -457,7 +458,7 @@ function leer({ autos, E } = {}) {
     speicher: nur(['soc', 'w', 'kap_kwh', 'inhalt_kwh', 'verlauf', 'hoch', 'tief', 'heute_geladen_wh', 'heute_entladen_wh', 'seit',
       'zelle_min_v', 'zelle_max_v', 'spannung_v', 'zellen_alt']),
     wp: nur(['w', 'waerme_w', 'cop', 'vorlauf', 'ruecklauf', 'aussen', 'verdichter_hz', 'warmwasser', 'abtauen', 'betriebsart', 'alt']),
-    pv: nur(['w', 'heute_wh', 'seit', 'erwartet_heute_wh', 'erwartet_morgen_wh', 'verlauf']),
+    pv: nur(['w', 'heute_wh', 'seit', 'erwartet_heute_wh', 'erwartet_morgen_wh', 'verlauf', 'felder']),
     netz: nur(['w', 'preis_ct', 'preise', 'guenstig', 'teuer', 'stroeme', 'heute_bezug_wh', 'heute_eingespeist_wh', 'seit']),
     wallbox: namen.map((name) => ({ name: titel(name), ...nur(['zustand', 'auto', 'w', 'modus', 'ladung_wh', 'heute_wh', 'modus_roh', 'ziel', 'steuerung']) })),
     haus: nur(['w', 'wp_w', 'warmwasser_w', 'wallbox_w', 'uebrig_w', 'sonne_anteil', 'heute_wh', 'seit']),

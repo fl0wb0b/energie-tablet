@@ -7,7 +7,8 @@
 # Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
 #         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
 #         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png; au: dieselben mit Autarkie als au_*.png;
-#         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png; wb: Wallbox steuern, wb_*.png; li: Lichter und Geräte im Bereich „Schalten“, li_*.png)
+#         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png; wb: Wallbox steuern, wb_*.png; li: Lichter und Geräte im Bereich „Schalten“, li_*.png;
+#         pf: PV nach Modulfeldern, pf_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -64,6 +65,7 @@ cat > "$TMP/config.json" <<JSON
     {"name": "LED-Streifen", "art": "rgbw2", "host": "127.0.0.1", "kanal": 0, "symbol": "licht", "gruppe": "Licht", "dimmbar": true},
     {"name": "Gefrierschrank", "art": "tasmota", "host": "127.0.0.1", "nur_lesen": true, "symbol": "kaelte", "gruppe": "Haus", "warnen": {"aus": true, "ohne_antwort_min": 15}}
   ],
+  "pv_felder": $(cat "$HIER/test/vorlagen/pv_felder.json"),
   "bewegung": "voll",
   "daten": {"ordner": "$TMP/daten"}
 }
@@ -209,6 +211,19 @@ li() {
   ls -l "$AUS"/li_*.png
 }
 
+# PV nach Modulfeldern (Vorlagen stand_pf_*: Tag, Nacht, Mikro L1 ohne Verbindung; stand_detail ohne pv_felder), pf_*.png
+pf() {
+  bild "$AUS/pf_tag.png" "/?vorlage=stand_pf_tag&zeige=pv#t=4" 0 & b0=$!
+  bild "$AUS/pf_nacht.png" "/?vorlage=stand_pf_nacht&zeige=pv#t=4" 1 & b1=$!
+  FENSTER=768,480 bild "$AUS/pf_tag_768.png" "/?vorlage=stand_pf_tag&zeige=pv#t=4" 2 & b2=$!
+  bild "$AUS/pf_alt.png" "/?vorlage=stand_pf_alt&zeige=pv#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/pf_verlauf.png" "/?vorlage=stand_pf_tag&zeige=pv:verlauf#t=4" 0 & b0=$!
+  bild "$AUS/pf_ohne.png" "/?$V&zeige=pv#t=4" 1 & b1=$!
+  wait $b0 $b1
+  ls -l "$AUS"/pf_*.png
+}
+
 # Film: Übersicht → Schalten (0,5 s) → Klingel antippen (2,2 s, unterwegs) → bestätigt (3,4 s) → zurück (4,6 s), 6 s
 schfilm() {
   local FPS=30 N=180 D="$TMP/schfilm"
@@ -256,6 +271,7 @@ case "${1:-alles}" in
   sch) sch ;;
   wb) sleep 4; wb ;;
   li) sleep 4; li ;;
+  pf) sleep 4; pf ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;

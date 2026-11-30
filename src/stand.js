@@ -12,6 +12,7 @@ const schalten = require('./schalten.js');
 const raeume = require('./raeume.js');
 const abfall = require('./quellen/abfall.js');
 const geraeteQuelle = require('./quellen/geraete.js');
+const pvfelder = require('./quellen/pvfelder.js');
 
 const GRENZE_MS = { evcc: 30000, wpapp: 120000, teslable: 300000 };
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
@@ -73,6 +74,13 @@ function mitRaeume(d, eingabe) {
   let liste;
   try { liste = raeume.baue(eingabe); } catch { liste = []; }
   return { ...d, raeume: liste };
+}
+
+// PV nach Modulfeldern (detail.pv.felder): eigener Teil wie „Räume“; ohne pv_felder null, ein Fehler darin lässt den übrigen Stand unberührt
+function mitPvFelder(d, { E, roh, heute, jetzt }) {
+  let felder = null;
+  try { felder = E && E.pv_felder ? pvfelder.stand(E.pv_felder, roh, heute, jetzt) : null; } catch { felder = null; }
+  return { ...d, pv: { ...d.pv, felder } };
 }
 
 function verbrauch(ringe) {
@@ -170,9 +178,14 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
   const derPlan = ev ? plan.baue(r.evcc, jetzt, autosE.map((a) => a.name)) : null;
 
   // Tageszähler: Gesamtverbrauch = Haus + Wärmepumpe + Wallbox (unbekannte Teile zählen 0; sind alle unbekannt: null)
+  // dazu die Gesamtzähler der PV-Wechselrichter der Venus (pv_felder), für deren Ertrag heute
   if (zaehler) {
-    try { zaehler.lauf({ pv: ringe.pv.w, verbrauch: verbrauch(ringe), akku: ringe.akku.w, netz: ringe.netz.w }, jetzt); } catch { /* nie stören */ }
+    let staende;
+    try { staende = E && E.pv_felder ? pvfelder.zaehlerstaende(E.pv_felder, r.pvfelder) : undefined; } catch { staende = undefined; }
+    try { zaehler.lauf({ pv: ringe.pv.w, verbrauch: verbrauch(ringe), akku: ringe.akku.w, netz: ringe.netz.w }, jetzt, staende); } catch { /* nie stören */ }
   }
+  let pvHeute = {};
+  if (zaehler && typeof zaehler.heute === 'function') { try { pvHeute = zaehler.heute(jetzt); } catch { pvHeute = {}; } }
   let tag = null;
   if (zaehler) { try { tag = zaehler.stand(jetzt); } catch { tag = null; } }
   // Verlauf von evcc (heute, Monat, Jahr; schon nach 2 h ohne guten Abruf null): „heute“ der Ansichten kommt dann von dort
@@ -211,12 +224,12 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
       ? schalten.liste(E.schalter, r.schalter, !!(r.schalter && r.schalter.verbunden), jetzt) : null,
     // Geräte (Lichter, Steckdosen, Gefrierschrank) nur mit geraete; ohne host und kanal
     geraete: geraeteQuelle.liste(geraeteE, r.geraete, jetzt),
-    detail: mitRaeume(baueDetail({
+    detail: mitPvFelder(mitRaeume(baueDetail({
       a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
       venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: wetter ? wetter.tag : istTag(ev ? r.evcc : null, jetzt),
       dienst: dienst ? { ...dienst, jetzt: dj } : null,
       verlauf: { heute: vHeute, monat: vMonat, jahr: vJahr },
-    }), { wpapp: r.wpapp, wpFrisch: frischWp, feuchte: r.feuchte, E, jetzt }),
+    }), { wpapp: r.wpapp, wpFrisch: frischWp, feuchte: r.feuchte, E, jetzt }), { E, roh: r.pvfelder, heute: pvHeute, jetzt }),
   };
 }
 

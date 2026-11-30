@@ -102,3 +102,8 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 .d-leiste .d-leistefuell { left: 0; top: 0; border-radius: 2px; transform-origin: 0 50%; }
 .d-seitenpunkt { border-radius: 50%; background: #3a3a3a; }
 .d-seitenpunkt.an { background: #fff; }
+
+/* ---------- PV: Umschalter „Felder“ · „Verlauf“ im Kopf rechts neben dem Titel (die aktive hell) */
+.d-umschalter .d-umschalterwort { left: 0; top: 15px; text-align: center; font-size: 21px; font-weight: 600; line-height: 26px; color: #6e6e6e; white-space: nowrap; }
+.d-umschalter .d-umschalterwort.an { color: #fff; }
+.d-umschalter .d-umschalterpunkt { top: 15px; text-align: center; font-size: 21px; line-height: 26px; color: #6e6e6e; }

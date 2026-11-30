@@ -36,6 +36,23 @@ test('erlaubt: genau keepalive (leer oder suppress-republish), State 0/1 für sc
   assert.equal(schalten.KEEPALIVE_RUHIG, '{"keepalive-options":["suppress-republish"]}');
 });
 
+test('erlaubt: unter solar/ (OpenDTU, nimmt dort Befehle an) ist nie etwas erlaubt, mit keiner Nutzlast', () => {
+  const sn = '100000000001'; // erdacht
+  const themen = [`solar/${sn}/cmd/limit_persistent_relative`, `solar/${sn}/cmd/limit_persistent_absolute`, `solar/${sn}/cmd/limit_nonpersistent_relative`,
+    `solar/${sn}/cmd/power`, `solar/${sn}/cmd/restart`, `solar/${sn}/0/power`, `solar/${sn}/status/reachable`, 'solar/dtu/cmd/power', 'solar/+/cmd/power', 'solar/#', 'solar/', 'solar',
+    `solar/${K}/keepalive`, `solar/W/${K}/switch/103/SwitchableOutput/output_1/State`];
+  for (const t of themen) {
+    for (const x of ['', '0', '1', '50', '{"value":1}', '{"value":0}', '{"keepalive-options":["suppress-republish"]}']) {
+      assert.equal(schalten.erlaubt(t, x, kontext()), false, `${t} ${x}`);
+    }
+  }
+  // auch über darfSenden der Verbindung (gelernte Kennung, alle Schalter bekannt)
+  const s = schalten.erstelle({ schalter: SCHALTER });
+  s.nachricht(`N/${K}/system/0/Serial`, `{"value":"${K}"}`, true, 0);
+  assert.equal(s.darfSenden(`R/${K}/keepalive`, ''), true, 'Kennung gelernt: keepalive ginge');
+  for (const t of themen) assert.equal(s.darfSenden(t, '1'), false, t);
+});
+
 test('erlaubt: Gegenbeispiele werden abgelehnt', () => {
   const nein = [
     // anderer Dienst, andere Instanz, anderer Ausgang, Zusatzteile, Platzhalter

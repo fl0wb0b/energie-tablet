@@ -1,0 +1,41 @@
+{
+  "bild": {"b":784,"h":859},
+  "zelle": {"b":20,"h":29,"abstand":2},
+  "teile": [
+    {"feld":1,"mitte":[518.5,95.75],"winkel":-3.8754061954864065,"reihen":1,"spalten":7,"lage":"hoch"},
+    {"feld":2,"mitte":[502.5,174],"winkel":-4.075612278677378,"reihen":1,"spalten":9,"lage":"hoch"},
+    {"feld":3,"mitte":[371.98,412.46],"winkel":-10.759346121202867,"reihen":1,"spalten":4,"lage":"hoch"},
+    {"feld":4,"mitte":[482.01,391.55],"winkel":-10.759346121202867,"reihen":1,"spalten":6,"lage":"hoch"},
+    {"feld":5,"mitte":[464.35,445.9],"winkel":-10.753320002612313,"reihen":2,"spalten":8,"lage":"quer"},
+    {"feld":6,"mitte":[475.4,498.4],"winkel":-10.753320002612309,"reihen":2,"spalten":8,"lage":"quer"},
+    {"feld":7,"mitte":[500.5,555.88],"winkel":-8.86771186633686,"reihen":2,"spalten":10,"lage":"hoch"},
+    {"feld":8,"mitte":[496.32,652.83],"winkel":-8.864432832500253,"reihen":4,"spalten":12,"lage":"hoch"},
+    {"feld":9,"mitte":[296.13,538.13],"winkel":11.7,"reihen":6,"spalten":1,"lage":"quer"},
+    {"feld":9,"mitte":[305.5,622.25],"winkel":3.4533162505310924,"reihen":1,"spalten":2,"lage":"hoch"}
+  ],
+  "umrisse": [
+    {"art":"dach","punkte":[[325,395],[540,354],[553,395],[580,389],[602,503],[636,692],[363,747]]},
+    {"art":"first","punkte":[[352,546.4],[603,502.5]]},
+    {"art":"schuppen","punkte":[[438,43],[510,37],[516,118],[442,127]]}
+  ],
+  "marken": [
+    {"feld":5,"seite":"klammer","x":656,"oben":[585,423],"unten":[626,633]},
+    {"feld":6,"seite":"mitte","an":[476,498]},
+    {"feld":7,"seite":"mitte","an":[502,557]},
+    {"feld":4,"seite":"mitte","an":[470,346]},
+    {"feld":3,"seite":"links","an":[320,421]},
+    {"feld":9,"seite":"links","an":[266,540]},
+    {"feld":1,"seite":"links","an":[433,102]},
+    {"feld":2,"seite":"links","an":[393,181]}
+  ],
+  "werte": [
+    {"name":"SUN2000","kwp":15.32,"gruppe":"Haus","felder":[5,8],"quelle":{"art":"pvinverter","instanz":32}},
+    {"name":"DC N/W","kwp":5,"gruppe":"Haus","felder":[6],"quelle":{"art":"solarcharger","instanz":0}},
+    {"name":"DC S/O","kwp":4.3,"gruppe":"Haus","felder":[7],"quelle":{"art":"solarcharger","instanz":1}},
+    {"name":"DC N/W","kwp":2.4,"gruppe":"Haus","felder":[4],"quelle":{"art":"solarcharger","instanz":277}},
+    {"name":"Mikro L3","kwp":1.7,"gruppe":"Haus","felder":[3],"quelle":{"art":"opendtu","seriennummern":["100000000005"]}},
+    {"name":"Mikro L1","kwp":3.4,"gruppe":"Haus","felder":[9],"quelle":{"art":"opendtu","seriennummern":["100000000001","100000000002"]}},
+    {"name":"DC S/O","kwp":2.4,"gruppe":"Garten","felder":[1],"quelle":{"art":"solarcharger","instanz":279}},
+    {"name":"Mikro L2","kwp":3.4,"gruppe":"Garten","felder":[2],"quelle":{"art":"opendtu","seriennummern":["100000000003","100000000004"]}}
+  ]
+}

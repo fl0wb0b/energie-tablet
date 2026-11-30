@@ -6,6 +6,8 @@
 // und der HTTP-Abruf von evcc entfällt; sonst wie bisher GET /api/state alle 5 s.
 // Steht venus in den Einstellungen, kommen die Zellspannungen über eine zweite Verbindung zum Broker der
 // Victron-Anlage (ohne Anmeldung). Davon hängt sonst nichts ab.
+// Steht dazu pv_felder in den Einstellungen, kommen über dieselbe Verbindung die Leistungen je Modulfeld (src/quellen/pvfelder.js:
+// PV-Wechselrichter und Laderegler der Venus, OpenDTU unter solar/…), nur abonniert; unter solar/ sendet die App nie.
 // Steht dazu schalter (nicht leer) in den Einstellungen, ist diese Verbindung der einzige Schreibweg der App: nur sie
 // bekommt darfSenden (src/schalten.js), sie sendet den Wachhalte-Befehl (einmal leer, dann alle 30 s ruhig) und die
 // Befehle aus POST /api/schalte. Die Verbindung zum Broker der NAS bekommt nie darfSenden und kann nichts veröffentlichen.
@@ -32,6 +34,7 @@ const wetterabruf = require('./wetterabruf.js');
 const verlaufabruf = require('./verlaufabruf.js');
 const feuchteQuelle = require('./quellen/feuchte.js');
 const abfallQuelle = require('./quellen/abfall.js');
+const pvfelderQuelle = require('./quellen/pvfelder.js');
 
 const ZEITGRENZE_MS = 4000;
 const TAKT = { evcc: 5000, wpapp: 30000, teslable: 60000 };
@@ -175,21 +178,24 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     if (l && l.every(([t, x]) => sendeVenus(t, x))) { gedrueckt.delete(name); aussteht.delete(name); return true; }
     return false;
   }
+  let pf = null; // PV nach Modulfeldern (optional), nur über diese Verbindung
   if (ve) {
     venus = venusQuelle.erstelle({ akku: ve.akku });
     if (schalterE) schalt = schaltenModul.erstelle({ schalter: schalterE, log: melde, bremse });
+    if (E.pv_felder && typeof E.pv_felder === 'object') pf = pvfelderQuelle.erstelle({ pv_felder: E.pv_felder, wach: !!schalt });
     try {
       venusBroker = (verbinde || require('./mqtt.js').verbinde)({
         host: ve.host,
         port: ve.port,
         benutzer: '',
         passwort: '',
-        themen: [...venus.themen, ...(schalt ? schalt.themen : []), ...(fe ? fe.venusThemen : [])],
+        themen: [...venus.themen, ...(schalt ? schalt.themen : []), ...(fe ? fe.venusThemen : []), ...(pf ? pf.themen : [])],
         beiNachricht: (thema, text, retain) => {
           if (gestoppt) return;
           const jetzt = Date.now();
           venus.nachricht(thema, text, retain, jetzt);
           if (fe) fe.nachrichtVenus(thema, text, retain, jetzt);
+          if (pf) pf.nachricht(thema, text, retain, jetzt);
           if (!schalt) return;
           schalt.nachricht(thema, text, retain, jetzt);
           if (!wachErst && venusVerbunden && schalt.bereit()) {
@@ -203,7 +209,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
         beiZustand: (verbunden) => {
           if (gestoppt || verbunden === venusVerbunden) return;
           venusVerbunden = verbunden;
-          if (!verbunden) { venus.leere(); if (schalt) schalt.leere(); wachErst = false; clearInterval(wachTakt); wachTakt = null; }
+          if (!verbunden) { venus.leere(); if (schalt) schalt.leere(); if (pf) pf.leere(); wachErst = false; clearInterval(wachTakt); wachTakt = null; }
           melde(verbunden ? 'Venus: Broker verbunden' : 'Venus: Broker nicht verbunden');
         },
         log: (t) => melde(String(t).replace(/^MQTT:/, 'Venus:')),
@@ -346,6 +352,7 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null,
       schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null, wetterdienst: wetter.stand(), verlauf: verl.stand(Date.now()),
       feuchte: fe ? fe.werte() : null, abfall: ab ? ab.daten() : null,
+      pvfelder: pf ? { werte: pf.werte(), verbunden: venusVerbunden, wach: pf.wach } : null,
       geraete: geraeteE ? { start: geraetStart, liste: geraeteE.map((g) => { const z = gz.get(g.name); return { name: g.name, werte: z.werte, zeit: z.zeit }; }) } : null }),
     zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
     tick: () => letzterTakt,

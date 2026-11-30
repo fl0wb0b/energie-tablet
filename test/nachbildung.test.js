@@ -182,3 +182,34 @@ test('Nachbildung: keepalive bringt die Schalter, POST /api/schalte geht nur üb
   assert.ok(!/127\.0\.0\.1|c0ffee|FEHLER/.test(log.join('\n')));
   assert.deepEqual(log.filter((z) => z.startsWith('Schalten')), ['Schalten: Klingel → aus', 'Schalten: Kinderzimmer → 23 °C', 'Schalten: Kinderzimmer Boost → gedrückt']);
 });
+
+// ---------- PV nach Modulfeldern (Zweig pvfelder): über die Verbindung zur Venus, nur abonniert, nie ein PUBLISH unter solar/
+test('Nachbildung: PV-Felder über die Verbindung zur Venus (Venus-Themen und OpenDTU unter solar/), Stand ohne Seriennummern, nichts unter solar/ gesendet', async () => {
+  const stand = require('../src/stand.js');
+  const pvKonf = JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', 'pv_felder.json'), 'utf8'));
+  const b = await starteBroker({ taktMs: 150 });
+  const web = await starteHttp(0);
+  const q = `http://127.0.0.1:${web.address().port}`;
+  const log = [];
+  const E = {
+    mqtt: { host: '127.0.0.1', port: b.port }, venus: { host: '127.0.0.1', port: b.port, akku: 512 }, quellen: { wpapp: q, teslable: q },
+    schalter: [{ name: 'Klingel', instanz: 103, art: 'schalter', symbol: 'klingel' }],
+    pv_felder: pvKonf,
+  };
+  const s = sammler.starte({ E, hole, log: (t) => log.push(t), umgebung: {} });
+  const felder = () => stand.baue({ roh: s.roh(), zeiten: s.zeiten(), jetzt: Date.now(), E }).detail.pv.felder;
+  try {
+    await bis(() => felder().werte.every((w) => !w.alt), 5000);
+    const f = felder();
+    assert.deepEqual(f.werte.map((w) => w.w), [3640, 520, 1690, 260, 470, 85, 980, 1240]);
+    assert.equal(f.summe_w, 8885);
+    assert.deepEqual(f.werte.map((w) => w.heute_kwh), [null, 1.3, 3.8, 0.6, 1, 0.3, 2.3, 2.8], 'Wechselrichter ohne Tageszähler: kein Tagesbeginn');
+    const pub = b.veroeffentlicht();
+    assert.ok(pub.length > 0, 'keepalive ging hinaus');
+    assert.ok(pub.every((p) => !p.thema.startsWith('solar')), 'nie etwas unter solar/');
+    assert.ok(pub.every((p) => /^R\/c0ffee000000\/keepalive$/.test(p.thema)), 'nur der Wachhalte-Befehl');
+    const text = JSON.stringify(stand.baue({ roh: s.roh(), zeiten: s.zeiten(), jetzt: Date.now(), E }));
+    assert.doesNotMatch(text, /1000000000\d\d|c0ffee|instanz|seriennummern/);
+  } finally { s.stopp(); await b.stopp(); web.close(); }
+  assert.ok(!/127\.0\.0\.1|c0ffee|1000000000|FEHLER/.test(log.join('\n')));
+});

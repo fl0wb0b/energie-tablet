@@ -12,6 +12,7 @@ import * as SM from './schaltmodell.mjs';
 import * as WB from './wallboxmodell.mjs';
 import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE, VERLAUF_KOPF, markenRahmen, markenPlatz } from './detailmodell.mjs';
 import * as Z from './detailzusatz.mjs'; // Ansichten „Räume“ und „Abfall“ (eigene Datei)
+import * as PM from './pvmodell.mjs'; // Ansicht „PV“, Seite „Felder“ (Rechnen, Texte, Farben)
 import { RINGLAGE, ZEILENABSTAND, wortImRing } from './ringtext.mjs';
 
 const GRUEN = FARBE.gibt;
@@ -108,7 +109,13 @@ function modellFuer(art, arg) {
   m.meldung = typeof mel[0] === 'string' ? mel[0] : '';
   return m;
 }
-const formFuer = (m) => (m && Z.ARTEN.includes(m.art) ? m.form : m && m.art === 'schalten' ? JSON.stringify(['schalten', m.flaechen.map((f) => [f.name, f.art, f.symbol, f.alt, f.gruppe, f.dimmbar === true]), m.hinweis]) : form(m));
+// „PV“ mit Feldern: Form je Seite (Felder: pvmodell.form; Verlauf: wie bisher, dazu dass es Felder gibt)
+function formPv(m, o) {
+  if (!m.pvFelder) return form(m);
+  const seite = PM.startSeite(m.pvFelder, o && o.pvSeite);
+  return `${seite}|${seite === 'felder' ? PM.form(m.pvFelder) : form(m)}`;
+}
+const formFuer = (m, o) => (m && Z.ARTEN.includes(m.art) ? m.form : m && m.art === 'schalten' ? JSON.stringify(['schalten', m.flaechen.map((f) => [f.name, f.art, f.symbol, f.alt, f.gruppe, f.dimmbar === true]), m.hinweis]) : m && m.art === 'pv' ? formPv(m, o) : form(m));
 
 // Stufe aus daten.mjs (gewünscht und Drossel)
 export function setzeStufe(st) {
@@ -658,6 +665,11 @@ BAU.speicher = (o, m, T) => {
 
 BAU.pv = (o, m, T) => {
   const K = T.knoten.pv;
+  // Mit PV-Feldern zwei Seiten („Felder“ zuerst, „Verlauf“ wie bisher), Umschalter im Kopf und Wischen; ohne nur „Verlauf“
+  o.pvSeite = PM.startSeite(m.pvFelder, o.pvSeite || o.arg);
+  if (m.pvFelder) pvUmschalter(o);
+  if (o.pvSeite === 'felder' && pvFelder(o, m)) return { ursprung: K };
+  o.pvSeite = 'verlauf';
   const L = m.verlauf ? MIT : OHNE;
   heldRing(o, 'pv', K, L.cx, L.cy, L.R, m.ring, { dy: -82, f: 0.62 }, false);
   const n = o.reihe;
@@ -674,6 +686,201 @@ BAU.pv = (o, m, T) => {
   }
   return { ursprung: K };
 };
+
+// ---------- PV: Umschalter „Felder“ · „Verlauf“ im Kopf (die aktive hell), Tippfläche je 96 × 56
+function pvUmschalter(o) {
+  PM.UMSCHALTER.forEach((u, i) => {
+    const f = lage(h('div', 'd-umschalter inhalt', ebene), u.x, u.y, u.b, u.h);
+    f.dataset.tat = 'pvseite';
+    f.dataset.seite = u.seite;
+    const t = h('div', `d-umschalterwort${u.seite === o.pvSeite ? ' an' : ''}`, f, u.text);
+    t.style.width = `${u.b}px`;
+    if (i > 0) lage(h('div', 'd-umschalterpunkt', f, '·'), -10, 15, 12);
+    anim(o, f, [{ opacity: 0, transform: 'translateX(-10px)' }, { opacity: 1, transform: 'translateX(0px)' }], { duration: 420, delay: 260 + i * 40, easing: RAUS });
+    o.aus.push(f);
+  });
+}
+
+// ---------- PV, Seite „Felder“ (Entwurf B4): links die Zeichnung des Dachs, rechts Summe und Liste. Rechnen in pvmodell.mjs.
+// Kein SVG-Filter: der Schein sind zwei breite, schwache Ränder je Teil; ein neuer Stand ändert nur Deckkräfte und Texte.
+function pvFelder(o, m) {
+  const P = PM.modell(m.pvFelder);
+  if (!P) return false;
+  // Eigene SVG-Flächen (Bühnenmaß im viewBox): die Karte und je Block der Liste; bewegt wird nur das Element selbst (opacity, transform)
+  const flaeche = (x, y, b, hh) => lage(s('svg', { viewBox: `${x} ${y} ${b} ${hh}`, width: b, height: hh }, ebene), x, y);
+  const sv = flaeche(0, 0, 1280, 800);
+  const ref = { teile: [], ringe: [], marken: [], klammern: [], zeilen: [], summe: null };
+  // Karte: Umrisse, Schein, Felder mit Fugen, Marken
+  const karte = s('g', {}, sv);
+  const gu = s('g', { 'stroke-linejoin': 'round', 'stroke-linecap': 'round' }, karte);
+  for (const u of P.umrisse) {
+    const a = { d: u.d, fill: u.fuellung, stroke: u.strich, 'stroke-width': u.breite };
+    if (u.strichel) a['stroke-dasharray'] = u.strichel;
+    s('path', a, gu);
+  }
+  const gs = s('g', {}, karte);
+  const gf = s('g', {}, karte);
+  for (const t of P.teile) {
+    const st = P.werte[t.wert].stil;
+    const d = PM.pfad(t.ecken);
+    const breit = s('path', { d, fill: 'none', stroke: PM.ORANGE, 'stroke-width': 16, 'stroke-linejoin': 'round', opacity: st.schein[0] }, gs);
+    const schmal = s('path', { d, fill: 'none', stroke: PM.ORANGE, 'stroke-width': 7, 'stroke-linejoin': 'round', opacity: st.schein[1] }, gs);
+    const flaeche = s('path', { d, ...st.feld, 'stroke-width': 1.5, 'stroke-linejoin': 'round' }, gf);
+    const gitter = s('g', { ...st.gitter, 'stroke-width': 1.2 }, gf);
+    for (const [p1, p2] of t.fugen) s('line', { x1: p1[0].toFixed(2), y1: p1[1].toFixed(2), x2: p2[0].toFixed(2), y2: p2[1].toFixed(2), 'stroke-width': 1.6 }, gitter);
+    ref.teile.push({ wert: t.wert, breit, schmal, flaeche, gitter });
+  }
+  const gm = s('g', {}, karte);
+  for (const k of P.marken) {
+    const w = P.werte[k.wert];
+    const g = s('g', {}, gm);
+    if (k.klammer) {
+      const kl = w.stil.klammer;
+      const a = { stroke: kl.farbe, 'stroke-opacity': kl.op };
+      const teile = [s('path', { d: k.klammer.d, fill: 'none', ...a, 'stroke-width': 2, 'stroke-linecap': 'round' }, g)];
+      for (const [cx, cy] of k.klammer.punkte) teile.push(s('circle', { cx, cy, r: 3.5, fill: kl.farbe, 'fill-opacity': kl.op }, g));
+      const [x1, y1, x2, y2] = k.klammer.linie;
+      teile.push(s('line', { x1, y1, x2, y2, ...a, 'stroke-width': 2 }, g));
+      ref.klammern.push({ wert: k.wert, teile });
+    }
+    s('rect', { x: k.x, y: k.y, width: k.b, height: k.h, rx: k.h / 2, fill: '#000', 'fill-opacity': 0.82, stroke: '#2e2e2e', 'stroke-width': 1 }, g);
+    for (const r of k.ringe) pvRing(g, r.x, r.y, r.nr, P.werte, k.wert, ref);
+    if (!k.mitWert) continue;
+    const t = s('text', { x: k.text.x, y: k.text.y, 'text-anchor': 'end', 'font-size': 22, 'font-weight': 700, fill: WEISS }, g);
+    const zahlT = s('tspan', {}, t);
+    zahlT.textContent = w.kw;
+    const e = s('tspan', { dx: 4, 'font-size': 13, 'font-weight': 400, fill: GRAU }, t);
+    e.textContent = 'kW';
+    ref.marken.push({ wert: k.wert, zahl: zahlT });
+  }
+  // Linie unter dem Kopf über der Zeichnung (der Schuppen reicht im Entwurf darüber)
+  s('line', { x1: 0, y1: 84, x2: 1280, y2: 84, stroke: SPUR, 'stroke-width': 2 }, sv);
+  anim(o, sv, [{ opacity: 0 }, { opacity: 1 }], { duration: 520, delay: 220, easing: 'linear' });
+  o.aus.push(sv);
+  // Liste rechts: Summe und heute, Trennlinie, Gruppen mit Zeilen
+  const X0 = PM.LISTE.X0;
+  const X1 = PM.LISTE.X1;
+  const kopf = flaeche(X0 - 4, 96, X1 - X0 + 8, 130);
+  const t1 = s('text', { x: X0, y: 166, 'font-size': 62, 'font-weight': 700, fill: P.summe.an ? WEISS : GRAU, 'letter-spacing': '-0.01em' }, kopf);
+  const summeZahl = s('tspan', {}, t1);
+  summeZahl.textContent = P.summe.zahl;
+  const e1 = s('tspan', { dx: 6, 'font-size': 28, 'font-weight': 400, fill: GRAU }, t1);
+  e1.textContent = 'kW';
+  const summeZeile = s('text', { x: X0, y: 196, 'font-size': 18, fill: GRAU }, kopf);
+  summeZeile.textContent = P.summe.zeile;
+  const t2 = s('text', { x: X1, y: 166, 'text-anchor': 'end', 'font-size': 38, 'font-weight': 700, fill: P.summe.heuteAn ? WEISS : GRAU }, kopf);
+  const heuteZahl = s('tspan', {}, t2);
+  heuteZahl.textContent = P.summe.heute;
+  const e2 = s('tspan', { dx: 5, 'font-size': 20, 'font-weight': 400, fill: GRAU }, t2);
+  e2.textContent = 'kWh';
+  const t3 = s('text', { x: X1, y: 196, 'text-anchor': 'end', 'font-size': 18, fill: GRAU }, kopf);
+  t3.textContent = 'heute erzeugt';
+  s('line', { x1: X0, y1: 220, x2: X1, y2: 220, stroke: '#222', 'stroke-width': 2 }, kopf);
+  ref.summe = { zahl: summeZahl, zeile: summeZeile, heute: heuteZahl };
+  o.reihe.push(kopf);
+  for (const z of P.liste) {
+    const g = z.art === 'kopf' ? flaeche(X0 - 4, z.y - 18, X1 - X0 + 8, 26) : flaeche(X0 - 4, z.y - 2, X1 - X0 + 8, 58);
+    o.reihe.push(g);
+    if (z.art === 'kopf') {
+      const k = s('text', { x: X0, y: z.y, 'font-size': 15, 'font-weight': 600, fill: '#6e6e6e', 'letter-spacing': '0.06em' }, g);
+      k.textContent = z.text;
+      continue;
+    }
+    const w = P.werte[z.wert];
+    const y = z.y;
+    w.felder.slice(0, 2).forEach((nr, j) => pvRing(g, X0 + 13 + j * 29, y + 18, nr, P.werte, z.wert, ref));
+    const NX = X0 + 64;
+    const name = s('text', { x: NX, y: y + 24, 'font-size': 20, 'font-weight': 600, fill: w.an ? WEISS : '#bdbdbd' }, g);
+    name.textContent = w.name;
+    const kwp = s('text', { x: NX + 100, y: y + 23, 'font-size': 16, fill: GRAU }, g);
+    kwp.textContent = w.kwp;
+    const pz = s('text', { x: NX + 142, y: y + 47, 'font-size': 16, fill: GRAU }, g);
+    pz.textContent = w.prozent;
+    const tw = s('text', { x: X1, y: y + 25, 'text-anchor': 'end', 'font-size': 24, 'font-weight': 700, fill: w.an ? WEISS : GRAU }, g);
+    const kw = s('tspan', {}, tw);
+    kw.textContent = w.kw;
+    const ek = s('tspan', { dx: 4, 'font-size': 14, 'font-weight': 400, fill: GRAU }, tw);
+    ek.textContent = w.einheit;
+    const heute = s('text', { x: X1, y: y + 47, 'text-anchor': 'end', 'font-size': 16, fill: GRAU }, g);
+    heute.textContent = w.heute;
+    // Auslastung als feiner Balken zwischen Name und Werten (eigene Gruppe, wächst nur über transform)
+    s('rect', { x: NX, y: y + 39, width: PM.LISTE.BALKEN, height: 4, rx: 2, fill: SPUR }, g);
+    let balken = null;
+    if (w.an) {
+      const bg = s('g', { transform: `translate(${NX} ${y + 39})` }, g);
+      balken = s('rect', { x: 0, y: 0, width: w.balkenB.toFixed(1), height: 4, rx: 2, fill: PM.ORANGE, 'fill-opacity': w.stil.balken }, bg);
+    }
+    ref.zeilen.push({ wert: z.wert, kw, pz, heute, balken });
+  }
+  o.pv = ref;
+  return true;
+}
+
+// Feldnummer im Ring (Marke und Liste), Farbe nach der Stärke des Werts
+function pvRing(eltern, cx, cy, nr, werte, i, ref) {
+  const r = werte[i].stil.ring;
+  const c = s('circle', { cx, cy, r: 13, fill: FL, stroke: r.stroke, 'stroke-opacity': r['stroke-opacity'], 'stroke-width': 2 }, eltern);
+  const t = s('text', { x: cx, y: cy + 5.5, 'text-anchor': 'middle', 'font-size': 15, 'font-weight': 600, fill: r.text }, eltern);
+  t.textContent = String(nr);
+  ref.ringe.push({ wert: i, kreis: c });
+}
+
+// Neuer Stand bei gleicher Form: nur Texte und Deckkräfte (an/aus und alt bauen die Seite über die Form neu)
+function pvAuffrischen(o, m) {
+  const P = PM.modell(m.pvFelder);
+  const r = o.pv;
+  if (!P || !r) return;
+  const setze = (el, a) => { for (const k in a) if (el.getAttribute(k) !== String(a[k])) el.setAttribute(k, a[k]); };
+  const text = (el, t) => { if (el && el.textContent !== t) el.textContent = t; };
+  for (const t of r.teile) {
+    const st = P.werte[t.wert].stil;
+    setze(t.breit, { opacity: st.schein[0] });
+    setze(t.schmal, { opacity: st.schein[1] });
+    setze(t.flaeche, st.feld);
+    setze(t.gitter, st.gitter);
+  }
+  for (const k of r.klammern) {
+    const kl = P.werte[k.wert].stil.klammer;
+    for (const el of k.teile) setze(el, el.tagName === 'circle' ? { 'fill-opacity': kl.op } : { 'stroke-opacity': kl.op });
+  }
+  for (const k of r.marken) text(k.zahl, P.werte[k.wert].kw);
+  for (const z of r.zeilen) {
+    const w = P.werte[z.wert];
+    text(z.kw, w.kw);
+    text(z.pz, w.prozent);
+    text(z.heute, w.heute);
+    if (z.balken) setze(z.balken, { width: w.balkenB.toFixed(1), 'fill-opacity': w.stil.balken || '1' });
+  }
+  text(r.summe.zahl, P.summe.zahl);
+  text(r.summe.zeile, P.summe.zeile);
+  text(r.summe.heute, P.summe.heute);
+  // Ringe: Deckkraft nach der neuen Stärke ihres Werts
+  for (const g of r.ringe) {
+    const w = P.werte[g.wert];
+    if (w) setze(g.kreis, { stroke: w.stil.ring.stroke, 'stroke-opacity': w.stil.ring['stroke-opacity'] });
+  }
+}
+
+// Seite der Ansicht „PV“ wechseln: ohne Öffnen-Bewegung neu bauen, die Inhalte blenden kurz ein
+function wechslePvSeite(seite) {
+  const o = offen;
+  if (!o || o.art !== 'pv' || !o.bereit || o.zu || !PM.SEITEN.includes(seite) || seite === o.pvSeite) return;
+  const m = modellFuer('pv');
+  const T = teile();
+  if (!m || !T || !PM.seiten(m.pvFelder).includes(seite)) return;
+  for (const x of o.anims) x.cancel();
+  for (const x of o.schleifen) if (x.a) x.a.cancel();
+  o.pvSeite = seite;
+  o.still = true;
+  try { baueAnsicht(o, m, T); } catch (e) { console.error('Detailansicht:', e); }
+  endzustand(uebersicht, [{ opacity: 0, transform: 'scale(0.9)' }]);
+  o.umkehr.push({ el: uebersicht, frames: [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.9)' }] });
+  // Inhalt der Seite (nicht Zurück, Titel und Umschalter) blendet kurz ein
+  const kopf = (el) => el.classList && (el.classList.contains('d-zurueck') || el.classList.contains('d-titel') || el.classList.contains('d-umschalter'));
+  if (stufe !== 'aus') {
+    for (const el of o.aus) if (!kopf(el)) el.animate([{ opacity: 0 }, { opacity: el.style.opacity === '' ? 1 : Number(el.style.opacity) }], { duration: 240, easing: 'linear' });
+  }
+}
 
 BAU.netz = (o, m, T) => {
   const K = T.knoten.netz;
@@ -1707,7 +1914,7 @@ function baueAnsicht(o, m, T) {
   Z.kopfAus(o, HELFER); // Hinweis auf den Abholtermin im Kopf: dort stehen jetzt Zurück-Zeichen und Titel
   const meld = lage(h('div', 'd-meldung', ebene, m.meldung), 40, 770);
   o.felder.meldung = { text: meld };
-  o.form = formFuer(m);
+  o.form = formFuer(m, o);
   for (const e of o.verbergen) e.style.visibility = 'hidden';
   // Teile des Kopfes (Wetter), die zum Held geworden sind: Kinder mit visibility=visible würden ein verstecktes
   // Elternteil durchbrechen, daher über opacity
@@ -1752,7 +1959,7 @@ function auffrischen() {
   const o = offen;
   const m = modellFuer(o.art, o.arg);
   if (!m) { schliesse(false); return; }
-  if (formFuer(m) !== o.form) {
+  if (formFuer(m, o) !== o.form) {
     const T = teile();
     if (!T) return;
     for (const x of o.anims) x.cancel();
@@ -1761,6 +1968,11 @@ function auffrischen() {
     try { baueAnsicht(o, m, T); } catch (e) { console.error('Detailansicht:', e); }
     endzustand(uebersicht, [{ opacity: 0, transform: 'scale(0.9)' }]);
     o.umkehr.push({ el: uebersicht, frames: [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.9)' }] });
+    return;
+  }
+  if (o.art === 'pv' && o.pvSeite === 'felder') {
+    pvAuffrischen(o, m);
+    if (o.felder.meldung && o.felder.meldung.text.textContent !== m.meldung) o.felder.meldung.text.textContent = m.meldung;
     return;
   }
   if (o.art === 'wallbox') { o.m = m; wbPruefe(); }
@@ -1878,6 +2090,12 @@ buehne.addEventListener('pointerup', (e) => {
   if (d > 24 * mass.k) {
     // Wischen im Bereich „Schalten“ (waagrecht, mindestens 60 px): nächste bzw. vorige Seite
     if (offen && offen.art === 'schalten' && offen.bereit && !offen.zu && Math.abs(dx) >= 60 * mass.k && Math.abs(dx) > 1.5 * Math.abs(dy)) wechsleSeite(offen.seite + (dx < 0 ? 1 : -1));
+    // ebenso in der Ansicht „PV“ mit Feldern: „Felder“ ⇄ „Verlauf“
+    if (offen && offen.art === 'pv' && offen.bereit && !offen.zu && Math.abs(dx) >= 60 * mass.k && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+      const m = modellFuer('pv');
+      const neu = m ? PM.nachbar(m.pvFelder, offen.pvSeite, dx) : null;
+      if (neu) wechslePvSeite(neu);
+    }
     return;
   }
   // Knopf „Schalten“ im Kopf (der Kopf nimmt selbst keine Berührung an): öffnet den Bereich, auch aus einer anderen Ansicht
@@ -1892,8 +2110,9 @@ buehne.addEventListener('pointerup', (e) => {
   if (offen) {
     if (!offen.bereit || offen.zu) return;
     const ziel = e.target instanceof Element ? e.target : null;
-    const tat = (offen.art === 'schalten' || offen.art === 'wallbox') && ziel ? ziel.closest('[data-tat]') : null;
+    const tat = (offen.art === 'schalten' || offen.art === 'wallbox' || offen.art === 'pv') && ziel ? ziel.closest('[data-tat]') : null;
     if (tat && offen.art === 'schalten') { schaltTipp(tat.dataset.tat, Number(tat.dataset.nr)); return; }
+    if (tat && offen.art === 'pv') { if (tat.dataset.tat === 'pvseite') wechslePvSeite(tat.dataset.seite); return; }
     if (tat) { wbTipp(tat.dataset.tat, Number(tat.dataset.nr), tat.dataset.modus); return; }
     const zurueck = ziel && ziel.closest('.d-zurueck');
     const inhalt = ziel && ziel.closest('.inhalt');

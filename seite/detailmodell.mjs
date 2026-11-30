@@ -193,6 +193,8 @@ function pv(stand, d) {
       erwartetMorgen: wert(kwh(p.erwartet_morgen_wh), 'kWh', 'erwartet morgen'),
     },
     verlauf: v,
+    // PV nach Modulfeldern (Seite „Felder“, seite/pvmodell.mjs); ohne pv_felder im Dienst null
+    pvFelder: istObjekt(p.felder) ? p.felder : null,
   };
 }
 
@@ -646,7 +648,7 @@ export function form(m) {
   });
 }
 
-// ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | netz | wallbox | wall | haus | wetter | optimizer | schalten | auto:<Name>
+// ?zeige=<art>[,<art>…]: speicher | akku | wp | pv | pv:felder | pv:verlauf | netz | wallbox | wall | haus | wetter | optimizer | schalten | auto:<Name>
 // Bühne 1280 × 800 in die sichtbare Fläche einpassen. Die Quellen (window.innerWidth, visualViewport, 100vw-Messlatte,
 // clientWidth) können sich im WebView von Fully widersprechen (am Tablet meldete eine davon 1280 statt 768, die Seite war
 // nur zu einem Teil zu sehen): es gilt je Richtung die kleinste brauchbare Angabe, ohne Angabe die Entwurfsgröße.
@@ -670,6 +672,7 @@ export function wunsch(text) {
     if (t === 'schalten') return { art: 'schalten' }; // neunte Ansicht (Modell in schaltmodell.mjs)
     if (t === 'raeume' || t === 'abfall') return { art: t }; // Ansichten „Räume“ und „Abfall“ (raeumemodell.mjs, abfallmodell.mjs)
     if (t.startsWith('auto:') && t.length > 5) return { art: 'auto', arg: t.slice(5) };
+    if (t === 'pv:felder' || t === 'pv:verlauf') return { art: 'pv', arg: t.slice(3) }; // Seite der Ansicht „PV“
     return ARTEN.includes(t) && t !== 'auto' ? { art: t } : null;
   }).filter(Boolean);
 }

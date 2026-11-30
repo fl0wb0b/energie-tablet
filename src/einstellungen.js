@@ -4,10 +4,11 @@
 const fs = require('node:fs');
 const feuchte = require('./quellen/feuchte.js');
 const geraete = require('./quellen/geraete.js');
+const pvfelder = require('./quellen/pvfelder.js');
 const { MODI: WALLBOX_MODI } = require('./evccsteuern.js');
 
 // bilder_holen gibt es nicht mehr; steht es noch in einer alten Datei, ist das kein Mangel
-const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'venus', 'schalter', 'bilder_holen', 'feuchte', 'wallbox_modi', 'geraete'];
+const BEKANNT = ['port', 'adresse', 'mqtt', 'quellen', 'ladepunkte', 'autos', 'raeume', 'bewegung', 'daten', 'venus', 'schalter', 'bilder_holen', 'feuchte', 'wallbox_modi', 'geraete', 'pv_felder'];
 const QUELLEN = ['evcc', 'wpapp', 'teslable']; // evcc nur ohne mqtt Pflicht
 const MQTT = ['host', 'port', 'benutzer', 'evcc', 'wp', 'cop'];
 const VENUS = ['host', 'port', 'akku']; // Broker der Victron-Anlage (Schreiben nur mit schalter); die Kennung der Anlage steht nie hier
@@ -131,6 +132,7 @@ function pruefe(obj, umgebung = process.env) {
   }
   m.push(...feuchte.pruefe(obj)); // Luftfeuchte je Raum (optional), Prüfung in src/quellen/feuchte.js
   m.push(...geraete.pruefe(obj, umgebung)); // Geräte im Hausnetz (optional), Prüfung in src/quellen/geraete.js
+  m.push(...pvfelder.pruefe(obj)); // PV nach Modulfeldern (optional), Prüfung in src/quellen/pvfelder.js
 
   if (!istObjekt(obj.quellen)) {
     m.push('quellen: muss ein Objekt sein');

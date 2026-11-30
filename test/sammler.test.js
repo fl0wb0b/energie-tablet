@@ -57,7 +57,7 @@ test('Sammler', async (t) => {
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
-    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null, wetterdienst: null, verlauf: { heute: null, monat: null, jahr: null }, feuchte: null, abfall: null, geraete: null }, 'ohne mqtt keine Werte der Wärmepumpe');
+    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null, wetterdienst: null, verlauf: { heute: null, monat: null, jahr: null }, feuchte: null, abfall: null, pvfelder: null, geraete: null }, 'ohne mqtt keine Werte der Wärmepumpe');
     assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null });
     assert.equal(s.tick(), 1_000_000);
     assert.equal(w.zaehler.evcc, 1);
@@ -378,6 +378,39 @@ test('Sammler mit venus: zweite Verbindung ohne Anmeldung, genau drei Themen mit
   assert.ok(!/192\.0\.2\.11|c0ffee|FEHLER/.test(w.log.zeilen.join('\n')));
   s.stopp();
   assert.equal(f.beendet, 2);
+});
+
+// ---------- PV nach Modulfeldern (pv_felder): über dieselbe Verbindung zur Venus, nur abonniert, kein darfSenden ohne schalter
+test('Sammler mit pv_felder: Themen an der Verbindung zur Venus (keine dritte Verbindung), Werte nur bei stehender Verbindung, ohne schalter kein Senden', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 5_000_000 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const f = { aufrufe: [] };
+  f.verbinde = (o) => { f.aufrufe.push(o); return { ende: () => {} }; };
+  const pv = lies('pv_felder.json');
+  const s = sammler.starte({ E: { ...EM, venus: { host: '192.0.2.11', port: 1883, akku: 512 }, pv_felder: pv }, hole: w.hole, log: w.log.fn, verbinde: f.verbinde, umgebung: {} });
+  t.after(() => s.stopp());
+  assert.equal(f.aufrufe.length, 2, 'keine dritte Verbindung');
+  const v = f.aufrufe[1];
+  assert.equal(v.darfSenden, undefined, 'ohne schalter kann die Verbindung nichts senden');
+  assert.deepEqual(v.themen.slice(0, 3), ['N/+/battery/512/System/MinCellVoltage', 'N/+/battery/512/System/MaxCellVoltage', 'N/+/battery/512/Dc/0/Voltage']);
+  assert.equal(v.themen.length, 3 + 2 + 2 * 4 + 3 * 5); // Zellspannungen, Wechselrichter, vier Laderegler, fünf OpenDTU-Geräte
+  assert.ok(v.themen.includes('solar/100000000003/0/power') && v.themen.includes('N/+/pvinverter/32/Ac/Energy/Forward'));
+  assert.ok(!f.aufrufe[0].themen.some((x) => x.startsWith('solar/') || x.includes('pvinverter')), 'die NAS-Verbindung abonniert nichts davon');
+  assert.deepEqual(s.roh().pvfelder.verbunden, false);
+  v.beiZustand(true);
+  v.beiNachricht('solar/100000000005/0/power', '470', false);
+  v.beiNachricht('N/c0ffee000000/solarcharger/279/Yield/Power', '{"value": 980}', false);
+  assert.equal(s.roh().pvfelder.werte[4].geraete[0].w, 470);
+  assert.equal(s.roh().pvfelder.werte[6].w, 980);
+  assert.equal(s.roh().pvfelder.wach, false);
+  // Nachricht über die NAS-Verbindung zählt nicht
+  f.aufrufe[0].beiNachricht('solar/100000000001/0/power', '50', false);
+  assert.equal(s.roh().pvfelder.werte[5].geraete[0].w, null);
+  v.beiZustand(false);
+  assert.equal(s.roh().pvfelder.verbunden, false);
+  assert.equal(s.roh().pvfelder.werte[6].w, null, 'Verbindung weg: geleert');
+  assert.ok(!/192\.0\.2\.11|c0ffee|1000000000|FEHLER/.test(w.log.zeilen.join('\n')));
 });
 
 test('Sammler ohne venus: keine zweite Verbindung, roh().venus ist null; venus geht auch ohne mqtt', async (t) => {
