@@ -196,7 +196,9 @@ export function lage(flaechen) {
   const lagen = new Array(fl.length);
   const koepfe = [];
   seiten.forEach((reihen, seite) => {
-    let y = RASTER.OBEN;
+    // eine Seite: der Block steht senkrecht mittig in der freien Fläche (wenige Flächen hängen nicht oben); mehrere: oben
+    const hoehe = reihen.reduce((h, r) => h + reiheHoehe(r, fl), 0) + (reihen.length - 1) * RASTER.ABSTAND;
+    let y = RASTER.OBEN + (seiten.length === 1 ? Math.max(0, Math.round((RASTER.UNTEN - RASTER.OBEN - hoehe) / 2)) : 0);
     for (const r of reihen) {
       const breite = r.zellen * RASTER.ZELLE + (r.teile.length - 1) * RASTER.LUFT;
       let x = 640 - breite / 2;
