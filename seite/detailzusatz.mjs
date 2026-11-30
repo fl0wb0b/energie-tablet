@@ -57,7 +57,7 @@ function tropfen(H, x, y, d, grau) {
 function raeume(o, m, H) {
   const L = RM.lage(m.raeume.length);
   const Z = zusatzTeile();
-  const quelle = Z && Z.temp && Z.temp.n === m.raeume.length + 1 ? Z.temp : null; // Zeile: Außen, dann die Räume
+  const quelle = Z && Z.temp && Z.temp.n === m.raeume.length ? Z.temp : null; // Zeile der Übersicht: dieselben Räume
   const n = o.reihe;
   const k = L.k;
   m.raeume.forEach((r, i) => {
@@ -71,7 +71,7 @@ function raeume(o, m, H) {
     // Temperatur groß; Held aus der Zeile der Übersicht (gleicher Text, dort 27 px, Mitte x, Grundlinie y)
     const gr = Math.round(108 * k);
     const tb = H.wert(o, H.ebene, c.x - Math.round(5 * k), y(72), r.temp, { gr, fett: 800, schluessel: `r${i}.temp`, passe: c.b });
-    const von = quelle ? quelle.ort(i + 1) : null;
+    const von = quelle ? quelle.ort(i) : null;
     const zl = tb.firstChild;
     const grJetzt = zl ? parseFloat(zl.style.fontSize) || gr : gr;
     if (von && zl) {

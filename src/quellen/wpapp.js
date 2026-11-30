@@ -1,5 +1,5 @@
 'use strict';
-// Quelle WP-App: formt die Antwort von /api/v1/zustand in Raum- und Außentemperaturen und das Wetter
+// Quelle WP-App: formt die Antwort von /api/v1/zustand in die Raumtemperaturen und das Wetter
 // (Außentemperatur, Bewölkung in Prozent) um. Reine Funktion, kein Abruf.
 
 const { zahl, istObjekt } = require('./hilfen.js');
@@ -24,7 +24,7 @@ function lese(antwort, E, jetztMs) {
 
   const temp = eintrag(a.wetter, 'temp', jetztMs);
   const wolken = eintrag(a.wetter, 'wolken', jetztMs);
-  const liste = [{ name: 'Außen', c: temp.wert, alt: temp.alt }];
+  const liste = []; // nur die Räume; die Außentemperatur steht im Wetter
 
   const roh = Array.isArray(a.raeume) ? a.raeume.filter(istObjekt) : [];
   const kurz = (E && E.raeume) || {};

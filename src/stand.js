@@ -108,10 +108,10 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
 
   const autosE = Array.isArray(E && E.autos) ? E.autos : [];
 
-  // Temperaturen: immer die volle Liste, ohne Werte mit c null und alt true
+  // Temperaturen: nur die Räume (die Außentemperatur steht im Wetter), immer die volle Liste, ohne Werte mit c null und alt true
   let temperaturen = wpLesen ? wpLesen.temperaturen : null;
   if (!temperaturen) {
-    temperaturen = [{ name: 'Außen', c: null, alt: true }];
+    temperaturen = [];
     for (const id of Object.keys((E && E.raeume) || {})) temperaturen.push({ name: E.raeume[id], c: null, alt: true });
   }
 

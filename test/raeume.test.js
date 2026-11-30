@@ -52,7 +52,7 @@ test('Stand: detail.raeume ohne Gerätenamen und Instanzen; ein Fehler darin st�
   const text = JSON.stringify(s);
   assert.ok(!/shellyhtg3|"103"|venus|Humidity/.test(text), 'kein Gerätename, keine Instanz');
   // Temperaturzeile der Übersicht unverändert (ema)
-  assert.deepEqual(s.temperaturen.map((t) => t.c), [3.2, 22, 18.2, 21.3, 21]);
+  assert.deepEqual(s.temperaturen.map((t) => t.c), [22, 18.2, 21.3, 21]);
   const s2 = stand.baue({ roh: { wpapp: WP, feuchte: { wohn: 'kaputt' } }, zeiten: { wpapp: JETZT }, jetzt: JETZT, E: EF });
   assert.equal(s2.detail.raeume[0].feuchte, null);
   const ohne = stand.baue({ roh: {}, zeiten: {}, jetzt: JETZT, E });

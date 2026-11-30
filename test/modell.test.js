@@ -66,7 +66,8 @@ test('Autos, Temperaturen, Preis, Meldung, Kopf', async () => {
   assert.equal(m.autos[1].soc, '71'); assert.equal(m.autos[1].km, '289 km'); assert.equal(m.autos[1].laedt, false);
   assert.equal(m.autos[1].bild, 'modely');
   assert.deepEqual(m.temperaturen.map((t) => [t.name, t.text, t.alt]),
-    [['Außen', '0,7', false], ['Wohnen', '24,0', false], ['Schlafen', '20,5', false], ['Kind oben', '23,4', true], ['Kind unten', '21,0', false]]);
+    [['Wohnen', '24,0', false], ['Schlafen', '20,5', false], ['Kind oben', '23,4', true], ['Kind unten', '21,0', false]]);
+  assert.equal(m.wetter.temp, '0,7°'); // die Außentemperatur steht oben im Kopf
   assert.equal(m.preis, '31,8 ct'); assert.equal(m.meldung, '');
   assert.equal(m.kopf, 'So. 29.11.2026 · 17:23');
   assert.ok(m.plan && m.plan.satz);
@@ -335,4 +336,31 @@ test('Warnung in der Übersicht: Schrift wie die Bezeichnungen der Ringe, Farbe 
   assert.match(q, /const ORANGE = FARBE\.nimmt;/);
   assert.match(fs.readFileSync(path.join(__dirname, '..', 'seite', 'modell.mjs'), 'utf8'), /nimmt: '#f5a93b'/);
   assert.match(q, /S\.warn[A-Za-z]* = el\('g'/);
+});
+
+test('ohneaussen: Zeile unten nur mit den vier Räumen, Kopf mit Außentemperatur unverändert', async () => {
+  const { baue } = await import('../seite/modell.mjs');
+  const m = baue(tag);
+  assert.deepEqual(m.temperaturen.map((t) => t.name), ['Wohnen', 'Schlafen', 'Kind oben', 'Kind unten']);
+  assert.ok(!m.temperaturen.some((t) => t.name === 'Außen'));
+  assert.equal(m.wetter.temp, '0,7°'); assert.equal(m.wetter.alt, false);
+  const leer = kopie(tag); leer.temperaturen = [];
+  assert.deepEqual(baue(leer).temperaturen, []); // ohne Räume keine Zeile, kein einzelnes „Außen“
+  assert.equal(baue(leer).wetter.temp, '0,7°');
+});
+
+test('Vorlage stand_laden: Model 3 lädt mit 11 kW, Leistungen in Ring, Wallbox und Auto passen, Bilanz geht auf', async () => {
+  const { baue } = await import('../seite/modell.mjs');
+  const s = vorlage('stand_laden.json');
+  const r = s.ringe;
+  assert.equal(r.wall.w, 11000);
+  assert.equal(s.detail.wallbox[0].w, 11000);
+  assert.equal(s.detail.autos['Model 3'].leistung_w, 11000);
+  assert.equal(s.detail.haus.wallbox_w, 11000);
+  assert.equal(s.autos[0].laedt, true);
+  // Quellen (PV + Akku entladen + Netz Bezug) = Verbraucher (Haus + Wärmepumpe + Wallbox)
+  assert.equal(r.pv.w + r.akku.w + r.netz.w, r.haus.w + r.wp.w + r.wall.w);
+  const m = baue(s);
+  assert.equal(m.ringe.wall.zustand, 'nimmt'); assert.equal(m.autos[0].laedt, true);
+  assert.ok(m.temperaturen.length === 4 && !m.temperaturen.some((t) => t.name === 'Außen'));
 });

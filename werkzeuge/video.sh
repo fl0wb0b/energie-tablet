@@ -2,13 +2,16 @@
 # Video der Bewegung: startet den Dienst nur auf 127.0.0.1 mit der Nachbildung der Quellen (HTTP und Broker,
 # nichts aus dem Netz), nimmt für stand_tag und stand_nacht je 100 Einzelbilder (15 je Sekunde, #t=0 bis 6,6)
 # mit vier Firefox-Läufen nebeneinander auf und setzt sie mit ffmpeg zu bewegung.mp4 zusammen.
-# Aufruf: bash werkzeuge/video.sh
+# Aufruf: bash werkzeuge/video.sh            (bewegung.mp4)
+#         bash werkzeuge/video.sh laden      (auto_laedt.mp4: Übersicht mit ladendem Auto → Wallbox → zurück → Auto, 1280 × 800,
+#                                              15 Bilder je Sekunde, aus der Vorlage stand_laden; sechs Einzelbilder auto_laedt_bild1…6.png)
 set -u
 HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AUS="${AUSGABE:-$HIER/../tablet_arbeit}"
 BILDER="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp"
 VIDEO="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bewegung.mp4"
 N=100; FPS=15
+MODUS="${1:-bewegung}"
 TMP="$HIER/test/tmp/video"
 LIMIT=(systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 timeout 60)
 PIDS=()
@@ -77,6 +80,39 @@ arbeiter() {
     done
   done
 }
+
+# Film „Auto lädt“: zwei Blindabschnitte (auto:Nix öffnet nichts, die Übersicht läuft mit der Uhr t + 4 durch), dann Wallbox, dann Auto
+# (je Abschnitt 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s). Gefilmt wird t = 2,5 bis 15,63 s: 6 s Übersicht, Tipp auf die Wallbox
+# (8,5 s), zurück (11 s), Tipp auf das Auto (12,5 s), zurück (15 s).
+LADEN_VON=2.5; LADEN_N=197
+LADEN_WEG='?vorlage=stand_laden&zeige=auto:Nix,auto:Nix,wall,auto:Model%203&ablauf=1'
+arbeiter_laden() {
+  local n="$1" i t
+  for ((i=n; i<LADEN_N; i+=4)); do
+    t=$(awk -v i="$i" -v f="$FPS" -v v="$LADEN_VON" 'BEGIN{printf "%.4f", v + i/f}')
+    "${LIMIT[@]}" firefox --headless --no-remote --profile "$AUS/ffprofil$n" --window-size 1280,800 \
+      --screenshot "$BILDER/l_$(printf %03d "$i").png" "http://127.0.0.1:$P_DIENST/$LADEN_WEG#t=$t" >/dev/null 2>&1 \
+      || echo "Bild laden $i fehlgeschlagen" >&2
+  done
+}
+if [ "$MODUS" = laden ]; then
+  VIDEO="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/auto_laedt.mp4"
+  arbeiter_laden 0 & PIDS+=($!)
+  arbeiter_laden 1 & PIDS+=($!)
+  arbeiter_laden 2 & PIDS+=($!)
+  arbeiter_laden 3 & PIDS+=($!)
+  wait "${PIDS[@]: -4}"
+  echo "Bilder: $(find "$BILDER" -maxdepth 1 -name 'l_*.png' | wc -l) von $LADEN_N"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$BILDER/l_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -preset slow -crf 24 -movflags +faststart "$VIDEO" && ls -l "$VIDEO"
+  # sechs Einzelbilder (Übersicht, Tipp auf die Wallbox, Wallbox, zurück, Auto-Ansicht, Auto zurück) bleiben liegen
+  k=1
+  for i in 15 75 105 140 165 185; do
+    cp "$BILDER/l_$(printf %03d "$i").png" "$AUS/auto_laedt_bild$k.png"; k=$((k + 1))
+  done
+  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp -maxdepth 1 -name 'l_*.png' -delete
+  exit 0
+fi
 arbeiter 0 & PIDS+=($!)
 arbeiter 1 & PIDS+=($!)
 arbeiter 2 & PIDS+=($!)

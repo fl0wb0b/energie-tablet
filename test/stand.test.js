@@ -13,7 +13,7 @@ const mittag = vorlage('evcc_mittag.json');
 const wpapp = vorlage('wpapp.json');
 const JETZT = vorlage('zeit.json').evcc_abend_ms;
 const lp = (antwort, titel) => antwort.loadpoints.find((l) => l.title === titel);
-const abendAussen = wpapp.wetter.temp.wert;
+const abendAussen = Math.round(wpapp.wetter.temp.wert * 10) / 10; // im Wetter auf eine Stelle gerundet
 const baue = stand.baue;
 
 // Antwort von TeslaBtle mit frei wählbarem Alter des Stands je Auto (ms vor JETZT)
@@ -49,7 +49,8 @@ test('Mittag: alle frisch, Form und Werte, keine Kennungen', () => {
   assert.deepEqual(s.autos.map((a) => a.name), ['Model 3', 'Model Y']);
   assert.deepEqual(s.autos.map((a) => a.bild), ['model3', 'modely']);
   assert.ok(s.plan && typeof s.plan.satz === 'string');
-  assert.deepEqual(s.temperaturen.map((t) => t.name), ['Außen', 'Wohnen', 'Schlafen', 'Kind oben', 'Kind unten']);
+  assert.deepEqual(s.temperaturen.map((t) => t.name), ['Wohnen', 'Schlafen', 'Kind oben', 'Kind unten']);
+  assert.equal(s.wetter.temp, abendAussen); // die Außentemperatur steht nur im Wetter
   const txt = JSON.stringify(s);
   assert.ok(!/TESTVIN|http|192\.0\.2|vin\b/i.test(txt));
 });
@@ -72,11 +73,11 @@ test('Grenze genau 30 000 ms gilt noch', () => {
 });
 
 test('WP-App 119 s: noch gültig; veraltet: volle Liste mit null/alt und Meldung', () => {
-  assert.equal(baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 119000, teslable: JETZT } }).temperaturen[0].c, abendAussen);
+  assert.equal(baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 119000, teslable: JETZT } }).wetter.temp, abendAussen);
   const s = baue({ ...frisch(abend), zeiten: { evcc: JETZT, wpapp: JETZT - 121000, teslable: JETZT } });
-  assert.equal(s.temperaturen.length, 5);
+  assert.equal(s.temperaturen.length, 4);
   assert.ok(s.temperaturen.every((t) => t.c === null && t.alt === true));
-  assert.deepEqual(s.temperaturen.map((t) => t.name), ['Außen', 'Wohnen', 'Schlafen', 'Kind oben', 'Kind unten']);
+  assert.deepEqual(s.temperaturen.map((t) => t.name), ['Wohnen', 'Schlafen', 'Kind oben', 'Kind unten']);
   assert.deepEqual(s.meldungen, [`WP-App antwortet nicht seit ${hhmm(JETZT - 121000)}`]);
 });
 
@@ -85,7 +86,7 @@ test('Quelle ohne je gute Antwort: Meldung ohne Uhrzeit, Reihenfolge evcc, WP-Ap
   assert.equal(s.ringe.haus.w, null);
   assert.deepEqual(s.meldungen.slice(0, 3), ['evcc antwortet nicht', 'WP-App antwortet nicht', 'TeslaBtle antwortet nicht']);
   assert.deepEqual(s.meldungen.slice(3), ['Model 3: keine Werte', 'Model Y: keine Werte']);
-  assert.equal(s.plan, null); assert.equal(s.temperaturen.length, 5);
+  assert.equal(s.plan, null); assert.equal(s.temperaturen.length, 4);
   assert.ok(s.autos.every((a) => a.soc === null && a.km === null && a.laedt === false));
 });
 
@@ -157,17 +158,18 @@ test('WP-App frisch, aber unlesbar ({}): volle Liste mit null/alt und Meldung', 
   const e = frisch(abend);
   e.roh.wpapp = {};
   const s = baue(e);
-  assert.equal(s.temperaturen.length, 5);
+  assert.equal(s.temperaturen.length, 4);
   assert.ok(s.temperaturen.every((t) => t.c === null && t.alt === true));
   assert.deepEqual(s.meldungen, ['WP-App liefert keine lesbaren Werte']);
 });
 
 test('W3: veraltete Außentemperatur der WP-App ist alt, frische nicht', () => {
-  assert.equal(baue(frisch(abend)).temperaturen[0].alt, false);
+  assert.equal(baue(frisch(abend)).wetter.alt, false);
   const e = frisch(abend);
   e.roh.wpapp = { ...wpapp, wetter: { temp: { wert: 0.65, t: JETZT - 61 * 60000 } } };
   const s = baue(e);
-  assert.equal(s.temperaturen[0].alt, true); assert.equal(s.temperaturen[0].c, 0.65);
+  assert.equal(s.wetter.alt, true); assert.equal(s.wetter.temp, 0.7);
+  assert.ok(!s.temperaturen.some((t) => t.name === 'Außen'));
 });
 
 test('K6: „antwortet nicht seit“ mit Wochentag, wenn nicht am Tag von jetzt', () => {
@@ -369,4 +371,12 @@ test('schalter: ohne Konfiguration null; mit: Liste in der Reihenfolge der Konfi
   assert.ok(baue(e).schalter.every((x) => x.alt));
   delete e.roh.schalter;
   assert.ok(baue(e).schalter.every((x) => x.alt && x.an === null), 'ohne Rohdaten: alt');
+});
+
+test('ohneaussen: ohne Räume in der Einstellung ist die Zeile leer, die Außentemperatur bleibt im Wetter', () => {
+  const ohne = { ...E, raeume: {} };
+  assert.deepEqual(baue({ ...frisch(abend), E: ohne }).temperaturen, []);
+  const s = baue({ roh: { evcc: null, wpapp: null, teslable: null }, zeiten: { evcc: null, wpapp: null, teslable: null }, jetzt: JETZT, E: ohne });
+  assert.deepEqual(s.temperaturen, []);
+  assert.equal(baue({ ...frisch(abend), E: ohne }).wetter.temp, abendAussen);
 });
