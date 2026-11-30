@@ -1,13 +1,12 @@
 // Anzeigemodell: reine Funktionen ohne DOM. Stand (JSON des Dienstes) -> Modell für die Zeichnung.
 // Vorzeichen wie im Stand: Netz positiv = Bezug, Akku positiv = Entladen.
+import { hinweis as abfallHinweis } from './abfallmodell.mjs';
 
 export const FARBE = { gibt: '#69c350', nimmt: '#f5a93b', ruht: '#4a4a4a', fehlt: '#4a4a4a' };
 const SCHWELLE_W = 60;
 const STRICH = '–';
 const WOCHENTAGE = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.'];
 export const KEINE_VERBINDUNG = 'Anzeige ohne Verbindung';
-
-import { hinweis as abfallHinweis } from './abfallmodell.mjs';
 
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const zwei = (n) => String(n).padStart(2, '0');

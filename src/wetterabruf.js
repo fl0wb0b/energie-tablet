@@ -1,5 +1,5 @@
 'use strict';
-// Abruf des Wetterdienstes (Open-Meteo): die einzige Adresse im Internet neben dem späteren Abfallkalender.
+// Abruf des Wetterdienstes (Open-Meteo): eine von genau zwei Adressen im Internet (die andere ist der Abfallkalender, src/quellen/abfall.js).
 // Nur mit gültiger Adresse aus der Umgebung (WETTER_ADRESSE; nur https://api.open-meteo.com/…). Beim Start und danach
 // stündlich, nach einem Fehlschlag in 10 Minuten wieder; Zeitgrenze 15 s, höchstens 256 kB, nur Status 200 (keine
 // Weiterleitung). Die letzte gute Auswertung liegt in <ordner>/wetterdienst.json (Nebendatei, dann umbenennen) und wird

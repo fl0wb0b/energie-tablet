@@ -85,6 +85,27 @@ test('Zeitzonen: DTSTART mit Z zählt in Ortszeit (23:30 UTC = nächster Tag), m
   ]);
 });
 
+test('SUMMARY nur aus dem Termin selbst, nicht aus einem eingeschachtelten VALARM; Beschreibung der Erinnerung zählt nicht', () => {
+  const text = kal(['DTSTART;VALUE=DATE:20261203', 'BEGIN:VALARM', 'ACTION:DISPLAY', 'SUMMARY:Erinnerung', 'END:VALARM', 'SUMMARY:Restabfall']);
+  assert.deepEqual(abfall.lese(text, JETZT), [{ art: 'Restabfall', tag: '2026-12-03' }]);
+  // SUMMARY nur im VALARM: kein Termin
+  const nur = kal(['DTSTART;VALUE=DATE:20261203', 'BEGIN:VALARM', 'SUMMARY:Erinnerung', 'END:VALARM']);
+  assert.deepEqual(abfall.lese(nur, JETZT), []);
+  // DTSTART im VALARM zählt ebenfalls nicht
+  const zeit = kal(['BEGIN:VALARM', 'DTSTART;VALUE=DATE:20261201', 'END:VALARM', 'DTSTART;VALUE=DATE:20261203', 'SUMMARY:Bio']);
+  assert.deepEqual(abfall.lese(zeit, JETZT), [{ art: 'Bio', tag: '2026-12-03' }]);
+});
+
+test('Termine mit STATUS:CANCELLED werden übersprungen, andere Stati nicht', () => {
+  const text = kal(
+    ev(';VALUE=DATE:20261203', 'Restabfall', 'STATUS:CANCELLED'),
+    ev(';VALUE=DATE:20261204', 'Bio', 'STATUS:CONFIRMED'),
+    ev(';VALUE=DATE:20261205', 'Papier', 'status;x=y:cancelled'),
+    ev(';VALUE=DATE:20261206', 'Gelber Sack'),
+  );
+  assert.deepEqual(abfall.lese(text, JETZT), [{ art: 'Bio', tag: '2026-12-04' }, { art: 'Gelber Sack', tag: '2026-12-06' }]);
+});
+
 test('Sorten aus der Bezeichnung (Groß/Klein egal)', () => {
   const s = abfall.sorte;
   assert.deepEqual(['Restabfall', 'RESTMÜLL', 'Bioabfall', 'Biotonne', 'Gelbe Tonne', 'Gelber Sack', 'Wertstofftonne', 'Papier', 'Pappe/Kartonage', 'Sperrmüll', ''].map(s),

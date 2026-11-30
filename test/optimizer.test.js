@@ -111,6 +111,14 @@ test('Strategie in Worten, Zeit der Berechnung', () => {
   assert.equal(optimizer.baue(p, JETZT, []).strategie, null);
 });
 
+test('Strategie: Text aus evcc nur über eigene Schlüssel der Tabelle, „constructor“ und „__proto__“ bleiben Text; auf 40 Zeichen gekürzt', () => {
+  const p = plan(abend());
+  p.evopt.req.strategy = { charging_strategy: 'constructor', discharging_strategy: '__proto__' };
+  assert.deepEqual(optimizer.baue(p, JETZT, []).strategie, { laden: 'constructor', entladen: '__proto__' });
+  p.evopt.req.strategy = { charging_strategy: 'toString', discharging_strategy: 'x'.repeat(60) };
+  assert.deepEqual(optimizer.baue(p, JETZT, []).strategie, { laden: 'toString', entladen: 'x'.repeat(40) });
+});
+
 test('Kein Plan: Status, Alter über 60 min, Ende vor jetzt, fehlende Daten – mit Grund in einem Satz', () => {
   const kein = (x, jetzt = JETZT) => { const o = optimizer.baue(x, jetzt, []); return [o.gueltig, o.grund, o.reihen, o.kennzahlen]; };
   assert.deepEqual(kein(plan(abend(), { status: 'Infeasible' })), [false, 'evcc meldet kein Ergebnis', null, null]);

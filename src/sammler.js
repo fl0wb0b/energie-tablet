@@ -11,6 +11,7 @@
 // Befehle aus POST /api/schalte. Die Verbindung zum Broker der NAS bekommt nie darfSenden und kann nichts veröffentlichen.
 // Steht WETTER_ADRESSE in der Umgebung (nur https://api.open-meteo.com/…), kommt stündlich die Vorhersage des Wetterdienstes
 // (src/wetterabruf.js); die Adresse erscheint nie im Protokoll oder im Stand.
+// Ins Internet gehen genau zwei Adressen: der Wetterdienst (WETTER_ADRESSE) und der Abfallkalender (ABFALL_ADRESSE, src/quellen/abfall.js).
 // Steht quellen.evcc in den Einstellungen (auch mit mqtt), kommt der Verlauf von evcc für Autarkie und Tageswerte
 // (src/verlaufabruf.js, nur GET /api/history/flow); evcc/site/historyUpdated über MQTT stößt „heute“ an.
 const evccmqtt = require('./quellen/evccmqtt.js');

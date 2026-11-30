@@ -219,7 +219,7 @@ function baue(antwortEvcc, jetztMs, autoNamen) {
     ereignisse.sort((x, y) => x.t - y.t);
 
     const st = istObjekt(req.strategy) ? req.strategy : null;
-    const wort = (x) => (typeof x === 'string' && x !== '' ? (STRATEGIE[x] || x.slice(0, 40)) : null);
+    const wort = (x) => (typeof x === 'string' && x !== '' ? (Object.hasOwn(STRATEGIE, x) ? STRATEGIE[x] : x.slice(0, 40)) : null);
     const berechnet = typeof ev.updated === 'string' && Number.isFinite(Date.parse(ev.updated)) ? Date.parse(ev.updated) : ms[0];
     return {
       gueltig: true,

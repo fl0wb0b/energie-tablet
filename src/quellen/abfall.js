@@ -1,5 +1,5 @@
 'use strict';
-// Abfallkalender (iCal-Abo des Entsorgers): die einzige Adresse im Internet, die der Dienst abruft.
+// Abfallkalender (iCal-Abo des Entsorgers): neben dem Wetterdienst (Open-Meteo) die zweite von genau zwei Adressen im Internet, die der Dienst abruft.
 // Die Adresse ist geheim (persönliche Kennungen): sie kommt nur aus der Umgebungsvariablen ABFALL_ADRESSE und erscheint
 // nie im Stand, im Protokoll, in Meldungen oder Fehlertexten. Aus dem Kalender werden nur Datum und Bezeichnung (SUMMARY)
 // übernommen; LOCATION, DESCRIPTION, URL, CONTACT, UID usw. werden verworfen (dort steht die Anschrift).
@@ -76,16 +76,23 @@ function lese(text, jetztMs) {
     const zeilen = text.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').split('\n');
     const aus = [];
     let ev = null;
+    let innen = 0; // Tiefe eingeschachtelter Teile im Termin (VALARM): ihre Zeilen gehören nicht zum Termin
     for (const z of zeilen) {
       const p = teile(z);
       if (!p) continue;
       const [name, wert] = p;
-      if (name === 'BEGIN' && wert.trim().toUpperCase() === 'VEVENT') ev = { tag: null, art: null };
-      else if (name === 'END' && wert.trim().toUpperCase() === 'VEVENT') {
-        if (ev && ev.tag && ev.art && ev.tag >= heute) aus.push({ art: ev.art, tag: ev.tag });
+      const was = wert.trim().toUpperCase();
+      if (name === 'BEGIN' && was === 'VEVENT') { ev = { tag: null, art: null, abgesagt: false }; innen = 0; }
+      else if (name === 'BEGIN' && ev) innen++;
+      else if (name === 'END' && was === 'VEVENT') {
+        if (ev && !ev.abgesagt && ev.tag && ev.art && ev.tag >= heute) aus.push({ art: ev.art, tag: ev.tag });
         ev = null;
-      } else if (ev && name === 'DTSTART' && ev.tag === null) ev.tag = tagAus(wert.trim()) || false;
-      else if (ev && name === 'SUMMARY' && ev.art === null) ev.art = artAus(wert) || false;
+      } else if (name === 'END' && ev) innen = Math.max(0, innen - 1);
+      else if (ev && innen === 0) {
+        if (name === 'DTSTART' && ev.tag === null) ev.tag = tagAus(wert.trim()) || false;
+        else if (name === 'SUMMARY' && ev.art === null) ev.art = artAus(wert) || false;
+        else if (name === 'STATUS' && was === 'CANCELLED') ev.abgesagt = true;
+      }
     }
     const gesehen = new Set();
     return aus.filter((x) => { const k = `${x.tag}|${x.art}`; if (gesehen.has(k)) return false; gesehen.add(k); return true; })
