@@ -124,9 +124,9 @@ test('Konfiguration: feuchte optional; Räume aus raeume, venus 0 bis 999 mit ve
   assert.deepEqual(m([]), ['feuchte: muss ein Objekt sein']);
   assert.deepEqual(m({ bad: { venus: 1 } }), ['feuchte.bad: kein Raum aus raeume']);
   assert.deepEqual(m({ wohn: 3 }), ['feuchte.wohn: muss ein Objekt sein']);
-  assert.deepEqual(m({ wohn: {} }), ['feuchte.wohn: genau eine Quelle (venus oder shelly)']);
-  assert.deepEqual(m({ wohn: { venus: 1, shelly: 'a' } }), ['feuchte.wohn: genau eine Quelle (venus oder shelly)']);
-  assert.deepEqual(m({ wohn: { knx: 1 } }), ['feuchte.wohn: genau eine Quelle (venus oder shelly)']);
+  assert.deepEqual(m({ wohn: {} }), ['feuchte.wohn: genau eine Quelle (venus, shelly oder shellies)']);
+  assert.deepEqual(m({ wohn: { venus: 1, shelly: 'a' } }), ['feuchte.wohn: genau eine Quelle (venus, shelly oder shellies)']);
+  assert.deepEqual(m({ wohn: { knx: 1 } }), ['feuchte.wohn: genau eine Quelle (venus, shelly oder shellies)']);
   for (const v of [-1, 1000, 1.5, '103']) assert.deepEqual(m({ wohn: { venus: v } }), ['feuchte.wohn.venus: muss eine ganze Zahl von 0 bis 999 sein'], String(v));
   assert.deepEqual(m({ wohn: { venus: 0 } }), []);
   assert.deepEqual(m({ wohn: { venus: 999 } }), []);
@@ -139,4 +139,91 @@ test('Konfiguration: feuchte optional; Räume aus raeume, venus 0 bis 999 mit ve
   const { mqtt, ...ohneMqtt } = mitVenus; // eslint-disable-line no-unused-vars
   const ohneMqttMitEvcc = { ...ohneMqtt, quellen: { ...ohneMqtt.quellen, evcc: 'http://192.0.2.1:7070' } };
   assert.deepEqual(m({ wohn: { shelly: 'ht' } }, ohneMqttMitEvcc), ['feuchte.wohn.shelly: braucht mqtt (Broker der NAS)']);
+});
+
+// ---- Shelly H&T der ersten Generation am Broker der Venus: shellies/<Gerät>/sensor/humidity mit der nackten Zahl ----
+const KONF1 = { ...KONF, wohn: { shellies: 'shellyht-AB12CD' } };
+const T1 = 'shellies/shellyht-AB12CD/sensor/humidity';
+
+test('Shellies (Generation 1): genau ein Thema, an der Venus-Verbindung, nicht an der NAS-Verbindung', () => {
+  const f = feuchte.erstelle({ feuchte: KONF1 });
+  assert.deepEqual(f.shelliesThemen, [T1]);
+  assert.deepEqual(f.shellyThemen, [], 'nicht am Broker der NAS');
+  assert.ok(!f.venusThemen.includes(T1), 'eigene Liste, die der Sammler zur Venus-Liste dazunimmt');
+  const ohne = feuchte.erstelle({ feuchte: { schlaf: { venus: 106 } } });
+  assert.deepEqual(ohne.shelliesThemen, []);
+  f.stopp(); ohne.stopp();
+});
+
+test('Shellies: gute Zahl, Grenzen 0/100, 101, -1, NaN, Exponent, leer, lang, Text, gespeichert; fremde Themen zählen nicht', () => {
+  const f = feuchte.erstelle({ feuchte: KONF1 });
+  const sende = (x, retain = false, t = 1, thema = T1) => f.nachrichtShellies(thema, x, retain, t);
+  sende('47.5', false, 1);
+  assert.deepEqual(f.werte(), { wohn: { rh: 47.5, t: 1 } });
+  for (const x of ['NaN', '', ' ', '1e2', '-1', '+5', '.', '5.5.5', 'abc', '47,5', '47.5 %', '123456789', '4 7', '47.5\n', 'Infinity', '{"value":47}']) {
+    sende(x, false, 2);
+    assert.deepEqual(f.werte().wohn, { rh: 47.5, t: 1 }, JSON.stringify(x));
+  }
+  sende('99', true, 3); // gespeichert: Alter unbekannt
+  assert.deepEqual(f.werte().wohn, { rh: 47.5, t: 1 });
+  sende('47.5', false, 4, 'shellies/shellyht-ANDERES/sensor/humidity');
+  sende('47.5', false, 4, 'shellies/shellyht-AB12CD/sensor/temperature');
+  sende('47.5', false, 4, 'shellies/shellyht-AB12CD/sensor/humidity/x');
+  sende('47.5', false, 4, 'shellyht-AB12CD/sensor/humidity');
+  assert.deepEqual(f.werte().wohn, { rh: 47.5, t: 1 });
+  f.nachrichtShellies(T1, '47.5', false, NaN);
+  f.nachrichtShellies(null, '47.5', false, 5);
+  assert.deepEqual(f.werte().wohn, { rh: 47.5, t: 1 });
+  sende('0', false, 5);
+  assert.deepEqual(f.werte().wohn, { rh: 0, t: 5 });
+  sende('100', false, 6);
+  assert.deepEqual(f.werte().wohn, { rh: 100, t: 6 });
+  sende('100.5', false, 7);
+  assert.deepEqual(f.werte().wohn, { rh: null, t: 7 }, 'außerhalb 0 bis 100: null mit Zeit');
+  sende('101', false, 8);
+  assert.deepEqual(f.werte().wohn, { rh: null, t: 8 });
+  sende('0047.50', false, 9);
+  assert.deepEqual(f.werte().wohn, { rh: 47.5, t: 9 });
+  // andere Verbindungen nehmen das Thema nicht an
+  f.nachrichtVenus(T1, '60', false, 10);
+  f.nachrichtShelly(T1, '60', false, 10);
+  assert.deepEqual(f.werte().wohn, { rh: 47.5, t: 9 });
+  f.stopp();
+});
+
+test('Shellies: Halten über Neustart, alt nach 6 h, weg nach 24 h, Stand ohne Gerätenamen', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 10 * H });
+  const ordner = neuerOrdner('shellies');
+  const datei = path.join(ordner, 'feuchte.json');
+  const f = feuchte.erstelle({ feuchte: KONF1, ordner });
+  f.nachrichtShellies(T1, '47.5', false, Date.now());
+  t.mock.timers.tick(1);
+  const roh = fs.readFileSync(datei, 'utf8');
+  assert.deepEqual(JSON.parse(roh).raeume, { wohn: { rh: 47.5, t: 10 * H } });
+  for (const text of [roh, JSON.stringify(f.werte())]) {
+    assert.ok(!text.includes('AB12CD') && !text.includes('shellies') && !text.includes('shellyht'), 'kein Gerätename im Stand oder in der Datei');
+  }
+  f.stopp();
+  const g = feuchte.erstelle({ feuchte: KONF1, ordner });
+  assert.deepEqual(g.werte(), { wohn: { rh: 47.5, t: 10 * H } });
+  assert.deepEqual(feuchte.zustand(g.werte().wohn, 10 * H + 6 * H), { feuchte: 47.5, feuchte_alt: false });
+  assert.deepEqual(feuchte.zustand(g.werte().wohn, 10 * H + 6 * H + 1), { feuchte: 47.5, feuchte_alt: true });
+  assert.deepEqual(feuchte.zustand(g.werte().wohn, 10 * H + 24 * H + 1), { feuchte: null, feuchte_alt: false });
+  g.stopp();
+});
+
+test('Konfiguration: shellies braucht venus, Gerätename geprüft, genau eine Quelle; Meldungen ohne Werte', () => {
+  const basis = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'config.beispiel.json'), 'utf8'));
+  const mitVenus = { ...basis, venus: { host: '192.0.2.11', port: 1883, akku: 512 } };
+  const m = (f, b = mitVenus) => einstellungen.pruefe({ ...b, feuchte: f });
+  assert.deepEqual(m({ wohn: { shellies: 'shelly-ht-wohnzimmer' } }), []);
+  assert.deepEqual(m({ wohn: { shellies: 'A-z_09'.padEnd(40, 'x') } }), []);
+  for (const g of ['', 'a/b', 'a+b', 'a b', '#', 'x'.repeat(41), 5, null]) {
+    assert.deepEqual(m({ wohn: { shellies: g } }), ['feuchte.wohn.shellies: nur Buchstaben, Ziffern, - und _, höchstens 40 Zeichen'], String(g));
+  }
+  const { venus, ...ohneVenus } = mitVenus; // eslint-disable-line no-unused-vars
+  assert.deepEqual(m({ wohn: { shellies: 'ht' } }, ohneVenus), ['feuchte.wohn.shellies: braucht venus (Broker der Victron-Anlage)']);
+  assert.deepEqual(m({ wohn: { shellies: 'ht', shelly: 'ht' } }), ['feuchte.wohn: genau eine Quelle (venus, shelly oder shellies)']);
+  assert.deepEqual(m({ wohn: { shellies: 'ht', venus: 103 } }), ['feuchte.wohn: genau eine Quelle (venus, shelly oder shellies)']);
+  assert.deepEqual(m({ wohn: {} }), ['feuchte.wohn: genau eine Quelle (venus, shelly oder shellies)']);
 });

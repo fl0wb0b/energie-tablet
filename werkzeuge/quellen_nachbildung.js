@@ -7,7 +7,7 @@
 // er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
 // Victron-Anlage, erdachte Kennung) ab, sobald abonniert wird, schickt danach im Takt die Momentwerte erneut und zählt
 // <wurzel>/updated (Unix-Sekunden) weiter. Dazu feuchte_mqtt.json: Luftfeuchte der Venus-Fühler 103, 104, 106 (und 105, nicht
-// eingetragen) und eines Shelly H&T „ht-wohn“ (erdacht). Dazu pv_mqtt.json (mit status/last_update = jetzt): Leistungen je Modulfeld (erdacht, Werte des Entwurfs B4):
+// eingetragen), eines Shelly H&T „ht-wohn“ (erdacht) und eines Shelly H&T der ersten Generation (shellies/shelly-ht-wohnzimmer/sensor/humidity mit der nackten Zahl, erdacht). Dazu pv_mqtt.json (mit status/last_update = jetzt): Leistungen je Modulfeld (erdacht, Werte des Entwurfs B4):
 // PV-Wechselrichter 32 und Laderegler 0, 1, 277, 279 der Venus (N/…) sowie fünf OpenDTU-Geräte unter solar/<Seriennummer>/…
 // (dazu je ein nicht eingetragenes Gerät). Derselbe Broker dient für die NAS und die Anlage (zweite Verbindung).
 // Schalter der Anlage (test/vorlagen/venus_schalter.json, erdacht): das gespeicherte N/<K>/system/0/Serial kommt beim

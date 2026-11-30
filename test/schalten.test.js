@@ -295,3 +295,18 @@ test('loslassen: Befehl zum Loslassen eines Tasters mit der gelernten Kennung; o
   assert.equal(s.loslassen('gibtsnicht'), null);
   assert.ok(s.darfSenden(...s.loslassen('Kinderzimmer Boost')[0]));
 });
+
+test('erlaubt: unter shellies/ (Shelly der ersten Generation nimmt dort Befehle an) ist nie etwas erlaubt', () => {
+  const themen = ['shellies/shelly-ht-wohnzimmer/relay/0/command', 'shellies/shelly-ht-wohnzimmer/command', 'shellies/command', 'shellies/announce',
+    'shellies/shelly-ht-wohnzimmer/sensor/humidity', 'shellies/+/relay/0/command', 'shellies/#', 'shellies/', 'shellies', `shellies/${K}/keepalive`,
+    `shellies/W/${K}/switch/103/SwitchableOutput/output_1/State`];
+  for (const t of themen) {
+    for (const x of ['', '0', '1', 'on', 'off', 'toggle', '{"value":1}', '{"value":0}', '{"keepalive-options":["suppress-republish"]}']) {
+      assert.equal(schalten.erlaubt(t, x, kontext()), false, `${t} ${x}`);
+    }
+  }
+  const s = schalten.erstelle({ schalter: SCHALTER });
+  s.nachricht(`N/${K}/system/0/Serial`, `{"value":"${K}"}`, true, 0);
+  assert.equal(s.darfSenden(`R/${K}/keepalive`, ''), true, 'Kennung gelernt: keepalive ginge');
+  for (const t of themen) assert.equal(s.darfSenden(t, 'on'), false, t);
+});

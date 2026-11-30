@@ -189,12 +189,12 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
         port: ve.port,
         benutzer: '',
         passwort: '',
-        themen: [...venus.themen, ...(schalt ? schalt.themen : []), ...(fe ? fe.venusThemen : []), ...(pf ? pf.themen : [])],
+        themen: [...venus.themen, ...(schalt ? schalt.themen : []), ...(fe ? fe.venusThemen : []), ...(fe ? fe.shelliesThemen : []), ...(pf ? pf.themen : [])],
         beiNachricht: (thema, text, retain) => {
           if (gestoppt) return;
           const jetzt = Date.now();
           venus.nachricht(thema, text, retain, jetzt);
-          if (fe) fe.nachrichtVenus(thema, text, retain, jetzt);
+          if (fe) { fe.nachrichtVenus(thema, text, retain, jetzt); fe.nachrichtShellies(thema, text, retain, jetzt); }
           if (pf) pf.nachricht(thema, text, retain, jetzt);
           if (!schalt) return;
           schalt.nachricht(thema, text, retain, jetzt);

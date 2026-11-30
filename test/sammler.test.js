@@ -611,3 +611,25 @@ test('Bremse: ein Befehl, der nicht gesendet werden konnte (503), verbraucht kei
   f.verbunden[1] = true;
   assert.equal(s.schalte('Klingel', 1).status, 200, 'sofort danach: kein 429');
 });
+
+test('Feuchte der ersten Shelly-Generation: Thema nur an der Verbindung zur Venus, nie am Broker der NAS, nie gesendet', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 7_000_000 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const f = zweiBroker();
+  const THEMA = 'shellies/shelly-ht-wohnzimmer/sensor/humidity';
+  const s = sammler.starte({ E: { ...EM, venus: { host: '192.0.2.11', port: 1883, akku: 512 }, feuchte: { wohn: { shellies: 'shelly-ht-wohnzimmer' } } }, hole: w.hole, log: w.log.fn, verbinde: f.verbinde, umgebung: {} });
+  t.after(() => s.stopp());
+  assert.equal(f.aufrufe.length, 2);
+  assert.ok(f.aufrufe[1].themen.includes(THEMA), 'an der Venus abonniert');
+  assert.ok(!f.aufrufe[0].themen.includes(THEMA), 'nicht am Broker der NAS');
+  assert.ok(!('darfSenden' in f.aufrufe[1]), 'ohne Schalter kein Senden');
+  f.aufrufe[0].beiNachricht(THEMA, '55', false); // falsche Verbindung: zählt nicht
+  assert.equal(s.roh().feuchte.wohn, undefined);
+  f.aufrufe[1].beiNachricht(THEMA, '47.5', true); // gespeichert: zählt nicht
+  assert.equal(s.roh().feuchte.wohn, undefined);
+  f.aufrufe[1].beiNachricht(THEMA, '47.5', false);
+  assert.equal(s.roh().feuchte.wohn.rh, 47.5);
+  assert.ok(!JSON.stringify(s.roh().feuchte).includes('shelly-ht'), 'kein Gerätename im Stand');
+  assert.deepEqual(f.gesendet, []);
+});
