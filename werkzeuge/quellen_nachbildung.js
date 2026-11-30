@@ -61,7 +61,7 @@ function aufHeute(text) {
 }
 
 // Erdachte Lademodi und Kennzeichen der Heizgeräte je Ladepunkt (Nummer ab 1 wie in evcc_mittag.json)
-const LADEPUNKTE_START = { 1: { mode: 'smart' }, 2: { mode: 'pv', chargerFeatureHeating: true }, 3: { mode: 'pv', chargerFeatureHeating: true }, 4: { mode: 'off' } };
+const LADEPUNKTE_START = { 1: { mode: 'smart', chargerFeatureHeating: false }, 2: { mode: 'pv', chargerFeatureHeating: true }, 3: { mode: 'pv', chargerFeatureHeating: true }, 4: { mode: 'off', chargerFeatureHeating: false } };
 function evccLage() {
   const lage = {};
   for (const [n, x] of Object.entries(LADEPUNKTE_START)) lage[n] = { ...x };

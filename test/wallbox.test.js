@@ -105,7 +105,7 @@ test('ganzer Weg: POST /api/schalte → evcc (Nachbildung) → Stand; Wärmepump
 
 test('evcc lehnt ab oder antwortet nicht → 502; evcc alt → 503 und Flächen gesperrt; ohne quellen.evcc keine Steuerung', async () => {
   let art = 'nein';
-  const zustand = JSON.stringify({ loadpoints: [{ title: 'EV Charger', mode: 'pv', connected: false }, { title: 'Garage', mode: 'off' }] });
+  const zustand = JSON.stringify({ loadpoints: [{ title: 'EV Charger', mode: 'pv', connected: false, chargerFeatureHeating: false }, { title: 'Garage', mode: 'off', chargerFeatureHeating: false }] });
   const evcc = http.createServer((req, res) => {
     req.resume();
     if (req.method === 'GET') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(zustand); }
@@ -141,7 +141,7 @@ test('evcc lehnt ab oder antwortet nicht → 502; evcc alt → 503 und Flächen 
   assert.deepEqual(eng[0].steuerung.modi, ['off', 'pv', 'now']);
 });
 
-test('evcc über MQTT: steuereWallbox nimmt Zustand und Zeit aus dem Themenbaum', async () => {
+test('evcc über MQTT: die Nummer kommt nie aus dem Themenbaum, sondern frisch per HTTP von evcc', async () => {
   const web = await starteHttp(0, { evcc: true });
   const basis = `http://127.0.0.1:${web.address().port}`;
   let nachricht = null;
@@ -151,10 +151,25 @@ test('evcc über MQTT: steuereWallbox nimmt Zustand und Zeit aus dem Themenbaum'
   const s = sammler.starte({ E: e, hole, verbinde, log: () => {}, umgebung: {} });
   try {
     zustand(true);
-    assert.equal((await s.steuereWallbox({ ladepunkt: 'Garage', modus: 'now' })).status, 503, 'noch nichts von evcc');
-    // Garage als 1, EV Charger als 2: andere Reihenfolge als in der Nachbildung (dort 4): die Nummer kommt aus dem Baum
-    for (const [t, x] of [['evcc/loadpoints/1/title', 'Garage'], ['evcc/loadpoints/2/title', 'EV Charger'], ['evcc/site/pvPower', '100']]) nachricht(t, x, false);
+    // alter Baum: Garage als 1, Wärmepumpe (BWWP) als 4 – in evcc (Nachbildung) ist es umgekehrt: Garage 4, BWWP 3, Nr. 1 EV Charger
+    for (const [t, x] of [['evcc/loadpoints/1/title', 'Garage'], ['evcc/loadpoints/2/title', 'EV Charger'], ['evcc/loadpoints/4/title', 'BWWP'], ['evcc/site/pvPower', '100']]) nachricht(t, x, false);
     assert.equal((await s.steuereWallbox({ ladepunkt: 'Garage', modus: 'now' })).status, 200);
-    assert.deepEqual(web.befehle(), ['/api/loadpoints/1/mode/now']);
+    assert.deepEqual(web.befehle(), ['/api/loadpoints/4/mode/now'], 'Nummer aus der frischen Antwort, nicht aus dem Baum');
   } finally { s.stopp(); web.close(); }
+  // evcc nicht erreichbar: nichts senden, 503 – auch wenn der Baum vollständig und frisch ist
+  const tot = http.createServer(() => {});
+  await new Promise((r) => tot.listen(0, '127.0.0.1', r));
+  const port = tot.address().port;
+  tot.close();
+  const web2 = await starteHttp(0, { evcc: true });
+  const e2 = E(`http://127.0.0.1:${port}`, { mqtt: { host: '127.0.0.1', port: 1 } });
+  let nach2 = null;
+  let zust2 = null;
+  const s2 = sammler.starte({ E: e2, hole, verbinde: (o) => { if (!nach2) { nach2 = o.beiNachricht; zust2 = o.beiZustand; } return { ende() {} }; }, log: () => {}, umgebung: {} });
+  try {
+    zust2(true);
+    for (const [t, x] of [['evcc/loadpoints/1/title', 'Garage'], ['evcc/loadpoints/2/title', 'EV Charger'], ['evcc/site/pvPower', '100']]) nach2(t, x, false);
+    assert.equal((await s2.steuereWallbox({ ladepunkt: 'Garage', modus: 'now' })).status, 503);
+    assert.deepEqual(web2.befehle(), []);
+  } finally { s2.stopp(); web2.close(); }
 });

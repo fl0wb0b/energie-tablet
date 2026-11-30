@@ -236,13 +236,13 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     return { status: 200 };
   }
 
-  // Wallbox steuern (nur mit quellen.evcc): Nummer des Ladepunkts frisch aus dem aktuellen Zustand von evcc (MQTT oder
-  // HTTP), Prüfung und Senden in src/evccsteuern.js. {status}: 200, 400, 403, 404, 429, 502, 503
-  const wallbox = typeof q.evcc === 'string' && q.evcc !== '' ? evccsteuern.erstelle({ E, bremse, log: melde }) : null;
+  // Wallbox steuern (nur mit quellen.evcc): Nummer des Ladepunkts nur aus einem Zustand, den evccsteuern unmittelbar vor
+  // dem Befehl frisch per GET /api/state holt (nie aus dem MQTT-Baum), Prüfung und Senden in src/evccsteuern.js. {status}: 200, 400, 403, 404, 429, 502, 503
+  const wallbox = typeof q.evcc === 'string' && q.evcc !== '' ? evccsteuern.erstelle({ E, bremse, log: melde, hole }) : null;
   async function steuereWallbox(anfrage) {
     if (!wallbox) return { status: 404 };
     if (gestoppt) return { status: 503 };
-    const r = await wallbox.steuere(anfrage, baum ? baum.zustand() : evccRoh, baum ? baum.zeit() : zeit.evcc);
+    const r = await wallbox.steuere(anfrage);
     if (r.status === 200 && !baum && !gestoppt) lauf('evcc'); // neuer Zustand ohne MQTT gleich holen
     return r;
   }

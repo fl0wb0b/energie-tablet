@@ -5,9 +5,10 @@
 //   POST /api/loadpoints/<n>/mode/<modus>      mit <n> 1 bis 20 und <modus> aus off, pv, minpv, now, smart
 //   POST /api/loadpoints/<n>/limitsoc/<prozent> mit <prozent> 20 bis 100 in Fünferschritten
 // ohne Query, ohne Rumpf, genau so geschrieben (keine kodierten Zeichen, keine Großbuchstaben, kein „..“).
-// Teil 2 (befehl) bestimmt <n> bei jedem Befehl frisch aus dem aktuellen Zustand von evcc über den Titel: nur Titel aus
+// Teil 2 (befehl) bestimmt <n> bei jedem Befehl über den Titel aus einem Zustand, den die Hülle (erstelle) unmittelbar vorher
+// frisch per GET /api/state von evcc geholt hat (nie aus einem älteren Zustand oder dem MQTT-Baum): nur Titel aus
 // ladepunkte.wallbox, nie einer aus ladepunkte.wp oder ladepunkte.warmwasser, nie ein Ladepunkt, den evcc als Heizgerät
-// kennzeichnet (chargerFeatureHeating, chargerFeatureIntegratedDevice). Titel doppelt, fehlt oder evcc alt: nichts (503).
+// kennzeichnet (chargerFeatureHeating, chargerFeatureIntegratedDevice). Titel doppelt, fehlt, beide Kennzeichen fehlen ganz oder evcc nicht lesbar: nichts (503).
 // Teil 3 (sende) ist das einzige HTTP-Senden an evcc: nur Pfade, die erlaubt() bestehen, nur an quellen.evcc (http://),
 // Zeitgrenze 4 s, keine Weiterleitung, Antwort höchstens 4 kB gelesen und verworfen; ausgewertet wird nur der Status.
 const http = require('node:http');
@@ -21,6 +22,7 @@ const ZIEL_SCHRITT = 5;
 const N_MAX = 20;
 const ALT_MS = 30000; // wie die Grenze von evcc im Stand (src/stand.js)
 const ZEITGRENZE_MS = 4000;
+const ABRUF_MS = 3000; // frischer Zustand von evcc vor jedem Befehl
 const ANTWORT_MAX = 4096;
 
 const MODUS_WEG = /^\/api\/loadpoints\/([1-9][0-9]?)\/mode\/([a-z]{2,5})$/;
@@ -59,6 +61,9 @@ function ladepunkteAus(zustand) {
   return istObjekt(a) && Array.isArray(a.loadpoints) ? a.loadpoints : null;
 }
 
+const istBool = (x) => x === true || x === false;
+// unbekannt gilt nicht als „kein Heizgerät“: wenigstens eines der beiden Kennzeichen muss vorhanden sein
+const kennzeichenDa = (lp) => istBool(lp.chargerFeatureHeating) || istBool(lp.chargerFeatureIntegratedDevice);
 const istHeizung = (lp) => lp.chargerFeatureHeating === true || lp.chargerFeatureIntegratedDevice === true;
 function istWp(titel, E) {
   const c = (E && E.ladepunkte) || {};
@@ -69,7 +74,8 @@ const wallboxTitel = (E) => (E && E.ladepunkte && Array.isArray(E.ladepunkte.wal
 // Lage eines Ladepunkts der Wallbox für Befehl und Anzeige: {status, n, lp}
 //   400 Titel nicht unter ladepunkte.wallbox · 403 Wärmepumpe/Warmwasser oder in evcc als Heizgerät gekennzeichnet
 //   404 ohne quellen.evcc · 503 evcc alt, Titel fehlt oder steht doppelt, Nummer über 20
-function lage(titel, zustand, zeitMs, jetztMs, E) {
+// streng (nur beim Befehl): fehlen beim Ladepunkt beide Kennzeichen ganz, 503
+function lage(titel, zustand, zeitMs, jetztMs, E, streng = false) {
   const t = titelVon(titel);
   if (typeof titel !== 'string' || t === '' || !wallboxTitel(E).includes(t)) return { status: 400 };
   if (istWp(t, E)) return { status: 403 };
@@ -82,6 +88,7 @@ function lage(titel, zustand, zeitMs, jetztMs, E) {
   if (treffer.length !== 1) return { status: 503 };
   const lp = lps[treffer[0]];
   if (istHeizung(lp)) return { status: 403 };
+  if (streng && !kennzeichenDa(lp)) return { status: 503 };
   const n = treffer[0] + 1;
   if (n > N_MAX) return { status: 503 };
   return { status: 200, n, lp };
@@ -94,7 +101,7 @@ function befehl(b, zustand, zeitMs, jetztMs, E) {
   const modi = modiAus(E);
   const mitModus = Object.prototype.hasOwnProperty.call(b, 'modus');
   if (mitModus ? !(typeof b.modus === 'string' && modi.includes(b.modus)) : !zielGut(b.ziel)) return nein(400);
-  const l = lage(b.ladepunkt, zustand, zeitMs, jetztMs, E);
+  const l = lage(b.ladepunkt, zustand, zeitMs, jetztMs, E, true);
   if (l.status !== 200) return nein(l.status);
   // Ladeziel nur mit angestecktem Auto, das einen Ladestand meldet
   if (!mitModus && !(l.lp.connected === true && typeof l.lp.vehicleSoc === 'number' && Number.isFinite(l.lp.vehicleSoc))) return nein(503);
@@ -130,17 +137,35 @@ function sende(basis, pfad, modi = MODI) {
   });
 }
 
-// Hülle für den Sammler: steuere(anfrage, zustand, zeitMs) → Promise<{status}> (200 evcc nahm an, 502 evcc lehnte ab
-// oder antwortete nicht, sonst die Prüfung). Bremse gemeinsam mit den übrigen Schreibwegen; gebucht wird vor dem Senden.
-function erstelle({ E, bremse, log, senden = sende, uhr = Date.now }) {
+// Hülle für den Sammler: steuere(anfrage) → Promise<{status}> (200 evcc nahm an, 502 evcc lehnte ab oder antwortete nicht,
+// sonst die Prüfung). Unmittelbar vor jedem Befehl holt sie den Zustand frisch per GET /api/state (hole = src/abruf.js,
+// Zeitgrenze 3 s); scheitert das oder ist die Antwort nicht lesbar: nichts senden (503). Nach dem Abruf folgt bis zum
+// Senden kein Wartepunkt mehr. Bremse gemeinsam mit den übrigen Schreibwegen; gebucht wird unmittelbar vor dem Senden.
+function erstelle({ E, bremse, log, senden = sende, uhr = Date.now, hole }) {
   const br = bremse && typeof bremse.frei === 'function' ? bremse : bremseModul.erstelle();
   const melde = (t) => { try { if (typeof log === 'function') log(t); } catch { /* Protokoll darf nie stören */ } };
   const modi = modiAus(E);
-  async function steuere(anfrage, zustand, zeitMs) {
+  async function frischerZustand() {
+    try {
+      const basis = E && E.quellen && E.quellen.evcc;
+      if (typeof hole !== 'function' || typeof basis !== 'string') return null;
+      const a = await hole(`${basis.replace(/\/+$/, '')}/api/state`, ABRUF_MS);
+      return a && a.status === 200 && ladepunkteAus(a.json) ? a.json : null;
+    } catch { return null; }
+  }
+  async function steuere(anfrage) {
+    // Vorprüfung ohne Zustand (Form, Titel, Sperren): ungültige Anfragen kosten keinen Abruf
+    const vor = befehl(anfrage, { loadpoints: [] }, uhr(), uhr(), E);
+    if (vor.status === 400 || vor.status === 403 || vor.status === 404) return { status: vor.status };
+    const titel = titelVon(anfrage.ladepunkt);
+    const schluessel = `wallbox:${titel}`;
+    if (!br.frei(schluessel, uhr())) return { status: 429 };
+    const z = await frischerZustand();
+    if (z === null) return { status: 503 };
+    // ab hier bis zum Senden kein Warten mehr
     const jetzt = uhr();
-    const b = befehl(anfrage, zustand, zeitMs, jetzt, E);
+    const b = befehl(anfrage, z, jetzt, jetzt, E);
     if (b.status !== 200) return { status: b.status };
-    const schluessel = `wallbox:${b.titel}`;
     if (!br.frei(schluessel, jetzt)) return { status: 429 };
     br.buche(schluessel, jetzt);
     let st = 0;

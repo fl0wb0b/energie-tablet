@@ -12,10 +12,10 @@ const E = (mehr = {}) => ({
   ...mehr,
 });
 const LP = {
-  ev: { title: 'EV Charger', mode: 'pv', connected: true, vehicleSoc: 52, effectiveLimitSoc: 80 },
+  ev: { title: 'EV Charger', mode: 'pv', connected: true, vehicleSoc: 52, effectiveLimitSoc: 80, chargerFeatureHeating: false, chargerFeatureIntegratedDevice: false },
   bwwp: { title: 'BWWP', mode: 'pv', connected: true, vehicleSoc: 37, chargerFeatureHeating: true },
   leisha: { title: 'Panasonic Leisha', mode: 'pv', connected: true, vehicleSoc: 34, chargerFeatureHeating: true, chargerFeatureIntegratedDevice: true },
-  garage: { title: 'Garage', mode: 'off', connected: false, vehicleSoc: 0 },
+  garage: { title: 'Garage', mode: 'off', connected: false, vehicleSoc: 0, chargerFeatureHeating: false, chargerFeatureIntegratedDevice: false },
 };
 const zustand = (...l) => ({ loadpoints: l });
 const JETZT = 1_000_000;
@@ -158,44 +158,134 @@ test('sende: Zeitgrenze 4 s, wenn evcc nicht antwortet → 0', async (t) => {
   } finally { t.mock.timers.reset(); e.srv.closeAllConnections(); e.srv.close(); }
 });
 
-test('Hülle: 200 nur bei 200 von evcc, sonst 502; Bremse vor dem Senden gebucht; Protokoll ohne Adresse', async () => {
-  let jetzt = JETZT;
+// Frischer Zustand von evcc: Ersatz für src/abruf.js (hole(url, grenze) → {status, json}); merkt sich Aufrufe
+function frisch(z, { status = 200 } = {}) {
+  const f = { aufrufe: [], zustand: z, status };
+  f.hole = async (url, grenze) => { f.aufrufe.push([url, grenze]); return f.status === 0 ? { status: 0, json: null } : { status: f.status, json: f.zustand }; };
+  return f;
+}
+const aufbau = (z, mehr = {}) => {
+  const f = frisch(z);
   const gesendet = [];
-  let st = 200;
   const log = [];
-  const h = S.erstelle({ E: E(), log: (x) => log.push(x), uhr: () => jetzt, senden: async (basis, pfad) => { gesendet.push([basis, pfad]); return st; } });
+  const st = { wert: 200 };
+  const o = { E: E(), log: (x) => log.push(x), uhr: () => o.jetzt, hole: f.hole, senden: async (basis, pfad) => { gesendet.push([basis, pfad]); return st.wert; }, jetzt: JETZT, ...mehr };
+  return { f, gesendet, log, st, o, h: S.erstelle(o) };
+};
+
+test('Hülle: 200 nur bei 200 von evcc, sonst 502; Bremse vor dem Senden gebucht; Protokoll ohne Adresse', async () => {
   const z = zustand(LP.bwwp, LP.ev, LP.leisha, LP.garage);
-  assert.deepEqual(await h.steuere({ ladepunkt: 'Garage', modus: 'now' }, z, jetzt), { status: 200 });
+  const { gesendet, log, st, o, h } = aufbau(z);
+  assert.deepEqual(await h.steuere({ ladepunkt: 'Garage', modus: 'now' }), { status: 200 });
   assert.deepEqual(gesendet.at(-1), ['http://127.0.0.1:1', '/api/loadpoints/4/mode/now']);
   assert.equal(log.at(-1), 'Wallbox: Garage → Schnell');
-  assert.equal((await h.steuere({ ladepunkt: 'Garage', modus: 'pv' }, z, jetzt)).status, 429, 'binnen 500 ms');
-  jetzt += 500;
-  st = 400;
-  assert.equal((await h.steuere({ ladepunkt: 'Garage', modus: 'pv' }, z, jetzt)).status, 502);
+  assert.equal((await h.steuere({ ladepunkt: 'Garage', modus: 'pv' })).status, 429, 'binnen 500 ms');
+  o.jetzt += 500;
+  st.wert = 400;
+  assert.equal((await h.steuere({ ladepunkt: 'Garage', modus: 'pv' })).status, 502);
   assert.equal(log.at(-1), 'Wallbox: Garage → Sonne nicht angenommen (Status 400)');
-  jetzt += 500;
-  st = 0;
-  assert.equal((await h.steuere({ ladepunkt: 'EV Charger', ziel: 85 }, z, jetzt)).status, 502);
+  o.jetzt += 500;
+  st.wert = 0;
+  assert.equal((await h.steuere({ ladepunkt: 'EV Charger', ziel: 85 })).status, 502);
   assert.equal(log.at(-1), 'Wallbox: EV Charger → Ziel 85 % nicht angenommen (Status 0)');
   assert.ok(log.every((x) => !/127\.0\.0\.1|FEHLER/.test(x)));
   // nicht gesendet bei Prüfungsfehlern
   const n = gesendet.length;
-  for (const [b, s] of [[{ ladepunkt: 'BWWP', modus: 'off' }, 400], [{ ladepunkt: 'Garage', modus: 'off' }, 503]]) {
-    jetzt += 1000;
-    assert.equal((await h.steuere(b, s === 503 ? zustand(LP.ev) : z, jetzt)).status, s);
-  }
+  assert.equal((await h.steuere({ ladepunkt: 'BWWP', modus: 'off' })).status, 400);
   assert.equal(gesendet.length, n);
 });
 
 test('Hülle: insgesamt höchstens 30 Befehle je 60 s, gemeinsam mit einer übergebenen Bremse', async () => {
   const bremse = require('../src/bremse.js').erstelle();
-  let jetzt = JETZT;
-  const h = S.erstelle({ E: E(), bremse, uhr: () => jetzt, senden: async () => 200 });
+  const { o, h } = aufbau(zustand(LP.ev, LP.garage), { bremse });
+  for (let i = 0; i < 29; i++) bremse.buche(`schalter:x${i}`, o.jetzt);
+  assert.equal((await h.steuere({ ladepunkt: 'Garage', modus: 'pv' })).status, 200, 'Nr. 30');
+  o.jetzt += 600;
+  assert.equal((await h.steuere({ ladepunkt: 'EV Charger', modus: 'pv' })).status, 429, 'Nr. 31');
+  o.jetzt += 60_000;
+  assert.equal((await h.steuere({ ladepunkt: 'EV Charger', modus: 'pv' })).status, 200, 'Fenster vorbei');
+});
+
+test('Hülle: vor jedem Befehl frisch von evcc (GET /api/state, 3 s), Nummer nur aus dieser Antwort', async () => {
+  const { f, gesendet, h, o } = aufbau(zustand(LP.garage, LP.ev, LP.leisha, LP.bwwp));
+  assert.equal((await h.steuere({ ladepunkt: 'Garage', modus: 'now' })).status, 200);
+  assert.deepEqual(f.aufrufe, [['http://127.0.0.1:1/api/state', 3000]]);
+  assert.equal(gesendet.at(-1)[1], '/api/loadpoints/1/mode/now');
+  // evcc hat die Reihenfolge geändert: beim nächsten Befehl zählt die neue (ein Abruf je Befehl)
+  f.zustand = zustand(LP.bwwp, LP.leisha, LP.ev, LP.garage);
+  o.jetzt += 600;
+  assert.equal((await h.steuere({ ladepunkt: 'Garage', modus: 'pv' })).status, 200);
+  assert.equal(gesendet.at(-1)[1], '/api/loadpoints/4/mode/pv');
+  assert.equal(f.aufrufe.length, 2);
+  // in result verpackt
+  f.zustand = { result: zustand(LP.ev, LP.garage) };
+  o.jetzt += 600;
+  assert.equal((await h.steuere({ ladepunkt: 'EV Charger', ziel: 85 })).status, 200);
+  assert.equal(gesendet.at(-1)[1], '/api/loadpoints/1/limitsoc/85');
+});
+
+test('Hülle: Wärmepumpe an der Stelle, die ein alter Zustand der Wallbox zuwies, wird nicht getroffen', async () => {
+  // früher stand Garage an Nummer 2; jetzt steht dort die Wärmepumpe und Garage an Nummer 3
+  const { gesendet, h } = aufbau(zustand(LP.ev, LP.leisha, LP.garage));
+  assert.equal((await h.steuere({ ladepunkt: 'Garage', modus: 'now' })).status, 200);
+  assert.deepEqual(gesendet.map((x) => x[1]), ['/api/loadpoints/3/mode/now']);
+  // Titel der Garage jetzt nur noch bei einem Heizgerät: nichts
+  const { gesendet: g2, h: h2 } = aufbau(zustand(LP.ev, { ...LP.garage, chargerFeatureHeating: true }));
+  assert.equal((await h2.steuere({ ladepunkt: 'Garage', modus: 'now' })).status, 403);
+  assert.equal(g2.length, 0);
+});
+
+test('Hülle: Abruf scheitert oder Antwort unlesbar → 503 und nichts gesendet; Kennzeichen fehlen ganz → 503', async () => {
+  const b = { ladepunkt: 'Garage', modus: 'now' };
+  const ohneKennzeichen = { title: 'Garage', mode: 'off', connected: false };
+  const nur1 = { title: 'Garage', mode: 'off', chargerFeatureHeating: false };
+  const nur2 = { title: 'Garage', mode: 'off', chargerFeatureIntegratedDevice: false };
+  const faelle = [
+    ['keine Antwort', frisch(null, { status: 0 })],
+    ['Status 500', frisch(zustand(LP.garage), { status: 500 })],
+    ['kein JSON', frisch(null)],
+    ['keine Ladepunkte', frisch({ nichts: 1 })],
+    ['Titel fehlt', frisch(zustand(LP.ev))],
+    ['Kennzeichen fehlen ganz', frisch(zustand(LP.ev, ohneKennzeichen))],
+    ['Kennzeichen fehlen ganz (in result)', frisch({ result: zustand(LP.ev, ohneKennzeichen) })],
+  ];
+  for (const [name, f] of faelle) {
+    const a = aufbau(null, { hole: f.hole });
+    assert.equal((await a.h.steuere(b)).status, 503, name);
+    assert.equal(a.gesendet.length, 0, name);
+  }
+  // wirft der Abruf: ebenso
+  const w = aufbau(null, { hole: async () => { throw new Error('x'); } });
+  assert.equal((await w.h.steuere(b)).status, 503);
+  assert.equal(w.gesendet.length, 0);
+  // ein Kennzeichen genügt (false)
+  for (const lp of [nur1, nur2]) {
+    const a = aufbau(zustand(LP.ev, lp));
+    assert.equal((await a.h.steuere(b)).status, 200);
+    assert.equal(a.gesendet.length, 1);
+  }
+  // auch für Ladeziele
+  const z = aufbau(zustand({ ...LP.ev, chargerFeatureHeating: undefined, chargerFeatureIntegratedDevice: undefined }));
+  assert.equal((await z.h.steuere({ ladepunkt: 'EV Charger', ziel: 80 })).status, 503);
+});
+
+test('Hülle: zwischen Abruf und Senden liegt kein Wartepunkt; zwei gleichzeitige Befehle an denselben Ladepunkt senden nur einmal', async () => {
+  const ereignisse = [];
+  let freigabe;
+  const tor = new Promise((r) => { freigabe = r; });
   const z = zustand(LP.ev, LP.garage);
-  for (let i = 0; i < 29; i++) bremse.buche(`schalter:x${i}`, jetzt);
-  assert.equal((await h.steuere({ ladepunkt: 'Garage', modus: 'pv' }, z, jetzt)).status, 200, 'Nr. 30');
-  jetzt += 600;
-  assert.equal((await h.steuere({ ladepunkt: 'EV Charger', modus: 'pv' }, z, jetzt)).status, 429, 'Nr. 31');
-  jetzt += 60_000;
-  assert.equal((await h.steuere({ ladepunkt: 'EV Charger', modus: 'pv' }, z, jetzt)).status, 200, 'Fenster vorbei');
+  const a = aufbau(null, {
+    hole: async () => { ereignisse.push('abruf'); await tor; ereignisse.push('antwort'); return { status: 200, json: z }; },
+    senden: async (basis, pfad) => { ereignisse.push(`senden ${pfad}`); return 200; },
+  });
+  const p1 = a.h.steuere({ ladepunkt: 'Garage', modus: 'now' });
+  const p2 = a.h.steuere({ ladepunkt: 'Garage', modus: 'pv' });
+  await new Promise((r) => setImmediate(r));
+  freigabe();
+  const [r1, r2] = await Promise.all([p1, p2]);
+  assert.deepEqual([r1.status, r2.status].sort(), [200, 429]);
+  // „senden“ folgt der Antwort des ersten Befehls unmittelbar (kein weiterer Abruf dazwischen); der zweite sendet nichts
+  const i = ereignisse.indexOf('antwort');
+  assert.ok(ereignisse[i + 1] === 'antwort' && ereignisse[i + 2].startsWith('senden '), ereignisse.join(' | '));
+  assert.equal(ereignisse.filter((x) => x.startsWith('senden')).length, 1);
 });
