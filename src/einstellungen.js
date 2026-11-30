@@ -28,7 +28,7 @@ const istText = (x) => typeof x === 'string' && x.trim() !== '';
 
 function pruefeQuelle(wert) {
   if (typeof wert !== 'string' || wert === '') return 'muss eine Adresse mit http:// oder https:// sein';
-  if (/[?#@]/.test(wert)) return 'darf keine Zugangsdaten, kein ? und kein # enthalten';
+  if (/[?#@\\]/.test(wert)) return 'darf keine Zugangsdaten, kein ?, kein # und keinen Rückstrich enthalten';
   let u;
   try { u = new URL(wert); } catch { return 'ist keine gültige Adresse'; }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') return 'muss mit http:// oder https:// beginnen';

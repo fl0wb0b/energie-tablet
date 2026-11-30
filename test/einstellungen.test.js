@@ -270,3 +270,16 @@ test('geraete: über src/quellen/geraete.js geprüft; die vier aus dem Auftrag s
   assert.match(pruefe(mit({ geraete: [{ ...G[0], host: '10.99.2.11:8080' }] })).join('\n'), /^geraete\[0\]\.host: /m);
   assert.ok(!pruefe(mit({ geraete: [{ ...G[0], host: '10.99.2.11:8080' }] })).join('\n').includes('10.99.2.11'), 'ohne Wert');
 });
+
+test('quellen.evcc (hier gehen POST hin): Pfad, Query, Zugangsdaten, Rückstrich schon beim Prüfen abgelehnt, mit und ohne mqtt; Meldung ohne Wert', () => {
+  const ohneMqtt = { ...beispiel, mqtt: undefined };
+  for (const u of ['http://h:7070/api', 'http://h:7070/api/', 'http://h:7070//', 'http://u:p@h:7070', 'http://u@h:7070', 'http://h:7070?x=1', 'http://h:7070/?x=1', 'http://h:7070#a',
+    'http://h:7070/x/..', 'http://h:7070/%2e', 'http://h:7070\\', 'http://h:7070/\\api', 'http://h:7070/ ', ' http://h:7070']) {
+    for (const E of [quelle(u), { ...ohneMqtt, quellen: { ...beispiel.quellen, evcc: u } }]) {
+      const m = pruefe(E).filter((x) => /^quellen\.evcc/.test(x));
+      assert.equal(m.length, 1, `abgelehnt: ${JSON.stringify(u)}`);
+      assert.ok(!m[0].includes('h:7070') && !m[0].includes('api'), 'Meldung ohne Wert');
+    }
+  }
+  for (const u of ['http://h:7070', 'http://h:7070/']) assert.deepEqual(pruefe(quelle(u)), [], u);
+});
