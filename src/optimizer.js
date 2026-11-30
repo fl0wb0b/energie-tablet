@@ -141,6 +141,9 @@ function baue(antwortEvcc, jetztMs, autoNamen) {
       }
       return da ? s : null;
     };
+    // Ladeenergie der Autos (dieselben höchstens vier wie unten): im Netzbezug enthalten, im Verbrauch gt nicht; ohne Auto null
+    const fahrzeuge = infos.map((info, j) => (istObjekt(info) && info.type === 'vehicle' ? j : -1)).filter((j) => j >= 0).slice(0, 4);
+    const autoLaden = fahrzeuge.map((j) => summe(idx.map((i) => (istObjekt(reihenB[j]) ? leistung(reihenB[j].charging_power, i) : null)))).filter((x) => x !== null);
     const kennzahlen = {
       pv_kwh: runde(summe(r.pv), 2),
       verbrauch_kwh: runde(summe(r.verbrauch), 2),
@@ -148,6 +151,7 @@ function baue(antwortEvcc, jetztMs, autoNamen) {
       kosten_eur: runde(summe(r.bezug, true, ts.p_N, fN), 2),
       einspeisung_kwh: runde(summe(r.einspeisung), 2),
       erloes_eur: runde(summe(r.einspeisung, true, ts.p_E, fE), 2),
+      autos_laden_kwh: autoLaden.length ? runde(autoLaden.reduce((a, b) => a + b, 0), 2) : null,
     };
 
     // Hausakku: tiefster und höchster Stand (erster bei Gleichstand), Laden aus dem Netz

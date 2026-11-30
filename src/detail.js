@@ -399,7 +399,8 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
   // Optimizer: Plan von evcc (gleiche Gültigkeit wie der Plan der Übersicht); ohne evcc kein Plan mit Grund
   const namen = Array.isArray(E && E.autos) ? E.autos.map((x) => (x && typeof x.name === 'string' ? x.name : '')) : [];
   const opt = mitEvcc ? optimizer.baue(a, jetzt, namen) : optimizer.leer(optimizer.KEIN_ERGEBNIS);
-  // Autarkie aus dem Verlauf von evcc (heute, Monat, Jahr) und erwartet laut Plan (1 − Netzbezug / Verbrauch bis zum Ende)
+  // Autarkie aus dem Verlauf von evcc (heute, Monat, Jahr) und erwartet laut Plan bis zum Ende:
+  // 1 − Netzbezug / (Verbrauch + Ladeenergie der Autos); der Netzbezug des Plans enthält das Laden der Autos, der Verbrauch gt nicht
   const v = evccVerlauf || {};
   const aut = (x) => (x && typeof x.autarkie === 'number' ? x.autarkie : null);
   const k = opt.gueltig && opt.kennzahlen ? opt.kennzahlen : null;
@@ -407,13 +408,19 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     heute: aut(v.heute),
     monat: aut(v.monat),
     jahr: aut(v.jahr),
-    plan: k && typeof k.bezug_kwh === 'number' && typeof k.verbrauch_kwh === 'number' && k.verbrauch_kwh > 0
-      ? runde(Math.max(0, Math.min(1, 1 - k.bezug_kwh / k.verbrauch_kwh)), 3) : null,
+    plan: planAutarkie(k),
   };
   opt.netz_monat = { bezug_kwh: v.monat ? v.monat.bezug : null, kosten_eur: v.monat ? v.monat.netzkosten : null };
 
   return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt), pv, netz, wallbox, haus,
     wetter: baueWetter(wetterJetzt, tagHell, a, mitEvcc, jetzt, dienst), optimizer: opt };
+}
+
+// Erwartete Autarkie laut Plan (0 bis 1) aus den Kennzahlen des Optimizers; ohne gültigen Plan null
+function planAutarkie(k) {
+  if (!k || typeof k.bezug_kwh !== 'number' || typeof k.verbrauch_kwh !== 'number') return null;
+  const nenner = k.verbrauch_kwh + (typeof k.autos_laden_kwh === 'number' ? k.autos_laden_kwh : 0);
+  return nenner > 0 ? runde(Math.max(0, Math.min(1, 1 - k.bezug_kwh / nenner)), 3) : null;
 }
 
 // Block gleicher Form mit lauter null, falls baue() einmal wirft; /api/stand soll weiter antworten

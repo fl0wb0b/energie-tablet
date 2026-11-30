@@ -27,8 +27,8 @@ test('Autarkie und Tageswerte aus den Flüssen', () => {
   const w = verlauf.lese(antwort());
   // verbraucht: nach home und loadpoint = 6 + 2 + 3 + 0,5 + 1,5 + 1 = 14
   assert.equal(w.verbraucht, 14);
-  // Autarkie: 1 − (1,5 + 1) / 14
-  assert.equal(w.autarkie, Math.round((1 - 2.5 / 14) * 10000) / 10000);
+  // Autarkie wie evcc: 1 − gesamter Netzbezug (cost.importEnergy = 3, mit dem Laden des Akkus aus dem Netz) / 14
+  assert.equal(w.autarkie, Math.round((1 - 3 / 14) * 10000) / 10000);
   assert.equal(w.erzeugt, 15);
   assert.equal(w.bezug, 3);
   assert.equal(w.eingespeist, 3);
@@ -38,6 +38,28 @@ test('Autarkie und Tageswerte aus den Flüssen', () => {
   assert.equal(w.netzkosten, 0.85);
   assert.equal(w.erloes, 0.24);
   assert.deepEqual(Object.keys(w).sort(), ['akku_entladen', 'akku_geladen', 'autarkie', 'bezug', 'eigenverbrauch', 'eingespeist', 'erloes', 'erzeugt', 'netzkosten', 'verbraucht']);
+});
+
+test('Autarkie wie evcc: der Akku lädt aus dem Netz, das zählt zum Bezug (1 − Bezug / Verbrauch)', () => {
+  // erdacht: Akku lädt nachts 3 kWh aus dem Netz und gibt tags 2 kWh ans Haus; PV 4 kWh ans Haus, 1 kWh direkt aus dem Netz
+  const fluesse = [
+    { from: 'pv', to: 'home', energy: 4 }, { from: 'grid', to: 'battery', energy: 3 },
+    { from: 'battery', to: 'home', energy: 2 }, { from: 'grid', to: 'home', energy: 1 },
+  ];
+  // ohne cost.importEnergy: Summe aller Flüsse aus dem Netz (3 + 1 = 4) bei 7 kWh Verbrauch
+  const ohne = verlauf.lese({ flows: fluesse });
+  assert.equal(ohne.verbraucht, 7);
+  assert.equal(ohne.bezug, 4);
+  assert.equal(ohne.autarkie, Math.round((1 - 4 / 7) * 10000) / 10000, 'nicht 1 − 1/7: der Netzstrom im Akku zählt mit');
+  // mit cost.importEnergy: der Wert von evcc gilt (auch wenn er von der Summe der Flüsse abweicht)
+  const mit = verlauf.lese({ flows: fluesse, cost: { importEnergy: 5 } });
+  assert.equal(mit.bezug, 5);
+  assert.equal(mit.autarkie, Math.round((1 - 5 / 7) * 10000) / 10000);
+  // unsinniges importEnergy: wieder die Summe der Flüsse
+  for (const x of [-1, 'x', null, 2000000]) assert.equal(verlauf.lese({ flows: fluesse, cost: { importEnergy: x } }).bezug, 4, String(x));
+  // Bezug größer als Verbrauch: 0; ganz ohne Netz: 1
+  assert.equal(verlauf.lese({ flows: fluesse, cost: { importEnergy: 9 } }).autarkie, 0);
+  assert.equal(verlauf.lese({ flows: [{ from: 'pv', to: 'home', energy: 4 }] }).autarkie, 1);
 });
 
 test('Unbekannte Flüsse, negative oder unsinnig große Werte werden verworfen; kaputte Antwort wirft nie', () => {
@@ -51,7 +73,7 @@ test('Unbekannte Flüsse, negative oder unsinnig große Werte werden verworfen; 
   assert.deepEqual([leer.verbraucht, leer.autarkie, leer.eingespeist], [0, null, 2]);
   // Bezug ohne Flüsse aus dem Netz: cost.importEnergy
   const nurKosten = verlauf.lese({ flows: [{ from: 'pv', to: 'home', energy: 2 }], cost: { import: 1.2, importEnergy: 4 } });
-  assert.deepEqual([nurKosten.bezug, nurKosten.netzkosten, nurKosten.autarkie], [4, 1.2, 1]);
+  assert.deepEqual([nurKosten.bezug, nurKosten.netzkosten, nurKosten.autarkie], [4, 1.2, 0], 'mehr Bezug als Verbrauch: auf 0 begrenzt');
   // unsinnige Kosten: null
   assert.equal(verlauf.lese(antwort({ cost: { import: -3, export: 'x' } })).netzkosten, null);
   // alles aus dem Netz: Autarkie 0

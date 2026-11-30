@@ -23,6 +23,9 @@ test('Summen mit ungleichen Schrittlängen: Leistung × Schrittlänge (× Preis)
   assert.equal(k.kosten_eur, Math.round((0.2 + 0.176 + 2.36 + 0.684 + 0.72 + 0.05) * 100) / 100);
   assert.equal(k.einspeisung_kwh, 4);
   assert.equal(k.erloes_eur, Math.round(4000 * 0.00008 * 100) / 100);
+  // Ladeenergie der Autos über dieselbe Zeitspanne (im Netzbezug enthalten, im Verbrauch gt nicht): 11000 W × 1 h
+  assert.equal(k.autos_laden_kwh, 11);
+  assert.equal(optimizer.baue(plan(abend(), { ohneAuto: true }), JETZT, []).kennzahlen.autos_laden_kwh, null, 'ohne Auto im Plan: null');
   // eine halbe Stunde später: der erste Schritt zählt nur noch zur Hälfte
   const p = optimizer.baue(plan(abend()), JETZT + H / 2, ['Model 3']);
   assert.equal(p.kennzahlen.verbrauch_kwh, 12.4);

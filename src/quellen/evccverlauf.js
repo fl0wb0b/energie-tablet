@@ -1,6 +1,6 @@
 'use strict';
 // Verlauf von evcc (GET /api/history/flow?from=…&to=…): Energieflüsse eines Zeitraums → Tageswerte und Autarkie.
-// Reine Funktionen, kein Abruf, wirft nie. Energie in kWh, Geld in €, autarkie 0 bis 1.
+// Reine Funktionen, kein Abruf, wirft nie. Energie in kWh, Geld in €, autarkie 0 bis 1 (wie evcc: 1 − Netzbezug / Verbrauch).
 // flows[]: {from ∈ pv|battery|grid, to ∈ home|loadpoint|battery|grid, energy (kWh), cost, pricedEnergy}; cost: {import, export,
 // importEnergy, exportEnergy, avgGrid}; entities[] (je Ladepunkt) wird nicht gebraucht.
 
@@ -29,9 +29,9 @@ function lese(antwort) {
     if (!f.length) return null;
     const summe = (pruefe) => f.filter(pruefe).reduce((s, x) => s + x.e, 0);
     const verbraucht = summe((x) => VERBRAUCHER.includes(x.nach));
-    const ausNetz = summe((x) => x.von === 'grid' && VERBRAUCHER.includes(x.nach));
-    const netzFluesse = f.filter((x) => x.von === 'grid');
-    const bezug = netzFluesse.length ? summe((x) => x.von === 'grid') : menge(cost.importEnergy);
+    // Bezug wie evcc: gesamter Netzbezug (auch das Laden des Akkus aus dem Netz); cost.importEnergy, sonst alle Flüsse aus dem Netz
+    const kostenBezug = menge(cost.importEnergy);
+    const bezug = kostenBezug !== null ? kostenBezug : summe((x) => x.von === 'grid');
     const erzeugt = summe((x) => x.von === 'pv');
     return {
       erzeugt: runde(erzeugt),
@@ -42,7 +42,8 @@ function lese(antwort) {
       akku_entladen: runde(summe((x) => x.von === 'battery')),
       // Eigenverbrauch: erzeugter Strom, der nicht ins Netz ging (kWh)
       eigenverbrauch: runde(erzeugt - summe((x) => x.von === 'pv' && x.nach === 'grid')),
-      autarkie: verbraucht > 0 ? runde(Math.max(0, Math.min(1, 1 - ausNetz / verbraucht))) : null,
+      // Autarkie wie evcc: 1 − Bezug / Verbrauch, auf 0 bis 1 begrenzt
+      autarkie: verbraucht > 0 ? runde(Math.max(0, Math.min(1, 1 - bezug / verbraucht))) : null,
       netzkosten: runde(menge(cost.import), 2),
       erloes: runde(menge(cost.export), 2),
     };

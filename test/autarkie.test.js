@@ -27,15 +27,19 @@ test('Autarkie heute, Monat, Jahr aus dem Verlauf; erwartet laut Plan aus dem Op
   assert.equal(HEUTE.autarkie, Math.round((1 - 3 / 11) * 10000) / 10000);
   const o = s.detail.optimizer;
   assert.equal(o.autarkie.heute, HEUTE.autarkie);
-  assert.equal(o.autarkie.monat, 0.25);
+  // Monat: gesamter Bezug aus cost.importEnergy (312 kWh, darin 12 kWh fürs Laden des Akkus) / 400 kWh Verbrauch
+  assert.equal(o.autarkie.monat, 0.22);
   assert.equal(o.autarkie.jahr, 0.75);
-  // Plan: 1 − Netzbezug / Verbrauch (21 / 12,8 → über 1: 0)
-  assert.equal(o.autarkie.plan, 0);
+  // Plan: 1 − Netzbezug / (Verbrauch + Ladeenergie der Autos) = 1 − 21 / (12,8 + 11)
+  assert.equal(o.autarkie.plan, Math.round((1 - 21 / 23.8) * 1000) / 1000);
   assert.deepEqual(o.netz_monat, { bezug_kwh: 312, kosten_eur: 98.4 });
   // anderer Plan: weniger Bezug
   const wenig = abend().map((x) => { const y = [...x]; y[3] = Math.round(y[3] / 10); return y; });
   const s2 = stand.baue({ roh: { evcc: { ...evcc(), evopt: plan(wenig).evopt }, verlauf: { heute: HEUTE, monat: null, jahr: null } }, zeiten: { evcc: JETZT }, jetzt: JETZT, E });
-  assert.equal(s2.detail.optimizer.autarkie.plan, Math.round((1 - 2.1 / 12.8) * 1000) / 1000);
+  assert.equal(s2.detail.optimizer.autarkie.plan, Math.round((1 - 2.1 / 23.8) * 1000) / 1000);
+  // ohne Auto im Plan: nur der Verbrauch (21 / 12,8 → über 1: auf 0 begrenzt)
+  const ohneAuto = stand.baue({ roh: { evcc: { ...evcc(), evopt: plan(abend(), { ohneAuto: true }).evopt } }, zeiten: { evcc: JETZT }, jetzt: JETZT, E });
+  assert.equal(ohneAuto.detail.optimizer.autarkie.plan, 0);
   assert.deepEqual(s2.detail.optimizer.netz_monat, { bezug_kwh: null, kosten_eur: null });
 });
 
@@ -50,7 +54,7 @@ test('Ohne gültigen Plan bleibt die Autarkie (ruhige Fassung), plan ist null; o
   assert.equal(still.autarkie_heute, HEUTE.autarkie);
   const ohne = baue(undefined);
   assert.equal(ohne.autarkie_heute, null);
-  assert.deepEqual(ohne.detail.optimizer.autarkie, { heute: null, monat: null, jahr: null, plan: 0 });
+  assert.deepEqual(ohne.detail.optimizer.autarkie, { heute: null, monat: null, jahr: null, plan: Math.round((1 - 21 / 23.8) * 1000) / 1000 });
 });
 
 test('„heute“ der Ansichten aus dem Verlauf (immer „heute“, nie „seit …“); ohne Verlauf der eigene Tageszähler', () => {
