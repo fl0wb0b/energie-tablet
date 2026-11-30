@@ -110,3 +110,50 @@ test('zu große Datei (über 4096 Byte) wird verworfen, der Tag beginnt bei 0', 
   assert.ok(fs.statSync(DATEI).size > 4096);
   assert.equal(tz.erstelle({ ordner: ORDNER, jetzt }).stand(jetzt).pv_wh, null, 'große Datei: bei 0 anfangen');
 });
+
+// ---------- Zählerstände (Nachbesserung)
+test('Zählerstand: ein kleinerer Stand desselben Tages wird verworfen, eine 0 kurz vor Mitternacht setzt den Tagesbeginn nicht auf 0', () => {
+  const z = tz.erstelle({ ordner: ORDNER, jetzt: T('2026-11-29T23:58:00') });
+  const K = 'pvinverter/32';
+  z.lauf({}, T('2026-11-29T23:58:00'), { [K]: 2500 });
+  z.lauf({}, T('2026-11-29T23:59:30'), { [K]: 2500 });
+  z.lauf({}, T('2026-11-29T23:59:50'), { [K]: 0 }); // Ausreißer: verworfen
+  z.lauf({}, T('2026-11-30T00:00:10'), { [K]: 2500 });
+  assert.deepEqual(z.heute(T('2026-11-30T00:00:10')), { [K]: 0 });
+  z.lauf({}, T('2026-11-30T12:00:00'), { [K]: 2510 });
+  z.lauf({}, T('2026-11-30T12:00:10'), { [K]: 5 });
+  assert.deepEqual(z.heute(T('2026-11-30T12:00:10')), { [K]: 10 }, 'der kleinere Stand ändert nichts');
+  z.lauf({}, T('2026-11-30T12:00:20'), { [K]: 2510 });
+  assert.deepEqual(z.heute(T('2026-11-30T12:00:20')), { [K]: 10 });
+  // gleicher Stand bleibt erlaubt, null ändert nichts
+  z.lauf({}, T('2026-11-30T12:00:30'), { [K]: null });
+  assert.deepEqual(z.heute(T('2026-11-30T12:00:30')), { [K]: 10 });
+});
+
+test('Tageswechsel: sofort speichern; Zähler, die nach einem Umbau nicht mehr gemeldet werden, fallen heraus', () => {
+  const alt = tz.erstelle({ ordner: ORDNER, jetzt: T('2026-11-29T10:00:00') });
+  alt.lauf({}, T('2026-11-29T10:00:00'), { 'pvinverter/32': 100, 'pvinverter/9': 5 });
+  // Neustart am Abend mit anderer Einstellung: nur noch Zähler 32
+  const z = tz.erstelle({ ordner: ORDNER, jetzt: T('2026-11-29T23:58:00') });
+  z.lauf({}, T('2026-11-29T23:58:00'), { 'pvinverter/32': 100 });
+  z.lauf({}, T('2026-11-29T23:59:30'), { 'pvinverter/32': 100.5 });
+  assert.equal(JSON.parse(fs.readFileSync(DATEI, 'utf8')).tag, '2026-11-29');
+  z.lauf({}, T('2026-11-30T00:00:10'), { 'pvinverter/32': 100.5, 'pvinverter/3': 7 }); // keine Minute nach dem letzten Schreiben
+  const nachher = JSON.parse(fs.readFileSync(DATEI, 'utf8'));
+  assert.equal(nachher.tag, '2026-11-30', 'beim Tageswechsel sofort geschrieben');
+  assert.deepEqual(Object.keys(nachher.zaehler).sort(), ['pvinverter/3', 'pvinverter/32']);
+  assert.equal(nachher.zaehler['pvinverter/32'].beginn, 100.5);
+});
+
+test('Tageswechsel: die Obergrenze von 16 Zählern läuft nach Umbauten nicht voll', () => {
+  const alle = (n, v) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`pvinverter/${i}`, v]));
+  const neu = Object.fromEntries([100, 101, 102, 103].map((i) => [`pvinverter/${i}`, 1]));
+  const alt = tz.erstelle({ ordner: ORDNER, jetzt: T('2026-11-29T10:00:00') });
+  alt.lauf({}, T('2026-11-29T10:00:00'), alle(16, 10)); // Obergrenze voll
+  const z = tz.erstelle({ ordner: ORDNER, jetzt: T('2026-11-29T10:05:00') }); // Neustart nach dem Umbau
+  z.lauf({}, T('2026-11-29T10:05:00'), neu);
+  assert.deepEqual(Object.keys(z.heute(T('2026-11-29T10:05:00'))).length, 16, 'die neuen passen nicht mehr hinein');
+  z.lauf({}, T('2026-11-29T23:59:00'), neu);
+  z.lauf({}, T('2026-11-30T00:00:10'), neu);
+  assert.deepEqual(Object.keys(z.heute(T('2026-11-30T00:00:10'))).sort(), Object.keys(neu).sort(), 'nur die gemeldeten bleiben, die neuen sind aufgenommen');
+});

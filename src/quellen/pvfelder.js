@@ -5,8 +5,12 @@
 //   Tageszähler aus dem Stand zu Tagesbeginn, src/tageszaehler.js);
 // - solarcharger: N/<Kennung>/solarcharger/<i>/Yield/Power (W) und …/History/Daily/0/Yield (kWh heute);
 //   Nutzlast der Venus {"value": …}, die Kennung steht als + im Abo und wird nie gespeichert;
-// - opendtu: solar/<Seriennummer>/0/power (W), …/0/yieldday (Wh heute), …/status/reachable (0/1); Nutzlast die nackte
-//   Zahl als Text. Mehrere Seriennummern je Wert werden zusammengezählt, es zählt, was erreichbar ist.
+// - opendtu: solar/<Seriennummer>/0/power (W), …/0/yieldday (Wh heute), …/status/reachable (0/1), …/status/last_update
+//   (Unix-Zeit in s der letzten Daten vom Wechselrichter); Nutzlast die nackte Zahl als Text. Mehrere Seriennummern je Wert
+//   werden zusammengezählt, es zählt, was erreichbar ist. yieldday gilt nur, wenn last_update auf dem heutigen Kalendertag
+//   (Ortszeit wie beim Tageszähler) liegt: OpenDTU behält yieldday des Vortags, bis der Wechselrichter morgens aufwacht.
+// Der Tagesertrag hängt nicht an der Leistung: solange die Verbindung zur Venus steht, kommt er aus dem Tageszähler bzw.
+// History/Daily/0/Yield, auch wenn die Leistung abends null oder alt ist.
 // Unter solar/ sendet die App nie etwas (src/schalten.js erlaubt dort nichts). Seriennummern und Instanzen stehen nur in den
 // Einstellungen: nie im Stand, nie im Protokoll, nie in Meldungen. Wirft nie.
 // Alt: Werte der Venus kommen nur bei Änderung; solange die Verbindung steht und die App die Anlage wach hält (schalter),
@@ -24,6 +28,8 @@ const SN = /^[0-9A-Fa-f]{9,16}$/;
 const KENNUNG = /^[^/#+\s]+$/;
 const RAND = 64; // so weit dürfen Koordinaten über das Bildmaß hinaus liegen
 const BEREICH = { w: [-1e6, 1e6], kwh: [0, 1e9], heute_kwh: [0, 1e4], wh: [0, 1e7] };
+const MAX_KWH_JE_KWP = 15; // mehr an einem Tag kann ein PV-Wechselrichter je kWp nicht erzeugen: Zähler getauscht oder Ausreißer
+const LU_MAX_S = 4.1e9; // last_update: Unix-Sekunden bis zum Jahr 2099
 
 const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
@@ -190,6 +196,15 @@ function venusWert(text, bereich) {
   if (!istZahl(v)) return undefined;
   return v < bereich[0] || v > bereich[1] ? null : v;
 }
+// last_update: ganze Unix-Sekunden als Text (1 bis LU_MAX_S) → ms; sonst undefined (Unsinn, ändert nichts)
+function dtuZeit(text) {
+  const t = String(text).trim();
+  if (!/^\d{1,10}$/.test(t)) return undefined;
+  const v = Number(t);
+  return v >= 1 && v <= LU_MAX_S ? v * 1000 : undefined;
+}
+const zwei = (n) => String(n).padStart(2, '0');
+const tagVon = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`; };
 function dtuZahl(text, bereich) {
   const t = String(text).trim();
   if (!/^-?\d+(\.\d+)?$/.test(t)) return undefined;
@@ -215,7 +230,7 @@ function erstelle({ pv_felder: konf, wach = false } = {}) {
   const quellen = quellenAus(konf);
   let zustand;
   const leer = () => quellen.map((q) => (q.art === 'opendtu'
-    ? { geraete: q.sn.map(() => ({ w: null, wh: null, erreichbar: null, t: null, da: false })) }
+    ? { geraete: q.sn.map(() => ({ w: null, wh: null, erreichbar: null, lu: null, pt: null, rt: null, t: null, da: false })) }
     : { w: null, w_t: null, zaehler: null, heute: null }));
   zustand = leer();
 
@@ -223,7 +238,7 @@ function erstelle({ pv_felder: konf, wach = false } = {}) {
   for (const q of quellen) {
     if (q.art === 'pvinverter') themen.push(`N/+/pvinverter/${q.instanz}/Ac/Power`, `N/+/pvinverter/${q.instanz}/Ac/Energy/Forward`);
     else if (q.art === 'solarcharger') themen.push(`N/+/solarcharger/${q.instanz}/Yield/Power`, `N/+/solarcharger/${q.instanz}/History/Daily/0/Yield`);
-    else if (q.art === 'opendtu') for (const sn of q.sn) themen.push(`solar/${sn}/0/power`, `solar/${sn}/0/yieldday`, `solar/${sn}/status/reachable`);
+    else if (q.art === 'opendtu') for (const sn of q.sn) themen.push(`solar/${sn}/0/power`, `solar/${sn}/0/yieldday`, `solar/${sn}/status/reachable`, `solar/${sn}/status/last_update`);
   }
 
   function nachricht(thema, text, retain, jetzt) {
@@ -252,15 +267,22 @@ function erstelle({ pv_felder: konf, wach = false } = {}) {
       }
       if (t[0] !== 'solar' || t.length !== 4) return;
       const ende = `${t[2]}/${t[3]}`;
+      const sn = t[1].toLowerCase(); // Seriennummern ohne Groß-/Kleinschreibung vergleichen
       quellen.forEach((q, i) => {
         if (q.art !== 'opendtu') return;
-        q.sn.forEach((sn, j) => {
-          if (sn !== t[1]) return;
+        q.sn.forEach((x, j) => {
+          if (x.toLowerCase() !== sn) return;
           const g = zustand[i].geraete[j];
-          if (ende === '0/power') { const v = dtuZahl(text, BEREICH.w); if (v === undefined) return; g.w = v; } else if (ende === '0/yieldday') { const v = dtuZahl(text, BEREICH.wh); if (v === undefined) return; g.wh = v; } else if (ende === 'status/reachable') {
+          if (ende === 'status/last_update') { // Zeit der letzten Daten, kein Lebenszeichen der Leistung
+            const v = dtuZeit(text);
+            if (v !== undefined) g.lu = v;
+            return;
+          }
+          if (ende === '0/power') { const v = dtuZahl(text, BEREICH.w); if (v === undefined) return; g.w = v; if (!retain) g.pt = jetzt; } else if (ende === '0/yieldday') { const v = dtuZahl(text, BEREICH.wh); if (v === undefined) return; g.wh = v; } else if (ende === 'status/reachable') {
             const s = String(text).trim();
             if (s !== '0' && s !== '1') return;
             g.erreichbar = s === '1';
+            if (!retain) g.rt = jetzt;
           } else return;
           g.da = true;
           if (!retain) g.t = jetzt;
@@ -328,24 +350,33 @@ function stand(konf, roh, heute, jetzt) {
     let watt = null;
     let kwh = null;
     let alt = true;
+    let teil = false;
     if (verbunden && (q.art === 'pvinverter' || q.art === 'solarcharger')) {
       const frisch = wach || (istZahl(z.w_t) && jetzt - z.w_t <= ALT_MS && z.w_t - jetzt <= ALT_MS);
       if (istZahl(z.w) && frisch) {
         alt = false;
         watt = Math.max(0, z.w);
-        const h = q.art === 'pvinverter' ? hz[`pvinverter/${q.instanz}`] : z.heute;
-        kwh = istZahl(h) && h >= 0 ? h : null;
       }
+      // Tagesertrag unabhängig von der Leistung (abends meldet die Venus die Leistung oft ohne Wert)
+      const h = q.art === 'pvinverter' ? hz[`pvinverter/${q.instanz}`] : z.heute;
+      kwh = istZahl(h) && h >= 0 ? h : null;
+      if (q.art === 'pvinverter' && kwh !== null && kwh > w.kwp * MAX_KWH_JE_KWP) kwh = null; // unglaubwürdig
     } else if (verbunden && q.art === 'opendtu') {
-      const gs = Array.isArray(z.geraete) ? z.geraete : [];
-      const da = gs.filter((g) => istObjekt(g) && istZahl(g.t) && jetzt - g.t <= ALT_MS && g.t - jetzt <= ALT_MS);
-      const ws = da.map((g) => (g.erreichbar === false ? 0 : istZahl(g.w) ? Math.max(0, g.w) : null)).filter(istZahl);
-      if (ws.length) {
+      const gs = (Array.isArray(z.geraete) ? z.geraete : []).filter(istObjekt);
+      const frisch = (x) => istZahl(x) && jetzt - x <= ALT_MS && x - jetzt <= ALT_MS;
+      // je Gerät: erreichbar 0 → 0 W; frische Leistung → Leistung; sonst (auch erreichbar ohne frische Leistung) zählt es nicht
+      const ws = gs.map((g) => (frisch(g.rt) && g.erreichbar === false ? 0 : frisch(g.pt) && istZahl(g.w) ? Math.max(0, g.w) : null));
+      const zaehlt = ws.filter(istZahl);
+      if (zaehlt.length) {
         alt = false;
-        watt = ws.reduce((a, x) => a + x, 0);
-        const whs = da.map((g) => g.wh).filter(istZahl);
-        kwh = whs.length ? whs.reduce((a, x) => a + x, 0) / 1000 : null;
+        watt = zaehlt.reduce((a, x) => a + x, 0);
+        // bei mehreren Geräten fehlt eines, wenn weder eine frische erreichbar-Meldung noch eine frische Leistung da ist
+        teil = gs.length > 1 && gs.some((g) => !frisch(g.rt) && !frisch(g.pt));
       }
+      // Tagesertrag je Gerät nur mit last_update von heute (Vortag: 0, ohne last_update: nicht zählen)
+      const heute = tagVon(jetzt);
+      const whs = gs.map((g) => (istZahl(g.wh) && istZahl(g.lu) ? (tagVon(g.lu) === heute ? g.wh : 0) : null)).filter(istZahl);
+      kwh = whs.length ? whs.reduce((a, x) => a + x, 0) / 1000 : null;
     }
     const kwp = w.kwp;
     return {
@@ -357,6 +388,7 @@ function stand(konf, roh, heute, jetzt) {
       heute_kwh: kwh === null ? null : r3(kwh),
       anteil: watt === null ? null : Math.round(Math.min(1, Math.max(0, watt / (kwp * 1000))) * 10000) / 10000,
       alt,
+      teil,
     };
   });
   const da = werte.filter((x) => x.w !== null);

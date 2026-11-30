@@ -394,7 +394,7 @@ test('Sammler mit pv_felder: Themen an der Verbindung zur Venus (keine dritte Ve
   const v = f.aufrufe[1];
   assert.equal(v.darfSenden, undefined, 'ohne schalter kann die Verbindung nichts senden');
   assert.deepEqual(v.themen.slice(0, 3), ['N/+/battery/512/System/MinCellVoltage', 'N/+/battery/512/System/MaxCellVoltage', 'N/+/battery/512/Dc/0/Voltage']);
-  assert.equal(v.themen.length, 3 + 2 + 2 * 4 + 3 * 5); // Zellspannungen, Wechselrichter, vier Laderegler, fünf OpenDTU-Geräte
+  assert.equal(v.themen.length, 3 + 2 + 2 * 4 + 4 * 5); // Zellspannungen, Wechselrichter, vier Laderegler, fünf OpenDTU-Geräte
   assert.ok(v.themen.includes('solar/100000000003/0/power') && v.themen.includes('N/+/pvinverter/32/Ac/Energy/Forward'));
   assert.ok(!f.aufrufe[0].themen.some((x) => x.startsWith('solar/') || x.includes('pvinverter')), 'die NAS-Verbindung abonniert nichts davon');
   assert.deepEqual(s.roh().pvfelder.verbunden, false);

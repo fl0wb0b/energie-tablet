@@ -6,6 +6,9 @@
 // Dazu Zählerstände (kWh, etwa der Gesamtzähler eines PV-Wechselrichters der Venus, Schlüssel wie „pvinverter/32“): je Lauf der
 // aktuelle Stand (null = gerade nicht sicher bekannt). Der letzte Stand vor Mitternacht ist der Stand zu Tagesbeginn, wenn der
 // Lauf höchstens 60 s vor dem ersten Lauf nach Mitternacht lag; sonst bleibt „heute“ für diesen Tag null.
+// Ein Zählerstand, der kleiner ist als der zuletzt bekannte desselben Tages, wird verworfen (Ausreißer wie eine einzelne 0 kurz vor
+// Mitternacht dürfen den Tagesbeginn nicht auf 0 setzen). Beim Tageswechsel wird sofort gespeichert; Zähler, die seit dem letzten
+// Tageswechsel nie mehr gemeldet wurden (Umbau der Einstellungen), fallen dann heraus, damit die Obergrenze nicht volläuft.
 // Vorzeichen wie in evcc: Akku positiv = Entladen, Netz positiv = Bezug.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -53,6 +56,7 @@ function erstelle({ ordner, jetzt = Date.now() } = {}) {
   const datei = typeof ordner === 'string' && ordner !== '' ? path.join(ordner, 'tageszaehler.json') : null;
   let z = (datei && lies(datei, tagVon(jetzt))) || { tag: null, wh: leer(), seit: null, letzte: Object.fromEntries(QUELLEN.map((q) => [q, null])), zaehler: {} };
   let geschrieben = null;
+  let gemeldet = new Set(); // Zähler, die seit dem letzten Tageswechsel (oder Start) gemeldet wurden, auch ohne Wert
 
   function schreibe(ms) {
     geschrieben = ms;
@@ -73,6 +77,7 @@ function erstelle({ ordner, jetzt = Date.now() } = {}) {
       const l = leistungen || {};
       const tag = tagVon(ms);
       let ab = -Infinity; // nur Zeit ab hier zählt (nach einem Tageswechsel: ab Mitternacht)
+      let wechsel = false;
       if (z.tag === null) {
         z.tag = tag;
         z.seit = ms;
@@ -82,22 +87,31 @@ function erstelle({ ordner, jetzt = Date.now() } = {}) {
         const gesehen = QUELLEN.some((q) => istZahl(z.letzte[q]) && z.letzte[q] < m0 && ms - z.letzte[q] <= LUECKE_MS);
         // Zählerstände: der letzte sichere Stand vor Mitternacht (höchstens 60 s vor jetzt) ist der Stand zu Tagesbeginn
         const zaehler = {};
+        const jetztGemeldet = staende && typeof staende === 'object' ? Object.keys(staende) : [];
         for (const [k, e] of Object.entries(z.zaehler || {})) {
+          if (!gemeldet.has(k) && !jetztGemeldet.includes(k)) continue; // nie mehr gemeldet: verwerfen
           const gilt = istZahl(e.stand) && istZahl(e.t) && e.t < m0 && ms - e.t <= LUECKE_MS;
           zaehler[k] = { beginn: gilt ? e.stand : null, stand: e.stand, t: e.t };
         }
         z = { tag, wh: leer(), seit: gesehen ? null : ms, letzte: gesehen ? z.letzte : Object.fromEntries(QUELLEN.map((q) => [q, null])), zaehler };
         ab = m0;
+        wechsel = true;
+        gemeldet = new Set();
       }
       if (staende && typeof staende === 'object') {
         if (!z.zaehler) z.zaehler = {};
         for (const [k, v] of Object.entries(staende)) {
           if (!SCHLUESSEL.test(k)) continue;
+          gemeldet.add(k);
           if (!z.zaehler[k]) {
             if (Object.keys(z.zaehler).length >= ZAEHLER_MAX) continue;
             z.zaehler[k] = { beginn: null, stand: null, t: null };
           }
-          if (istZahl(v) && v >= 0) { z.zaehler[k].stand = v; z.zaehler[k].t = ms; }
+          const e = z.zaehler[k];
+          if (!istZahl(v) || v < 0) continue;
+          if (istZahl(e.stand) && istZahl(e.t) && v < e.stand && tagVon(e.t) === tag) continue; // kleiner als vorher am selben Tag: Ausreißer
+          e.stand = v;
+          e.t = ms;
         }
       }
       for (const q of QUELLEN) {
@@ -112,7 +126,7 @@ function erstelle({ ordner, jetzt = Date.now() } = {}) {
         }
         z.letzte[q] = ms;
       }
-      if (geschrieben === null || ms - geschrieben >= SCHREIBEN_MS) schreibe(ms);
+      if (wechsel || geschrieben === null || ms - geschrieben >= SCHREIBEN_MS) schreibe(ms);
     } catch { /* der Zähler darf den Stand nie stören */ }
   }
 

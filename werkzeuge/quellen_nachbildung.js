@@ -7,7 +7,7 @@
 // er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
 // Victron-Anlage, erdachte Kennung) ab, sobald abonniert wird, schickt danach im Takt die Momentwerte erneut und zählt
 // <wurzel>/updated (Unix-Sekunden) weiter. Dazu feuchte_mqtt.json: Luftfeuchte der Venus-Fühler 103, 104, 106 (und 105, nicht
-// eingetragen) und eines Shelly H&T „ht-wohn“ (erdacht). Dazu pv_mqtt.json: Leistungen je Modulfeld (erdacht, Werte des Entwurfs B4):
+// eingetragen) und eines Shelly H&T „ht-wohn“ (erdacht). Dazu pv_mqtt.json (mit status/last_update = jetzt): Leistungen je Modulfeld (erdacht, Werte des Entwurfs B4):
 // PV-Wechselrichter 32 und Laderegler 0, 1, 277, 279 der Venus (N/…) sowie fünf OpenDTU-Geräte unter solar/<Seriennummer>/…
 // (dazu je ein nicht eingetragenes Gerät). Derselbe Broker dient für die NAS und die Anlage (zweite Verbindung).
 // Schalter der Anlage (test/vorlagen/venus_schalter.json, erdacht): das gespeicherte N/<K>/system/0/Serial kommt beim
@@ -117,7 +117,9 @@ function starteHttp(port, { evcc = false, beiBefehl } = {}) {
 const laenge = (n) => { const o = []; do { let b = n % 128; n = Math.floor(n / 128); if (n > 0) b |= 128; o.push(b); } while (n > 0); return Buffer.from(o); };
 const kette = (s) => { const b = Buffer.from(s, 'utf8'); return Buffer.concat([Buffer.from([b.length >> 8, b.length & 255]), b]); };
 const paket = (kopf, rumpf) => Buffer.concat([Buffer.from([kopf]), laenge(rumpf.length), rumpf]);
-const publish = (thema, text, retain) => paket(0x30 | (retain ? 1 : 0), Buffer.concat([kette(thema), Buffer.from(String(text), 'utf8')]));
+// Nutzlast „$jetzt_s“ ist die aktuelle Unix-Zeit in Sekunden (status/last_update der OpenDTU-Geräte), sonst unverändert
+const nutzlast = (text) => (text === '$jetzt_s' ? String(Math.floor(Date.now() / 1000)) : String(text));
+const publish = (thema, text, retain) => paket(0x30 | (retain ? 1 : 0), Buffer.concat([kette(thema), Buffer.from(nutzlast(text), 'utf8')]));
 
 // Passt das Thema auf den Filter (mit + und #)?
 function passt(filter, thema) {

@@ -20,6 +20,8 @@ const K = 'c0ffee000000';
 const kopie = (o) => JSON.parse(JSON.stringify(o));
 const mitVenus = (pv = KONF) => ({ venus: { host: '192.0.2.11', port: 1883, akku: 512 }, pv_felder: pv });
 const js = (v) => JSON.stringify({ value: v });
+const T = (x) => new Date(x).getTime(); // Ortszeit (TZ oben gesetzt)
+const lu = (ms) => String(Math.floor(ms / 1000)); // Nutzlast von status/last_update: Unix-Zeit in Sekunden als Text
 
 // ---------- Prüfung
 test('Prüfung: die Vorlage ist gültig; ganze Einstellungen mit pv_felder gültig, ohne venus nicht', () => {
@@ -111,9 +113,9 @@ test('Themen: genau die eingetragenen Instanzen und Seriennummern, Venus mit + s
     'N/+/solarcharger/0/Yield/Power', 'N/+/solarcharger/0/History/Daily/0/Yield',
     'N/+/solarcharger/1/Yield/Power', 'N/+/solarcharger/1/History/Daily/0/Yield',
     'N/+/solarcharger/277/Yield/Power', 'N/+/solarcharger/277/History/Daily/0/Yield',
-    ...[SN[4], SN[0], SN[1]].flatMap((s) => [`solar/${s}/0/power`, `solar/${s}/0/yieldday`, `solar/${s}/status/reachable`]),
+    ...[SN[4], SN[0], SN[1]].flatMap((s) => [`solar/${s}/0/power`, `solar/${s}/0/yieldday`, `solar/${s}/status/reachable`, `solar/${s}/status/last_update`]),
     'N/+/solarcharger/279/Yield/Power', 'N/+/solarcharger/279/History/Daily/0/Yield',
-    ...[SN[2], SN[3]].flatMap((s) => [`solar/${s}/0/power`, `solar/${s}/0/yieldday`, `solar/${s}/status/reachable`]),
+    ...[SN[2], SN[3]].flatMap((s) => [`solar/${s}/0/power`, `solar/${s}/0/yieldday`, `solar/${s}/status/reachable`, `solar/${s}/status/last_update`]),
   ]);
   assert.ok(q.themen.every((t) => !t.includes('#') && !t.startsWith('W/') && !t.startsWith('R/')));
 });
@@ -130,6 +132,8 @@ test('Auswerten je Quellenart: PV-Wechselrichter, Laderegler, OpenDTU (Summe zwe
   q.nachricht(`solar/${SN[0]}/status/reachable`, '1', false, t);
   q.nachricht(`solar/${SN[1]}/0/power`, '35', false, t);
   q.nachricht(`solar/${SN[1]}/0/yieldday`, '100', false, t);
+  q.nachricht(`solar/${SN[0]}/status/last_update`, lu(t), false, t);
+  q.nachricht(`solar/${SN[1]}/status/last_update`, lu(t), false, t);
   const s = pvfelder.stand(KONF, roh(q), { 'pvinverter/32': 7.8 }, t + 5000);
   const w = (n) => s.werte[n];
   assert.deepEqual([w(0).w, w(0).heute_kwh, w(0).anteil, w(0).alt], [3640, 7.8, 0.2376, false]);
@@ -141,7 +145,7 @@ test('Auswerten je Quellenart: PV-Wechselrichter, Laderegler, OpenDTU (Summe zwe
   assert.equal(s.heute_kwh, 7.8 + 1.3 + 0.3);
   assert.equal(s.kwp, 37.92);
   assert.deepEqual(s.werte.map((x) => x.felder), [[5, 8], [6], [7], [4], [3], [9], [1], [2]]);
-  assert.deepEqual(Object.keys(w(0)), ['name', 'gruppe', 'felder', 'kwp', 'w', 'heute_kwh', 'anteil', 'alt']);
+  assert.deepEqual(Object.keys(w(0)), ['name', 'gruppe', 'felder', 'kwp', 'w', 'heute_kwh', 'anteil', 'alt', 'teil']);
   // Zählerstand nur mit Verbindung
   assert.deepEqual(pvfelder.zaehlerstaende(KONF, roh(q)), { 'pvinverter/32': 18234.5 });
   assert.deepEqual(pvfelder.zaehlerstaende(KONF, roh(q, false)), { 'pvinverter/32': null });
@@ -154,6 +158,7 @@ test('OpenDTU: nur eins von zwei Geräten erreichbar → zählt, was da ist; nac
   q.nachricht(`solar/${SN[3]}/0/power`, '620', false, t - 180000);
   q.nachricht(`solar/${SN[2]}/0/power`, '610', false, t);
   q.nachricht(`solar/${SN[2]}/0/yieldday`, '1400', false, t);
+  q.nachricht(`solar/${SN[2]}/status/last_update`, lu(t), false, t);
   let s = pvfelder.stand(KONF, roh(q), {}, t + 1000);
   assert.deepEqual([s.werte[7].w, s.werte[7].heute_kwh, s.werte[7].alt], [610, 1.4, false]);
   // Nacht: beide melden reachable 0, die letzte Leistung zählt nicht mehr
@@ -163,13 +168,16 @@ test('OpenDTU: nur eins von zwei Geräten erreichbar → zählt, was da ist; nac
   assert.deepEqual([s.werte[7].w, s.werte[7].anteil, s.werte[7].alt], [0, 0, false]);
   // 121 s ohne Nachricht: alt
   s = pvfelder.stand(KONF, roh(q), {}, t + 2000 + 120001);
-  assert.deepEqual([s.werte[7].w, s.werte[7].heute_kwh, s.werte[7].alt], [null, null, true]);
-  // gespeicherte (retained) Nachricht: Wert ja, Zeit nein (Alter unbekannt) → alt bis zur ersten frischen
+  assert.deepEqual([s.werte[7].w, s.werte[7].heute_kwh, s.werte[7].alt], [null, 1.4, true], 'der Tagesertrag bleibt, auch wenn die Leistung alt ist');
+  // gespeicherte (retained) Leistung: Wert ja, Zeit nein (Alter unbekannt) → alt, auch wenn das Gerät als erreichbar gemeldet wird,
+  // bis die erste frische Leistung kommt (eine gespeicherte Leistung von gestern darf nicht als jetzt gelten)
   const r = quelle();
   r.nachricht(`solar/${SN[4]}/0/power`, '470', true, t);
   assert.equal(pvfelder.stand(KONF, roh(r), {}, t).werte[4].alt, true);
   r.nachricht(`solar/${SN[4]}/status/reachable`, '1', false, t + 1);
-  assert.deepEqual([pvfelder.stand(KONF, roh(r), {}, t + 2).werte[4].w, pvfelder.stand(KONF, roh(r), {}, t + 2).werte[4].alt], [470, false]);
+  assert.deepEqual([pvfelder.stand(KONF, roh(r), {}, t + 2).werte[4].w, pvfelder.stand(KONF, roh(r), {}, t + 2).werte[4].alt], [null, true]);
+  r.nachricht(`solar/${SN[4]}/0/power`, '480', false, t + 3);
+  assert.deepEqual([pvfelder.stand(KONF, roh(r), {}, t + 4).werte[4].w, pvfelder.stand(KONF, roh(r), {}, t + 4).werte[4].alt], [480, false]);
 });
 
 test('Venus: ohne Verbindung alles alt; mit Wachhalten nicht alt ohne neue Nachricht, ohne Wachhalten nach 120 s', () => {
@@ -193,7 +201,7 @@ test('Kaputte Nutzlasten, fremde Themen und fehlende Geräte werfen nie und änd
   const vorher = JSON.stringify(q.werte());
   const kaputt = ['', 'nan', '{', 'null', '[]', '{"value":"520"}', '{"wert":1}', '{"value":Infinity}', '1e400', '12abc', '--1', ' ', '0x10', '\u0000', '{"value":{}}'];
   for (const x of kaputt) {
-    for (const th of [`N/${K}/solarcharger/0/Yield/Power`, `solar/${SN[4]}/0/power`, `solar/${SN[4]}/0/yieldday`, `solar/${SN[4]}/status/reachable`]) {
+    for (const th of [`N/${K}/solarcharger/0/Yield/Power`, `solar/${SN[4]}/0/power`, `solar/${SN[4]}/0/yieldday`, `solar/${SN[4]}/status/reachable`, `solar/${SN[4]}/status/last_update`]) {
       assert.doesNotThrow(() => q.nachricht(th, x, false, t + 1));
     }
   }
@@ -258,7 +266,6 @@ test('Ertrag heute des PV-Wechselrichters aus dem Gesamtzähler: Stand zu Tagesb
   const ordner = path.join(__dirname, 'tmp', 'pvfelder_zaehler');
   fs.mkdirSync(ordner, { recursive: true });
   try {
-    const T = (x) => new Date(x).getTime();
     const z = tageszaehler.erstelle({ ordner, jetzt: T('2026-11-29T22:00:00') });
     const q = quelle();
     const lauf = (ms, kwh) => {
@@ -278,8 +285,8 @@ test('Ertrag heute des PV-Wechselrichters aus dem Gesamtzähler: Stand zu Tagesb
     const z2 = tageszaehler.erstelle({ ordner, jetzt: T('2026-11-30T12:00:30') });
     z2.lauf({}, T('2026-11-30T12:00:30'), { 'pvinverter/32': 18007.75 });
     assert.equal(z2.heute(T('2026-11-30T12:00:30'))['pvinverter/32'], 7.5);
-    // Zähler läuft rückwärts (getauscht): null statt Unsinn
-    assert.equal(lauf(T('2026-11-30T12:00:40'), 17000), null);
+    // Zähler meldet am selben Tag weniger (Ausreißer, getauscht): der Stand wird verworfen, „heute“ bleibt
+    assert.equal(lauf(T('2026-11-30T12:00:40'), 17000), 7.5);
     // Lücke über Mitternacht (Verbindung weg): am neuen Tag wieder null
     const z3 = tageszaehler.erstelle({ ordner: null, jetzt: T('2026-11-30T23:58:00') });
     z3.lauf({}, T('2026-11-30T23:58:00'), { 'pvinverter/32': 18010 });
@@ -291,4 +298,142 @@ test('Ertrag heute des PV-Wechselrichters aus dem Gesamtzähler: Stand zu Tagesb
     for (const n of fs.readdirSync(ordner)) fs.unlinkSync(path.join(ordner, n));
     fs.rmdirSync(ordner);
   }
+});
+
+// ---------- Nachbesserung aus der Gegenlesung
+test('Tagesertrag unabhängig von der Leistung: Leistung null oder alt ändert „heute“ nicht, ohne Verbindung null', () => {
+  const q = quelle();
+  const t = 7_000_000;
+  q.nachricht(`N/${K}/solarcharger/0/History/Daily/0/Yield`, js(1.3), false, t);
+  q.nachricht(`N/${K}/solarcharger/0/Yield/Power`, js(null), false, t); // Laderegler abends: Leistung ohne Wert
+  q.nachricht(`N/${K}/pvinverter/32/Ac/Power`, js(null), false, t);
+  let s = pvfelder.stand(KONF, roh(q), { 'pvinverter/32': 7.8 }, t + 1000);
+  assert.deepEqual([s.werte[1].w, s.werte[1].alt, s.werte[1].heute_kwh], [null, true, 1.3]);
+  assert.deepEqual([s.werte[0].w, s.werte[0].alt, s.werte[0].heute_kwh], [null, true, 7.8]);
+  assert.equal(s.heute_kwh, 9.1, 'auch in „heute erzeugt“');
+  // Leistung nie gemeldet und ohne Wachhalten längst alt: der Tagesertrag bleibt
+  const o = quelle(false);
+  o.nachricht(`N/${K}/solarcharger/0/History/Daily/0/Yield`, js(1.3), false, t);
+  o.nachricht(`N/${K}/solarcharger/0/Yield/Power`, js(50), false, t);
+  s = pvfelder.stand(KONF, roh(o), {}, t + 200000);
+  assert.deepEqual([s.werte[1].w, s.werte[1].alt, s.werte[1].heute_kwh], [null, true, 1.3]);
+  // ohne Verbindung nichts
+  s = pvfelder.stand(KONF, roh(q, false), { 'pvinverter/32': 7.8 }, t + 1000);
+  assert.deepEqual([s.werte[1].heute_kwh, s.werte[0].heute_kwh], [null, null]);
+});
+
+test('OpenDTU: yieldday zählt nur mit last_update von heute (Ortszeit); Vortag 0, ohne last_update und bei Unsinn null', () => {
+  const nachts = T('2026-11-30T00:05:00');
+  const q = quelle();
+  // Vortag: das Gerät hat gestern zuletzt gesendet, yieldday steht noch auf dem Vortagswert
+  q.nachricht(`solar/${SN[4]}/0/yieldday`, '1400', false, nachts);
+  q.nachricht(`solar/${SN[4]}/status/last_update`, lu(T('2026-11-29T16:40:00')), false, nachts);
+  q.nachricht(`solar/${SN[4]}/status/reachable`, '0', false, nachts);
+  let w = pvfelder.stand(KONF, roh(q), {}, nachts + 1000).werte[4];
+  assert.deepEqual([w.heute_kwh, w.w, w.alt], [0, 0, false], 'Vortag zählt als 0 kWh');
+  // morgens wacht es auf: last_update von heute, der Wert zählt
+  const morgens = T('2026-11-30T07:50:00');
+  q.nachricht(`solar/${SN[4]}/0/yieldday`, '20', false, morgens);
+  q.nachricht(`solar/${SN[4]}/status/last_update`, lu(morgens), false, morgens);
+  assert.equal(pvfelder.stand(KONF, roh(q), {}, morgens + 1000).werte[4].heute_kwh, 0.02);
+  // Mitternacht knapp: 23:59:59 gestern ist gestern, 00:00:00 heute ist heute
+  const m = quelle();
+  m.nachricht(`solar/${SN[4]}/0/yieldday`, '500', false, nachts);
+  m.nachricht(`solar/${SN[4]}/status/last_update`, lu(T('2026-11-29T23:59:59')), false, nachts);
+  assert.equal(pvfelder.stand(KONF, roh(m), {}, nachts).werte[4].heute_kwh, 0);
+  m.nachricht(`solar/${SN[4]}/status/last_update`, lu(T('2026-11-30T00:00:00')), false, nachts);
+  assert.equal(pvfelder.stand(KONF, roh(m), {}, nachts).werte[4].heute_kwh, 0.5);
+  // Neustart am Abend: nur gespeicherte (retained) Nachrichten, keine Leistung → Wert bleibt, Leistung alt
+  const abend = T('2026-11-30T20:00:00');
+  const r = quelle();
+  r.nachricht(`solar/${SN[4]}/0/yieldday`, '1400', true, abend);
+  r.nachricht(`solar/${SN[4]}/status/last_update`, lu(T('2026-11-30T16:10:00')), true, abend);
+  w = pvfelder.stand(KONF, roh(r), {}, abend).werte[4];
+  assert.deepEqual([w.heute_kwh, w.w, w.alt], [1.4, null, true]);
+  // fehlt last_update ganz: yieldday nicht zählen
+  const f = quelle();
+  f.nachricht(`solar/${SN[4]}/0/yieldday`, '1400', false, abend);
+  f.nachricht(`solar/${SN[4]}/0/power`, '10', false, abend);
+  assert.equal(pvfelder.stand(KONF, roh(f), {}, abend).werte[4].heute_kwh, null);
+  // Unsinn in last_update: null, wirft nie, ändert nichts
+  const u = quelle();
+  u.nachricht(`solar/${SN[4]}/0/yieldday`, '1400', false, abend);
+  for (const x of ['', 'nan', 'morgen', '-5', '0', '1e400', '1e3', '99999999999999999999', '12abc', ' ', '1.5.5', '\u0000', '9999999999', '1700000000.5x']) {
+    assert.doesNotThrow(() => u.nachricht(`solar/${SN[4]}/status/last_update`, x, false, abend));
+  }
+  assert.doesNotThrow(() => u.nachricht(`solar/${SN[4]}/status/last_update`, { toString() { throw new Error('x'); } }, false, abend));
+  assert.equal(pvfelder.stand(KONF, roh(u), {}, abend).werte[4].heute_kwh, null);
+  // zwei Geräte: eines mit gestrigem, eines mit heutigem Wert → nur das heutige zählt
+  const z = quelle();
+  z.nachricht(`solar/${SN[0]}/0/yieldday`, '300', false, abend);
+  z.nachricht(`solar/${SN[0]}/status/last_update`, lu(T('2026-11-29T15:00:00')), false, abend);
+  z.nachricht(`solar/${SN[1]}/0/yieldday`, '200', false, abend);
+  z.nachricht(`solar/${SN[1]}/status/last_update`, lu(T('2026-11-30T15:00:00')), false, abend);
+  assert.equal(pvfelder.stand(KONF, roh(z), {}, abend).werte[5].heute_kwh, 0.2);
+});
+
+test('Tagesertrag des PV-Wechselrichters über kwp × 15 kWh ist unglaubwürdig: null; darunter bleibt er', () => {
+  const q = quelle();
+  const t = 8_000_000;
+  q.nachricht(`N/${K}/pvinverter/32/Ac/Power`, js(100), false, t);
+  const kwp = KONF.werte[0].kwp;
+  assert.equal(pvfelder.stand(KONF, roh(q), { 'pvinverter/32': 2510 }, t).werte[0].heute_kwh, null);
+  assert.equal(pvfelder.stand(KONF, roh(q), { 'pvinverter/32': kwp * 15 + 0.01 }, t).werte[0].heute_kwh, null);
+  assert.equal(pvfelder.stand(KONF, roh(q), { 'pvinverter/32': 100 }, t).werte[0].heute_kwh, 100);
+  assert.equal(pvfelder.stand(KONF, roh(q), { 'pvinverter/32': 2510 }, t).heute_kwh, null, 'auch nicht in der Summe');
+});
+
+test('OpenDTU: erreichbar, aber Leistung seit über 120 s nicht mehr gekommen → ohne Leistung; teil nur bei mehreren Geräten mit einem fehlenden', () => {
+  const t = 9_000_000;
+  const q = quelle();
+  // Mikro L2: Gerät a erreichbar mit frischer Leistung, Gerät b erreichbar gemeldet, Leistung zuletzt vor 130 s
+  q.nachricht(`solar/${SN[3]}/0/power`, '300', false, t - 130000);
+  q.nachricht(`solar/${SN[3]}/status/reachable`, '1', false, t);
+  q.nachricht(`solar/${SN[2]}/0/power`, '610', false, t);
+  q.nachricht(`solar/${SN[2]}/status/reachable`, '1', false, t);
+  let w = pvfelder.stand(KONF, roh(q), {}, t + 1000).werte[7];
+  assert.deepEqual([w.w, w.alt, w.teil], [610, false, false], 'b zählt nicht mit; es hat eine erreichbar-Meldung, fehlt also nicht');
+  // Gerät b ganz still (weder erreichbar-Meldung noch Leistung frisch): teil
+  const r = quelle();
+  r.nachricht(`solar/${SN[3]}/0/power`, '300', false, t - 130000);
+  r.nachricht(`solar/${SN[2]}/0/power`, '610', false, t);
+  w = pvfelder.stand(KONF, roh(r), {}, t + 1000).werte[7];
+  assert.deepEqual([w.w, w.alt, w.teil], [610, false, true]);
+  // beide frisch: kein teil
+  r.nachricht(`solar/${SN[3]}/0/power`, '300', false, t + 2000);
+  w = pvfelder.stand(KONF, roh(r), {}, t + 3000).werte[7];
+  assert.deepEqual([w.w, w.teil], [910, false]);
+  // nachts: beide erreichbar 0 → 0 W, nicht teil
+  r.nachricht(`solar/${SN[2]}/status/reachable`, '0', false, t + 4000);
+  r.nachricht(`solar/${SN[3]}/status/reachable`, '0', false, t + 4000);
+  w = pvfelder.stand(KONF, roh(r), {}, t + 5000).werte[7];
+  assert.deepEqual([w.w, w.alt, w.teil], [0, false, false]);
+  // ein Gerät pro Wert, Venus-Werte und alt: nie teil
+  const e = quelle();
+  e.nachricht(`N/${K}/solarcharger/0/Yield/Power`, js(520), false, t);
+  const s = pvfelder.stand(KONF, roh(e), {}, t);
+  assert.ok(s.werte.every((x) => x.teil === false), 'ohne mehrere Geräte nie teil');
+  // alle Geräte still: alt, nicht teil
+  assert.deepEqual([s.werte[7].alt, s.werte[7].teil], [true, false]);
+});
+
+test('Seriennummern: Vergleich mit dem Thema ohne Groß-/Kleinschreibung, Themen zum Abonnieren wie geschrieben', () => {
+  const konf = kopie(KONF);
+  konf.werte[4].quelle.seriennummern = ['ABCDEF000001'];
+  assert.deepEqual(pvfelder.pruefe(mitVenus(konf)), []);
+  const q = pvfelder.erstelle({ pv_felder: konf, wach: true });
+  assert.ok(q.themen.includes('solar/ABCDEF000001/0/power') && q.themen.includes('solar/ABCDEF000001/status/last_update'));
+  assert.ok(!q.themen.some((x) => x.includes('abcdef000001')));
+  const t = 3_000_000;
+  q.nachricht('solar/abcdef000001/0/power', '470', false, t);
+  q.nachricht('solar/abcdef000001/0/yieldday', '1000', false, t);
+  q.nachricht('solar/abcdef000001/status/last_update', lu(t), false, t);
+  let w = pvfelder.stand(konf, roh(q), {}, t + 1000).werte[4];
+  assert.deepEqual([w.w, w.heute_kwh, w.alt], [470, 1, false]);
+  q.nachricht('solar/ABCDEF000001/0/power', '480', false, t + 2000);
+  w = pvfelder.stand(konf, roh(q), {}, t + 3000).werte[4];
+  assert.equal(w.w, 480);
+  // fremde Nummer bleibt fremd
+  q.nachricht('solar/abcdef000002/0/power', '999', false, t + 2000);
+  assert.equal(pvfelder.stand(konf, roh(q), {}, t + 3000).werte[4].w, 480);
 });
