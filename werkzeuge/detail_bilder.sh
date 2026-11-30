@@ -8,7 +8,7 @@
 #         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
 #         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png; au: dieselben mit Autarkie als au_*.png;
 #         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png; wb: Wallbox steuern, wb_*.png; li: Lichter und Geräte im Bereich „Schalten“, li_*.png;
-#         pf: PV nach Modulfeldern, pf_*.png)
+#         pf: PV nach Modulfeldern, pf_*.png; nm: Netz mit den Kosten des laufenden Monats, nm_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -224,6 +224,15 @@ pf() {
   ls -l "$AUS"/pf_*.png
 }
 
+# Netz-Ansicht mit der Zeile für den laufenden Monat (Vorlage stand_nm), mit 768 × 480 und ohne Monatswerte (stand_detail), nm_*.png
+nm() {
+  bild "$AUS/nm_netz.png" "/?vorlage=stand_nm&zeige=netz#t=4" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/nm_netz_768.png" "/?vorlage=stand_nm&zeige=netz#t=4" 1 & b1=$!
+  bild "$AUS/nm_netz_ohne.png" "/?$V&zeige=netz#t=4" 2 & b2=$!
+  wait $b0 $b1 $b2
+  ls -l "$AUS"/nm_*.png
+}
+
 # Film: Übersicht → Schalten (0,5 s) → Klingel antippen (2,2 s, unterwegs) → bestätigt (3,4 s) → zurück (4,6 s), 6 s
 schfilm() {
   local FPS=30 N=180 D="$TMP/schfilm"
@@ -272,6 +281,7 @@ case "${1:-alles}" in
   wb) sleep 4; wb ;;
   li) sleep 4; li ;;
   pf) sleep 4; pf ;;
+  nm) sleep 4; nm ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;

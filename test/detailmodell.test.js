@@ -715,3 +715,43 @@ test('Wetter-Verlauf: höchste und tiefste Marke berühren die Überschrift nie,
   assert.equal(n.notfall, true);
   assert.ok(n.box.y0 >= VERLAUF_KOPF.oben && !schneidet(n.box, titel));
 });
+
+// ---------- Netz: Zeile für den laufenden Monat
+test('Netz: Monatszeile mit Kosten, Bezug mit Schnitt, Einspeisung mit Erlös; Monatsname aus dem Zeitpunkt des Stands', async () => {
+  const { baueDetail } = await M();
+  const a = kopie(st);
+  a.t = new Date(2026, 10, 30, 17, 23).getTime();
+  a.detail.netz.monat = { kosten_eur: 152.1, bezug_kwh: 660.5, schnitt_ct: 23.0, eingespeist_kwh: 15, erloes_eur: 1.05 };
+  const w = baueDetail(a, 'netz').werte;
+  assert.deepEqual([w.monatKosten.zahl, w.monatKosten.einheit, w.monatKosten.name], ['152,10', '€', 'Kosten im November']);
+  assert.deepEqual([w.monatBezug.pfeil, w.monatBezug.pfeilFarbe, w.monatBezug.zahl, w.monatBezug.einheit, w.monatBezug.name], ['↓', ORANGE, '661', 'kWh', 'im Monat bezogen · 23,0 ct im Schnitt']);
+  assert.deepEqual([w.monatEingespeist.pfeil, w.monatEingespeist.pfeilFarbe, w.monatEingespeist.zahl, w.monatEingespeist.einheit, w.monatEingespeist.name], ['↑', GRUEN, '15,0', 'kWh', 'im Monat eingespeist · 1,05 €']);
+  // ohne Schnitt und ohne Erlös nur die Bezeichnung
+  a.detail.netz.monat = { kosten_eur: 0, bezug_kwh: 0, schnitt_ct: null, eingespeist_kwh: 0, erloes_eur: null };
+  const n = baueDetail(a, 'netz').werte;
+  assert.deepEqual([n.monatKosten.zahl, n.monatBezug.name, n.monatEingespeist.name], ['0,00', 'im Monat bezogen', 'im Monat eingespeist']);
+  assert.deepEqual([n.monatBezug.zahl, n.monatEingespeist.zahl], ['0', '0,0']);
+  // ab 1000 € ohne Nachkommastellen
+  a.detail.netz.monat.kosten_eur = 1234.4;
+  assert.equal(baueDetail(a, 'netz').werte.monatKosten.zahl, '1 234');
+  assert.equal(baueDetail(a, 'netz').werte.monatKosten.einheit, '€');
+});
+
+test('Netz: Monatsname über den Jahreswechsel und Form mit und ohne Monat', async () => {
+  const { baueDetail, form } = await M();
+  const a = kopie(st);
+  a.detail.netz.monat = { kosten_eur: 10, bezug_kwh: 40, schnitt_ct: 25, eingespeist_kwh: 0, erloes_eur: null };
+  const monat = (y, m, t) => { a.t = new Date(y, m, t, 12).getTime(); return baueDetail(a, 'netz').werte.monatKosten.name; };
+  assert.equal(monat(2026, 11, 31), 'Kosten im Dezember');
+  assert.equal(monat(2027, 0, 1), 'Kosten im Januar');
+  assert.equal(monat(2027, 2, 15), 'Kosten im März');
+  // ohne monat: keine Werte der Zeile, andere Form (Ansicht wird neu gebaut)
+  const o = kopie(st); delete o.detail.netz.monat;
+  assert.equal(baueDetail(o, 'netz').werte.monatKosten, undefined);
+  o.detail.netz.monat = null;
+  assert.equal(baueDetail(o, 'netz').werte.monatKosten, undefined);
+  assert.notEqual(form(baueDetail(o, 'netz')), form(baueDetail(a, 'netz')));
+  // Zeitpunkt fehlt: Bezeichnung ohne Monatsnamen
+  a.t = null;
+  assert.equal(baueDetail(a, 'netz').werte.monatKosten.name, 'Kosten im Monat');
+});

@@ -285,6 +285,22 @@ function baueWetter(jetztWerte, tagHell, a, mitEvcc, jetzt, dienst) {
   };
 }
 
+// Netz im laufenden Monat aus dem Verlauf von evcc (Form von verlaufWerte in stand.js); ohne Verlauf null.
+// schnitt_ct = Kosten / Bezug × 100 auf eine Stelle; ohne Kosten oder ohne Bezug null
+function netzMonat(m) {
+  if (!m || typeof m !== 'object') return null;
+  const n = (x) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  const kosten = n(m.netzkosten);
+  const bezug = n(m.bezug);
+  return {
+    kosten_eur: kosten,
+    bezug_kwh: bezug,
+    schnitt_ct: kosten !== null && bezug !== null && bezug > 0 ? runde((kosten / bezug) * 100, 1) : null,
+    eingespeist_kwh: n(m.eingespeist),
+    erloes_eur: n(m.erloes),
+  };
+}
+
 function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E, jetzt, venus, venusZeit, wetterJetzt, tagHell, dienst, verlauf: evccVerlauf }) {
   const mitEvcc = !!ev && istObjekt(a);
   const t = tag || {};
@@ -361,6 +377,7 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
     heute_bezug_wh: z('netz_bezug_wh'),
     heute_eingespeist_wh: z('netz_eingespeist_wh'),
     seit,
+    monat: netzMonat(evccVerlauf && evccVerlauf.monat),
   };
 
   // Wallbox: je Ladepunkt aus der Konfiguration. steuerung (nur mit quellen.evcc): Modi aus wallbox_modi und ob die Flächen
@@ -459,7 +476,7 @@ function leer({ autos, E } = {}) {
       'zelle_min_v', 'zelle_max_v', 'spannung_v', 'zellen_alt']),
     wp: nur(['w', 'waerme_w', 'cop', 'vorlauf', 'ruecklauf', 'aussen', 'verdichter_hz', 'warmwasser', 'abtauen', 'betriebsart', 'alt']),
     pv: nur(['w', 'heute_wh', 'seit', 'erwartet_heute_wh', 'erwartet_morgen_wh', 'verlauf', 'felder']),
-    netz: nur(['w', 'preis_ct', 'preise', 'guenstig', 'teuer', 'stroeme', 'heute_bezug_wh', 'heute_eingespeist_wh', 'seit']),
+    netz: nur(['w', 'preis_ct', 'preise', 'guenstig', 'teuer', 'stroeme', 'heute_bezug_wh', 'heute_eingespeist_wh', 'seit', 'monat']),
     wallbox: namen.map((name) => ({ name: titel(name), ...nur(['zustand', 'auto', 'w', 'modus', 'ladung_wh', 'heute_wh', 'modus_roh', 'ziel', 'steuerung']) })),
     haus: nur(['w', 'wp_w', 'warmwasser_w', 'wallbox_w', 'uebrig_w', 'sonne_anteil', 'heute_wh', 'seit']),
     wetter: nur(['temp', 'wolken', 'rh', 'wind', 'taupunkt', 'alt', 'tag', 'verlauf', 'hoch', 'tief', 'tage', 'quelle', 'code', 'regen', 'regen_heute', 'vorhersage_alt']),

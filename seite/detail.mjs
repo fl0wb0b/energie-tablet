@@ -280,7 +280,7 @@ function setzeName(name, wr) {
     if (i > 0) d.style.marginTop = `${zh - px}px`;
   });
 }
-function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett, schluessel, ohneName, passe, wortRing } = {}) {
+function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett, schluessel, ohneName, passe, wortRing, zeilen } = {}) {
   const b = h('div', `d-wert inhalt${ausr !== 'links' ? ` ${ausr}` : ''}`, eltern);
   b.style.top = `${y}px`;
   if (ausr === 'mitte') { b.style.left = `${x - breite / 2}px`; b.style.width = `${breite}px`; } else if (ausr === 'rechts') { b.style.left = `${x - breite}px`; b.style.width = `${breite}px`; } else b.style.left = `${x}px`;
@@ -292,10 +292,11 @@ function wert(o, eltern, x, y, w, { gr = 44, ausr = 'links', breite = 300, fett,
   if (passe) passeZahl(zl, gr, passe);
   let name = null;
   if (!ohneName && w.name) {
-    name = h('div', 'd-name', b, wortRing ? '' : w.name);
+    name = h('div', 'd-name', b, wortRing || zeilen ? '' : w.name);
     if (wortRing) setzeName(name, wortRing);
+    else if (zeilen) setzeNameTeile(name, w.name);
   }
-  if (schluessel) o.felder[schluessel] = { zl, name, fett, gr, passe };
+  if (schluessel) o.felder[schluessel] = { zl, name, fett, gr, passe, zeilen };
   return b;
 }
 function setzeWert(f, w, wortRing) {
@@ -303,7 +304,14 @@ function setzeWert(f, w, wortRing) {
   if (f.fett) f.zl.style.fontWeight = w.leicht ? '' : f.fett;
   if (f.passe) passeZahl(f.zl, f.gr, f.passe);
   if (f.name && wortRing) setzeName(f.name, wortRing);
+  else if (f.name && f.zeilen) { if (f.name.dataset.text !== w.name) setzeNameTeile(f.name, w.name); }
   else if (f.name && f.name.textContent !== w.name) f.name.textContent = w.name;
+}
+// Bezeichnung auf mehrere Zeilen verteilt: an jedem „ · “ beginnt eine neue Zeile (gleiche Schrift wie sonst, nur textContent)
+function setzeNameTeile(name, text) {
+  while (name.firstChild) name.removeChild(name.firstChild);
+  name.dataset.text = text;
+  String(text).split(' · ').forEach((z, i) => { const d = h('div', '', name, z); d.style.lineHeight = '24px'; if (i > 0) d.style.marginTop = '0px'; });
 }
 
 // Bogen (Ladestand, Eigenstrom): zwei Halbkreise, die in je einer Hälfte gedreht werden – nur transform
@@ -896,11 +904,20 @@ BAU.netz = (o, m, T) => {
     n.push(wert(o, ebene, mitte + (i - 1) * 104, y, m.werte[k], { gr: 34, ausr: 'mitte', breite: 100, schluessel: k }));
   });
   if (m.verlauf) {
-    phasen(636, L.cx);
+    // mit der Zeile für den laufenden Monat (Wert monatKosten) rücken Phasenströme und Heute-Zeile nach oben, die Monatszeile darunter
+    const monat = m.werte.monatKosten !== undefined;
+    const y1 = monat ? 566 : 636;
+    phasen(y1, L.cx);
     verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 338 });
-    n.push(wert(o, ebene, 572, 636, m.werte.preis, { schluessel: 'preis' }));
-    n.push(wert(o, ebene, 790, 636, m.werte.bezug, { schluessel: 'bezug' }));
-    n.push(wert(o, ebene, 1020, 636, m.werte.eingespeist, { schluessel: 'eingespeist' }));
+    n.push(wert(o, ebene, 572, y1, m.werte.preis, { schluessel: 'preis' }));
+    n.push(wert(o, ebene, 790, y1, m.werte.bezug, { schluessel: 'bezug' }));
+    n.push(wert(o, ebene, 1020, y1, m.werte.eingespeist, { schluessel: 'eingespeist' }));
+    if (monat) {
+      // die langen Bezeichnungen laufen sonst in die Nachbarspalte: zweizeilig an „ · “
+      n.push(wert(o, ebene, 572, 660, m.werte.monatKosten, { schluessel: 'monatKosten', zeilen: true }));
+      n.push(wert(o, ebene, 790, 660, m.werte.monatBezug, { schluessel: 'monatBezug', zeilen: true }));
+      n.push(wert(o, ebene, 1020, 660, m.werte.monatEingespeist, { schluessel: 'monatEingespeist', zeilen: true }));
+    }
   } else {
     ['preis', 'bezug', 'eingespeist'].forEach((k, i) => {
       n.push(wert(o, ebene, 640 + (i - 1) * 270, 540, m.werte[k], { ausr: 'mitte', breite: 260, schluessel: k }));

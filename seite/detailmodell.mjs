@@ -16,6 +16,7 @@ export const SEITEN = { model3: 842 / 510, modely: 868 / 543 };
 
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const zwei = (n) => String(n).padStart(2, '0');
+const MONAT = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const tausend = (n) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 // Höchstzahl von Schritten je Achse und Markenschleife (Gegenlesung wetter): absurde Stände dürfen die Seite nie anhalten
@@ -198,6 +199,20 @@ function pv(stand, d) {
   };
 }
 
+// Zeile „laufender Monat“ der Netz-Ansicht: Kosten, Bezug mit Schnittpreis, Einspeisung mit Erlös; der Monat steht im Zeitpunkt des Stands
+function netzMonat(m, t) {
+  const leerzeichen = (x) => tausend(x).replace(/\./g, ' ');
+  const euro = (x) => (istZahl(x) ? (Math.round(x * 100) >= 100000 ? leerzeichen(x) : zahl(x, 2)) : null);
+  const monat = istZahl(t) && !Number.isNaN(new Date(t).getTime()) ? MONAT[new Date(t).getMonth()] : null;
+  return {
+    monatKosten: wert(euro(m.kosten_eur), '€', monat ? `Kosten im ${monat}` : 'Kosten im Monat'),
+    monatBezug: wert(istZahl(m.bezug_kwh) ? leerzeichen(m.bezug_kwh) : null, 'kWh',
+      `im Monat bezogen${istZahl(m.schnitt_ct) ? ` · ${zahl(m.schnitt_ct, 1)} ct im Schnitt` : ''}`, { pfeil: '↓', pfeilFarbe: FARBE.nimmt }),
+    monatEingespeist: wert(istZahl(m.eingespeist_kwh) ? zahl(m.eingespeist_kwh, 1) : null, 'kWh',
+      `im Monat eingespeist${istZahl(m.erloes_eur) ? ` · ${zahl(m.erloes_eur, 2)} €` : ''}`, { pfeil: '↑', pfeilFarbe: FARBE.gibt }),
+  };
+}
+
 function netz(stand, d) {
   const r = ring(stand, 'netz');
   const n = (d && d.netz) || {};
@@ -229,6 +244,7 @@ function netz(stand, d) {
       preis: wert(istZahl(n.preis_ct) ? zahl(n.preis_ct, 1) : null, 'ct', 'Preis jetzt'),
       bezug: wert(kwh(n.heute_bezug_wh), 'kWh', `${hw} bezogen`, { pfeil: '↓', pfeilFarbe: FARBE.nimmt }),
       eingespeist: wert(kwh(n.heute_eingespeist_wh), 'kWh', `${hw} eingespeist`, { pfeil: '↑', pfeilFarbe: FARBE.gibt }),
+      ...(istObjekt(n.monat) ? netzMonat(n.monat, stand.t) : {}),
       l1: wert(istZahl(str[0]) ? zahl(str[0], 1) : null, 'A', 'L1'),
       l2: wert(istZahl(str[1]) ? zahl(str[1], 1) : null, 'A', 'L2'),
       l3: wert(istZahl(str[2]) ? zahl(str[2], 1) : null, 'A', 'L3'),
@@ -641,7 +657,7 @@ export function form(m) {
     a: m.art, r: m.ring ? [m.ring.zustand, m.ring.richtung] : null, b: m.bogen ? [Math.round(m.bogen.anteil * 100), m.bogen.farbe] : null, v,
     z: m.zustand ? m.zustand.text : null, ba: m.balken || null, s: m.sonne === undefined ? null : m.sonne === null ? null : Math.round(m.sonne * 100),
     p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text, x.steuerung ? [x.steuerung.modi.join(), x.steuerung.gesperrt, x.steuerung.ziel !== null] : null]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
-    f: [m.felder ? m.felder.join() : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true],
+    f: [m.felder ? m.felder.join() : null, m.art === 'netz' ? m.werte.monatKosten !== undefined : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true],
     zl: m.zellen === true, wr: m.wortRing ? [m.wortRing.zeilen.length, m.wortRing.schriftPx, m.wortRing.hoch] : null, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => [t.name, t.art, t.regen ? t.regen.text : null]) : null,
     og: m.art === 'optimizer' ? [m.gueltig, m.grund, m.autarkie.anteil === null ? null : Math.round(m.autarkie.anteil * 100), m.autarkie.netz !== null, m.schaubild ? [m.schaubild.hMax, m.schaubild.pv.length, m.schaubild.autos.map((a) => a.name), m.schaubild.guenstig, m.schaubild.nacht] : null, m.naechstes.map((x) => x.zeit + x.satz)] : null,
     vb: m.verlauf && m.verlauf.balken ? m.verlauf.balken.liste.map((b) => [b.von, b.mm, b.p, b.schnee]) : null, vf: m.verlauf ? m.verlauf.farbig === true : null,

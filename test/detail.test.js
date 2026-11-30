@@ -481,3 +481,31 @@ test('detail.optimizer: mit evcc der Plan (oder kein Plan mit Grund), ohne evcc 
   assert.ok(!/TESTVIN|192\.0\.2|db:\d/.test(JSON.stringify(o)));
   assert.equal(detail.leer({}).optimizer, null);
 });
+
+// ---------- Netz: Kosten des laufenden Monats (aus dem Verlauf von evcc)
+test('Netz: monat mit Kosten, Bezug, Schnitt, Einspeisung und Erlös aus dem Monatsverlauf; ohne Verlauf null', () => {
+  const verlauf = require('../src/quellen/evccverlauf.js');
+  const fluss = (from, to, energy) => ({ from, to, energy });
+  const monat = verlauf.lese({ flows: [fluss('pv', 'home', 100), fluss('grid', 'home', 660.5), fluss('pv', 'grid', 15)], cost: { import: 152.1, export: 1.05, importEnergy: 660.5 } });
+  const mit = stand.baue(eingabe({ roh: { evcc: evcc(), wpapp, teslable: tb(), wp: { ...WP }, verlauf: { heute: null, monat, jahr: null } } })).detail.netz;
+  assert.deepEqual(mit.monat, { kosten_eur: 152.1, bezug_kwh: 660.5, schnitt_ct: 23, eingespeist_kwh: 15, erloes_eur: 1.05 });
+  assert.equal(stand.baue(eingabe()).detail.netz.monat, null, 'ohne Verlauf');
+  assert.equal(stand.baue(eingabe({ roh: { evcc: evcc(), wpapp, teslable: tb(), wp: { ...WP }, verlauf: { heute: null, monat: null, jahr: null } } })).detail.netz.monat, null);
+  // Schnitt auf eine Nachkommastelle; Bezug 0 oder fehlend: kein Schnitt
+  const nullBezug = verlauf.lese({ flows: [fluss('pv', 'home', 10)], cost: { import: 0, importEnergy: 0 } });
+  const o = stand.baue(eingabe({ roh: { evcc: evcc(), wpapp, teslable: tb(), wp: { ...WP }, verlauf: { heute: null, monat: nullBezug, jahr: null } } })).detail.netz.monat;
+  assert.equal(o.schnitt_ct, null);
+  assert.equal(o.kosten_eur, 0);
+  const krumm = verlauf.lese({ flows: [fluss('pv', 'home', 100), fluss('grid', 'home', 7)], cost: { import: 2, importEnergy: 7 } });
+  const k = stand.baue(eingabe({ roh: { evcc: evcc(), wpapp, teslable: tb(), wp: { ...WP }, verlauf: { heute: null, monat: krumm, jahr: null } } })).detail.netz.monat;
+  assert.equal(k.schnitt_ct, 28.6);
+  // ohne Kosten (evcc ohne Preise): kein Schnitt
+  const ohneKosten = verlauf.lese({ flows: [fluss('pv', 'home', 100), fluss('grid', 'home', 7)], cost: {} });
+  assert.equal(stand.baue(eingabe({ roh: { evcc: evcc(), wpapp, teslable: tb(), wp: { ...WP }, verlauf: { heute: null, monat: ohneKosten, jahr: null } } })).detail.netz.monat.schnitt_ct, null);
+  // kein neuer Schlüssel auf oberster Ebene
+  assert.ok(!('netz_monat' in stand.baue(eingabe())));
+});
+
+test('Netz: leer() hat monat als null', () => {
+  assert.equal(detail.leer({ autos: [], E }).netz.monat, null);
+});
