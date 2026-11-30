@@ -148,6 +148,11 @@ test('Warnung Gefrierschrank: ausgeschaltet, antwortet nicht seit HH:MM (nach oh
   const s = stand.baue({ roh: { geraete: lage({ ...an0, an: false }, j), verlauf: { heute: { verbraucht: 10, erzeugt: 5, autarkie: 0.5 } } }, zeiten: {}, jetzt: j, E: { ...E(cfg), autos: [] } });
   assert.equal(s.meldungen[0], 'Gefrierschrank ist ausgeschaltet');
   assert.ok(s.meldungen.length > 1, 'die übrigen Meldungen folgen');
+  assert.deepEqual(s.warnungen, ['Gefrierschrank ist ausgeschaltet'], 'der Stand kennzeichnet die Warnungen in einer eigenen Liste');
+  assert.ok(s.meldungen.slice(1).every((m) => !s.warnungen.includes(m)), 'die übrigen Meldungen sind keine Warnungen');
+  const ruhig2 = stand.baue({ roh: { geraete: lage(an0, j) }, zeiten: {}, jetzt: j, E: { ...E(cfg), autos: [] } });
+  assert.deepEqual(ruhig2.warnungen, []);
+  assert.deepEqual(stand.baue({ roh: {}, zeiten: {}, jetzt: j, E: { ...E([]), autos: [] } }).warnungen, [], 'auch ohne Geräte');
   const { baue } = await import('../seite/modell.mjs');
   assert.equal(baue({ ...s, meldungen: [s.meldungen[0]] }).fusszeile, 'Gefrierschrank ist ausgeschaltet');
 });

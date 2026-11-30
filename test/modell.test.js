@@ -296,3 +296,43 @@ test('Kopf: das Wetter-Wort entfällt, wenn es an „Strom“ heranreicht (Symbo
   assert.match(stern, /wetterWortPasst\(/);
   assert.ok(stern.indexOf("setze(S.preisText, 'x'") < stern.indexOf('zeichneWetter(m);'), 'erst die Lage von „Strom“, dann das Wetter');
 });
+
+test('Fußzeile: Warnungen (stand.warnungen) mit Warnzeichen, in mehreren kurzen Zeilen; andere Meldungen bleiben, wie sie sind', async () => {
+  const { baue, umbruch } = await import('../seite/modell.mjs');
+  const s = kopie(tag);
+  s.meldungen = ['Gefrierschrank ist ausgeschaltet', 'evcc antwortet nicht']; s.warnungen = ['Gefrierschrank ist ausgeschaltet'];
+  let m = baue(s);
+  assert.equal(m.warnung, true);
+  assert.deepEqual(m.warnzeilen, ['Gefrierschrank ist', 'ausgeschaltet']);
+  assert.equal(m.fusszeile, 'Gefrierschrank ist ausgeschaltet', 'der Text der Fußzeile bleibt');
+  assert.equal(m.meldung, 'Gefrierschrank ist ausgeschaltet');
+  // keine Warnung: nichts davon
+  for (const w of [[], undefined, null, 'x', [5]]) {
+    m = baue({ ...s, warnungen: w });
+    assert.equal(m.warnung, false, JSON.stringify(w));
+    assert.deepEqual(m.warnzeilen, []);
+  }
+  // eine andere Meldung steht vorn: keine Warnung, wie bisher
+  s.meldungen = ['evcc antwortet nicht']; s.warnungen = ['Gefrierschrank ist ausgeschaltet'];
+  m = baue(s);
+  assert.equal(m.warnung, false); assert.deepEqual(m.warnzeilen, []); assert.equal(m.fusszeile, 'evcc antwortet nicht');
+  // Umbruch: höchstens 19 Zeichen je Zeile, höchstens drei Zeilen, Rest mit Auslassung
+  assert.deepEqual(umbruch('Gefrierschrank antwortet nicht seit Do 14:05', 19, 3), ['Gefrierschrank', 'antwortet nicht', 'seit Do 14:05']);
+  assert.deepEqual(umbruch('kurz', 19, 3), ['kurz']);
+  assert.deepEqual(umbruch('', 19, 3), []);
+  const lang = umbruch('eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn', 19, 3);
+  assert.deepEqual(lang, ['eins zwei drei vier', 'fünf sechs sieben', 'acht neun zehn elf…']);
+  assert.deepEqual(umbruch('Donaudampfschifffahrtsgesellschaft ok', 19, 3), ['Donaudampfschifffa…', 'ok'], 'ein zu langes Wort wird gekürzt');
+  for (const z of umbruch('Gefrierschrank antwortet nicht seit Do 14:05 und noch viel mehr Text dahinter', 19, 3)) assert.ok(z.length <= 19, z);
+});
+
+test('Warnung in der Übersicht: Schrift wie die Bezeichnungen der Ringe, Farbe Orange wie die übrigen Hinweise', () => {
+  const q = fs.readFileSync(path.join(__dirname, '..', 'seite', 'stern.mjs'), 'utf8');
+  const ring = /k\.name = txt\([^)]*'font-size': (\d+)/.exec(q);
+  const warn = /const WARN_SCHRIFT = (\d+);/.exec(q);
+  assert.ok(ring && warn);
+  assert.equal(warn[1], ring[1], 'dieselbe Schriftgröße wie die Bezeichnungen');
+  assert.match(q, /const ORANGE = FARBE\.nimmt;/);
+  assert.match(fs.readFileSync(path.join(__dirname, '..', 'seite', 'modell.mjs'), 'utf8'), /nimmt: '#f5a93b'/);
+  assert.match(q, /S\.warn[A-Za-z]* = el\('g'/);
+});

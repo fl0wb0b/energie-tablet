@@ -204,6 +204,8 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     abfall: abfall.stand(r.abfall, jetzt), // Abfallkalender: {termine, alt} oder null (nie Daten); nie die Adresse
     bewegung: E ? E.bewegung : null,
     meldungen,
+    // welche der Meldungen Warnungen sind (Geräte: Gefrierschrank aus / ohne Antwort); die Übersicht hebt sie hervor
+    warnungen,
     // Schalter der Venus nur mit venus und nicht leerer Liste; ohne Instanz, Kennung, Adresse
     schalter: E && E.venus && Array.isArray(E.schalter) && E.schalter.length > 0
       ? schalten.liste(E.schalter, r.schalter, !!(r.schalter && r.schalter.verbunden), jetzt) : null,

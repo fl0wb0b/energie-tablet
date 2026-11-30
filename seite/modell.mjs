@@ -146,11 +146,35 @@ export function wetter(w) {
   return { temp: temp === null ? STRICH : `${zahl(temp, 1)}°`, art, wort: code ? code.wort : art || '', tag: w.tag !== false, alt: w.alt === true };
 }
 
+// Text in höchstens maxZeilen Zeilen zu je höchstens breite Zeichen umbrechen (an Leerzeichen); zu lange Wörter und überzähliger
+// Rest werden mit „…“ gekürzt
+export function umbruch(text, breite, maxZeilen) {
+  const z = [];
+  let akt = '';
+  for (let w of String(text === null || text === undefined ? '' : text).split(/\s+/).filter(Boolean)) {
+    if (w.length > breite) w = `${w.slice(0, breite - 1)}…`;
+    if (akt === '') akt = w;
+    else if (akt.length + 1 + w.length <= breite) akt += ` ${w}`;
+    else { z.push(akt); akt = w; }
+  }
+  if (akt !== '') z.push(akt);
+  if (z.length > maxZeilen) {
+    z.length = maxZeilen;
+    const l = z[maxZeilen - 1];
+    z[maxZeilen - 1] = `${l.length >= breite ? l.slice(0, breite - 1) : l}…`;
+  }
+  return z;
+}
+const WARN_ZEICHEN = 19; // je Zeile der Warnung in der Fußzeile (bei 23 px bleibt sie links von der Wärmepumpe)
+const WARN_ZEILEN = 3;
+
 export function baue(stand) {
   const s = stand || {};
   const ringe = {};
   for (const id of ['pv', 'akku', 'netz', 'wp', 'wall', 'haus']) ringe[id] = baueRing(id, s.ringe && s.ringe[id]);
   const meldungen = Array.isArray(s.meldungen) ? s.meldungen : [];
+  // Die Meldung in der Fußzeile ist eine Warnung, wenn der Stand sie so kennzeichnet (stand.warnungen)
+  const warnung = typeof meldungen[0] === 'string' && meldungen[0] !== '' && Array.isArray(s.warnungen) && s.warnungen.includes(meldungen[0]);
   return {
     kopf: kopf(s.t),
     ringe,
@@ -166,6 +190,8 @@ export function baue(stand) {
     // Knopf „Schalten“ oben rechts nur mit Schaltern im Stand
     schalter: Array.isArray(s.schalter) && s.schalter.some((x) => x !== null && typeof x === 'object' && typeof x.name === 'string'),
     meldung: typeof meldungen[0] === 'string' ? meldungen[0] : '',
+    warnung,
+    warnzeilen: warnung ? umbruch(meldungen[0], WARN_ZEICHEN, WARN_ZEILEN) : [],
     // Fußzeile links: die Meldung, ohne Meldung klein „Autarkie heute 72 %“ (aus dem Verlauf von evcc)
     fusszeile: typeof meldungen[0] === 'string' && meldungen[0] !== '' ? meldungen[0]
       : istZahl(s.autarkie_heute) && s.autarkie_heute >= 0 && s.autarkie_heute <= 1 ? `Autarkie heute ${Math.round(s.autarkie_heute * 100)} %` : '',

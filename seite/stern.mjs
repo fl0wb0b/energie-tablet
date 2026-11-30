@@ -27,6 +27,7 @@ const PW = X1 - X0;
 const PY = 480;
 const PH = 104;
 const MELDUNG_MAX = 44;
+const WARN_SCHRIFT = 23; // Warnung in der Fußzeile: Schriftgröße der Bezeichnungen, Farbe Orange
 
 // Reihenfolge wie im Prototyp (Winkel in Grad, 0 = rechts, im Uhrzeigersinn); oben: Text über dem Ring
 const KNOTEN = [
@@ -167,6 +168,12 @@ export function aufbau(svg) {
 
   // ---------- Meldung
   S.meldung = txt(40, 784, '', { 'font-size': 15, fill: GRAU }, svg);
+  // Warnung (Gefrierschrank aus / ohne Antwort): Warnzeichen im Linienstil und bis zu drei Zeilen, die letzte auf der Zeile der Meldung
+  S.warn = el('g', { visibility: 'hidden' }, svg);
+  S.warnZeichen = el('g', { fill: 'none', stroke: ORANGE, 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, S.warn);
+  el('path', { d: 'M0,-11 L12,10 L-12,10 Z' }, S.warnZeichen);
+  el('path', { d: 'M0,-3 L0,3 M0,6.5 L0,6.6' }, S.warnZeichen);
+  S.warnText = [0, 1, 2].map(() => txt(70, 784, '', { 'font-size': WARN_SCHRIFT, fill: ORANGE }, S.warn));
 }
 
 // Wetter im Kopf: rechts neben der Datumsfläche, links von „Strom“. Symbol im Linienstil der Ringsymbole
@@ -445,8 +452,23 @@ export function zeichne(m) {
   zeichneWetter(m);
   AbfallKopf.zeichne(S.abfall, m.abfall);
   const fuss = typeof m.fusszeile === 'string' ? m.fusszeile : m.meldung;
-  text(S.meldung, fuss.length > MELDUNG_MAX ? `${fuss.slice(0, MELDUNG_MAX - 1)}…` : fuss);
+  zeichneWarnung(m);
+  text(S.meldung, m.warnung === true ? '' : fuss.length > MELDUNG_MAX ? `${fuss.slice(0, MELDUNG_MAX - 1)}…` : fuss);
   bewege(S.T, S.stufe);
+}
+
+// Warnung in der Fußzeile: orange, in der Schriftgröße der Bezeichnungen, mit Warnzeichen davor; die Zeilen stehen untereinander,
+// die letzte auf der Zeile der gewöhnlichen Meldung (y 784), links von der Wärmepumpe
+function zeichneWarnung(m) {
+  const z = m.warnung === true && Array.isArray(m.warnzeilen) ? m.warnzeilen.filter((x) => typeof x === 'string').slice(0, S.warnText.length) : [];
+  setze(S.warn, 'visibility', z.length ? 'visible' : 'hidden');
+  S.warnText.forEach((t, i) => {
+    const von = S.warnText.length - z.length; // unbenutzte Zeilen oben
+    const k = i - von;
+    text(t, k >= 0 ? z[k] : '');
+    setze(t, 'y', 784 - (S.warnText.length - 1 - i) * 28);
+  });
+  if (z.length) setze(S.warnZeichen, 'transform', `translate(50 ${784 - (z.length - 1) * 28 - 8})`);
 }
 
 // Textzeilen außerhalb des Rings: oben von unten gezählt, unten von oben nach unten
