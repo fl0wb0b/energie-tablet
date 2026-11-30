@@ -11,7 +11,7 @@ const ZUGANG = { KLINGEL_BENUTZER: 'ansehen', KLINGEL_PASSWORT: 'p#ss/w?rd@1' };
 
 // ---------- Nachbildung der Klingel: zeichnet Weg und Rumpf auf; alarm steuert visitor.alarm_state
 function klingelNachbildung() {
-  const n = { anfragen: [], alarm: 0, lease: 3600, ablehnen: false, tokenNr: 0, gueltig: new Set(), antwortGross: false, still: false };
+  const n = { anfragen: [], alarm: 0, lease: 3600, ablehnen: false, tokenNr: 0, gueltig: new Set(), antwortGross: false, still: false, eventsFehler: false, loginWarteMs: 0 };
   n.srv = http.createServer((req, res) => {
     let t = '';
     req.on('data', (d) => { t += d; });
@@ -23,6 +23,7 @@ function klingelNachbildung() {
       const j = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
       if (n.antwortGross) { res.writeHead(200); res.end('['.padEnd(20000, ' ')); return; }
       if (u.pathname !== '/cgi-bin/api.cgi') { res.writeHead(404); res.end(); return; }
+      if (cmd === 'Login' && n.loginWarteMs) { setTimeout(() => { n.loginWarteMs = 0; const tk = `tok${++n.tokenNr}`; n.gueltig.add(tk); j([{ cmd: 'Login', code: 0, value: { Token: { leaseTime: n.lease, name: tk } } }]); }, n.loginWarteMs); return; }
       if (cmd === 'Login') {
         if (n.ablehnen) return j([{ cmd: 'Login', code: 1, error: { detail: 'login failed', rspCode: -7 } }]);
         const tk = `tok${++n.tokenNr}`;
@@ -31,6 +32,7 @@ function klingelNachbildung() {
       }
       const tk = u.searchParams.get('token');
       if (!n.gueltig.has(tk)) return j([{ cmd, code: 1, error: { detail: 'please login first', rspCode: -6 } }]);
+      if (cmd === 'GetEvents' && n.eventsFehler) return j([{ cmd, code: 1, error: { detail: 'not permitted', rspCode: -26 } }]);
       if (cmd === 'GetEvents') return j([{ cmd: 'GetEvents', code: 0, value: { channel: 0, md: { alarm_state: 0, support: 1 }, visitor: { alarm_state: n.alarm, support: 1 } } }]);
       if (cmd === 'Logout') { n.gueltig.delete(tk); return j([{ cmd: 'Logout', code: 0, value: { rspCode: 200 } }]); }
       res.writeHead(400); res.end();
@@ -158,24 +160,140 @@ test('Token: eine Minute vor Ablauf abmelden und neu anmelden; ungültiges Token
   } finally { await k.stopp(); n.srv.close(); }
 });
 
-test('Fehler: ruhig zurückfallen bis 60 s, nur „nicht erreichbar“ / „Anmeldung abgelehnt“ im Protokoll, nie Zugang/Token/Adresse', async () => {
+const kurz = (n) => n.anfragen.map((x) => x.weg.replace(/.*cmd=/, '').replace(/&token=.*/, ''));
+
+test('Fehler: nicht erreichbar fällt ruhig zurück bis 60 s; nur feste Meldungen im Protokoll, nie Zugang/Token/Adresse', async () => {
+  const n = await klingelNachbildung();
+  const log = [];
+  let jetzt = 0;
+  const k = klingel.erstelle({ klingel: { geraet: 'http://127.0.0.1:1' }, umgebung: ZUGANG, log: (t) => log.push(t), uhr: () => jetzt });
+  try {
+    const w = [];
+    for (let i = 0; i < 7; i++) { w.push(await k.schritt()); jetzt += 1000; }
+    assert.deepEqual(w, [2000, 4000, 8000, 16000, 32000, 60000, 60000]);
+    assert.deepEqual(log, ['Klingel: nicht erreichbar']);
+    assert.equal(k.roh().lage, 'nicht erreichbar');
+  } finally { n.srv.close(); }
+  const n2 = await klingelNachbildung();
+  const log2 = [];
+  const k2 = klingel.erstelle({ klingel: { geraet: `http://127.0.0.1:${n2.port}` }, umgebung: ZUGANG, log: (t) => log2.push(t), uhr: () => jetzt });
+  try {
+    n2.ablehnen = true;
+    assert.equal(await k2.schritt(), 2000);
+    n2.ablehnen = false;
+    assert.equal(await k2.schritt(), 1000);
+    n2.srv.close();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(await k2.schritt(), 2000);
+    assert.deepEqual(log2, ['Klingel: Anmeldung abgelehnt', 'Klingel: verbunden', 'Klingel: nicht erreichbar']);
+    for (const t of log2) assert.doesNotMatch(t, /ansehen|p#ss|tok|127\.0\.0\.1|\d{4,}/);
+  } finally { n2.srv.close(); }
+});
+
+test('GetEvents mit Fehler: abmelden, einmal neu anmelden, dann Rückfall 2 s, 4 s … ohne Login-Dauerschleife', async () => {
+  const n = await klingelNachbildung();
+  const log = [];
+  let jetzt = 0;
+  const k = klingel.erstelle({ klingel: { geraet: `http://127.0.0.1:${n.port}` }, umgebung: ZUGANG, log: (t) => log.push(t), uhr: () => jetzt });
+  try {
+    n.eventsFehler = true;
+    assert.equal(await k.schritt(), 1000);
+    assert.deepEqual(kurz(n), ['Login', 'GetEvents', 'Logout']);
+    assert.equal(await k.schritt(), 2000, 'zweiter Fehler direkt nach frischer Anmeldung: Rückfall');
+    assert.deepEqual(kurz(n), ['Login', 'GetEvents', 'Logout', 'Login', 'GetEvents', 'Logout']);
+    assert.equal(k.roh().lage, 'Abfrage abgelehnt');
+    const w = [];
+    for (let i = 0; i < 6; i++) w.push(await k.schritt());
+    assert.deepEqual(w, [4000, 8000, 16000, 32000, 60000, 60000]);
+    let logins = 0; let logouts = 0;
+    for (const c of kurz(n)) { if (c === 'Login') logins++; if (c === 'Logout') logouts++; assert.ok(logins <= logouts + 1); }
+    assert.equal(logins, logouts, 'jede Sitzung wird abgemeldet');
+    assert.equal(n.gueltig.size, 0);
+    assert.deepEqual(log, ['Klingel: Abfrage abgelehnt']);
+    // eine gelungene Abfrage setzt zurück
+    n.eventsFehler = false;
+    assert.equal(await k.schritt(), 1000);
+    assert.equal(k.roh().lage, 'verbunden');
+    n.eventsFehler = true;
+    n.gueltig.clear();
+    assert.equal(await k.schritt(), 1000, 'nach Erfolg wieder ein Neuanmelden vor dem Rückfall');
+  } finally { await k.stopp(); n.srv.close(); }
+});
+
+test('Abgelehnte Anmeldungen: drei im Rückfall, dann Ruhe 30 min, Meldung einmal; nicht erreichbar zählt nicht; Erfolg setzt zurück', async () => {
+  assert.equal(klingel.RUHE_MS, 30 * 60 * 1000);
   const n = await klingelNachbildung();
   const log = [];
   let jetzt = 0;
   const k = klingel.erstelle({ klingel: { geraet: `http://127.0.0.1:${n.port}` }, umgebung: ZUGANG, log: (t) => log.push(t), uhr: () => jetzt });
   try {
     n.ablehnen = true;
-    const w = [];
-    for (let i = 0; i < 7; i++) { w.push(await k.schritt()); jetzt += 1000; }
-    assert.deepEqual(w, [2000, 4000, 8000, 16000, 32000, 60000, 60000]);
-    n.ablehnen = false;
-    assert.equal(await k.schritt(), 1000);
-    n.srv.close();
-    await new Promise((r) => setTimeout(r, 50));
     assert.equal(await k.schritt(), 2000);
-    assert.deepEqual(log, ['Klingel: Anmeldung abgelehnt', 'Klingel: verbunden', 'Klingel: nicht erreichbar']);
-    for (const t of log) assert.doesNotMatch(t, /ansehen|p#ss|tok|127\.0\.0\.1|\d{4,}/);
+    assert.equal(await k.schritt(), 4000);
+    assert.equal(await k.schritt(), klingel.RUHE_MS);
+    assert.equal(k.roh().lage, 'Anmeldung abgelehnt, Abfrage ruht');
+    assert.equal(await k.schritt(), klingel.RUHE_MS);
+    assert.equal(await k.schritt(), klingel.RUHE_MS);
+    assert.deepEqual(log, ['Klingel: Anmeldung abgelehnt', 'Klingel: Anmeldung abgelehnt, Abfrage ruht']);
+    n.ablehnen = false;
+    assert.equal(await k.schritt(), 1000, 'nach der Ruhe gelungen');
+    assert.equal(k.roh().lage, 'verbunden');
+    // Zähler ist zurückgesetzt: die nächsten Ablehnungen beginnen wieder im normalen Rückfall
+    n.ablehnen = true;
+    n.gueltig.clear();
+    assert.equal(await k.schritt(), 1000, 'GetEvents → neu anmelden');
+    assert.equal(await k.schritt(), 2000);
+    assert.equal(await k.schritt(), 4000);
+    assert.equal(await k.schritt(), klingel.RUHE_MS);
+  } finally { await k.stopp(); n.srv.close(); }
+
+  // „nicht erreichbar“ dazwischen zählt nicht und setzt nicht zurück
+  const n2 = await klingelNachbildung();
+  const k2 = klingel.erstelle({ klingel: { geraet: `http://127.0.0.1:${n2.port}` }, umgebung: ZUGANG, uhr: () => jetzt });
+  try {
+    n2.ablehnen = true;
+    assert.equal(await k2.schritt(), 2000);
+    assert.equal(await k2.schritt(), 4000);
+    const port = n2.port;
+    n2.srv.close();
+    await new Promise((r) => setTimeout(r, 50));
+    assert.equal(await k2.schritt(), 8000, 'nicht erreichbar: normaler Rückfall, keine Ruhe');
+    assert.equal(k2.roh().lage, 'nicht erreichbar');
+    await new Promise((r) => n2.srv.listen(port, '127.0.0.1', r));
+    assert.equal(await k2.schritt(), klingel.RUHE_MS, 'dritte Ablehnung insgesamt');
+  } finally { await k2.stopp(); n2.srv.close(); }
+});
+
+test('stopp() während der Anmeldung: das frische Token wird abgemeldet', async () => {
+  const n = await klingelNachbildung();
+  n.loginWarteMs = 200;
+  const k = klingel.erstelle({ klingel: { geraet: `http://127.0.0.1:${n.port}` }, umgebung: ZUGANG });
+  try {
+    const lauf = k.schritt();
+    await new Promise((r) => setTimeout(r, 50));
+    await k.stopp();
+    assert.equal(await lauf, null);
+    assert.deepEqual(kurz(n), ['Login', 'Logout']);
+    assert.match(n.anfragen.at(-1).weg, /cmd=Logout&token=tok1$/);
+    assert.equal(n.gueltig.size, 0);
   } finally { n.srv.close(); }
+});
+
+test('roh() enthält lage (feste Texte oder null), Stand und /api/stand zeigen sie nie', async () => {
+  const stand = require('../src/stand.js');
+  const n = await klingelNachbildung();
+  const k = klingel.erstelle({ klingel: { geraet: `http://127.0.0.1:${n.port}`, video: 'http://127.0.0.1:9' }, umgebung: ZUGANG });
+  try {
+    assert.equal(k.roh().lage, null);
+    await k.schritt();
+    const r = k.roh();
+    assert.equal(r.lage, 'verbunden');
+    assert.deepEqual(Object.keys(klingel.stand(r, Date.now())).sort(), ['bis', 'seit', 'video']);
+    const E = JSON.parse(JSON.stringify(require('../config.beispiel.json')));
+    const mit = stand.baue({ roh: { klingel: r }, zeiten: {}, jetzt: Date.now(), E: { ...E, klingel: { geraet: 'http://10.20.30.40', video: 'http://172.17.0.1:1984' } } });
+    assert.deepEqual(Object.keys(mit.detail.klingel).sort(), ['bis', 'seit', 'video']);
+    assert.doesNotMatch(JSON.stringify(mit), /verbunden|lage/);
+  } finally { await k.stopp(); n.srv.close(); }
 });
 
 test('ohne Zugang in der Umgebung: keine Anfrage, einmal „Klingel: Zugang fehlt“; Stand ohne Klingeln', async () => {

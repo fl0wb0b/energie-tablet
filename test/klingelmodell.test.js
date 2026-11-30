@@ -53,12 +53,29 @@ test('MSE: Angebot nur abspielbarer Codecs; Antwort von go2rtc nur in der erwart
   assert.equal(K.aufholen(undefined, 1), null);
 });
 
+test('nochmal: Video neu verbinden nur ohne Bild und ohne Verbindung, höchstens 3 Versuche, frühestens 1,5 s nach dem vorigen', async () => {
+  const K = await laden();
+  assert.equal(K.VERSUCHE_MAX, 3);
+  assert.equal(K.NEU_VERSUCH_MS, 1500);
+  assert.equal(K.nochmal(1, 1500, false, false), true);
+  assert.equal(K.nochmal(2, 5000, false, false), true);
+  assert.equal(K.nochmal(1, 1499, false, false), false, 'zu früh');
+  assert.equal(K.nochmal(3, 60000, false, false), false, 'drei Versuche sind genug');
+  assert.equal(K.nochmal(1, 5000, true, false), false, 'es war schon ein Bild da');
+  assert.equal(K.nochmal(1, 5000, false, true), false, 'Verbindung steht noch');
+  assert.equal(K.nochmal(0, 5000, false, false), true);
+  for (const x of [undefined, null, NaN, 'a']) assert.equal(K.nochmal(x, 5000, false, false), false, String(x));
+  assert.equal(K.nochmal(1, undefined, false, false), false);
+});
+
 test('Seite: Text nur über textContent, kein innerHTML, kein eigener Dauer-Zeitgeber, nur der eine WebSocket-Weg', () => {
   const t = fs.readFileSync(path.join(__dirname, '..', 'seite', 'klingel.mjs'), 'utf8').split('\n').filter((z) => !/^\s*\/\//.test(z)).join('\n');
   assert.doesNotMatch(t, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
   assert.doesNotMatch(t, /setInterval|setTimeout|requestAnimationFrame/);
   const ws = t.match(/new WebSocket\(([^)]*)\)/g) || [];
   assert.deepEqual(ws, ['new WebSocket(`ws://${location.host}/klingel/ws`)']);
+  assert.match(t, /K\.nochmal\(/, 'Neuversuch über die Rechenregel');
+  assert.match(t, /function takt\(\)[\s\S]*nochmal/, 'ausgelöst aus takt()');
   assert.match(t, /muted = true/);
   assert.match(t, /playsinline/);
   // Schlüsselbilder nur mit opacity und transform

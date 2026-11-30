@@ -2,6 +2,8 @@
 // /api/klingel jetzt), damit eine falsch gehende Uhr am Tablet nichts verschiebt.
 
 export const KEIN_BILD_MS = 4000; // so lange ohne Bild, dann der ruhige Hinweis „kein Bild“
+export const VERSUCHE_MAX = 3; // Verbindungsversuche je Klingeln (der erste eingerechnet)
+export const NEU_VERSUCH_MS = 1500; // frühestens so lange nach dem vorigen Versuch
 export const RING_R = 66;
 export const RING_U = 2 * Math.PI * RING_R;
 // Video-Codecs, die die Seite go2rtc anbietet (H.264 der Klingel; kein Ton, die Seite spielt stumm)
@@ -58,3 +60,8 @@ export function mseTyp(text) {
 export function aufholen(ende, jetzt) {
   return zahl(ende) && zahl(jetzt) && ende - jetzt > 1.5 ? Math.max(0, ende - 0.3) : null;
 }
+
+// Video neu verbinden? Nur wenn noch kein Bild da war, die Verbindung nicht mehr steht (geschlossen oder Fehler), weniger als VERSUCHE_MAX
+// Versuche gemacht sind und der vorige mindestens NEU_VERSUCH_MS her ist.
+export const nochmal = (versuche, seitLetztemMs, bildDa, verbunden) =>
+  zahl(versuche) && zahl(seitLetztemMs) && !bildDa && !verbunden && versuche < VERSUCHE_MAX && seitLetztemMs >= NEU_VERSUCH_MS;

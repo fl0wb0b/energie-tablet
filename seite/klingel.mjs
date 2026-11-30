@@ -12,12 +12,13 @@ const EIN = { duration: 260, easing: 'ease-out' };
 const buehne = document.getElementById('buehne');
 
 let el = null; // Teile der Überlagerung
-let lage = null; // {seit, bis, dauer, endeLokal, startLokal, bildDa, standbild}
+let lage = null; // {seit, bis, dauer, endeLokal, startLokal, bildDa, standbild, versuche, letzterVersuch}
 let geschlossenSeit = null; // dieses Klingeln hat der Nutzer schon geschlossen (Tipp oder Zeit abgelaufen)
 let ws = null;
 let ms = null;
 let sb = null;
 let warte = [];
+let wsZu = false; // Verbindung vor dem ersten Bild geschlossen oder fehlgeschlagen
 const jetztMs = () => performance.now();
 
 function h(tag, cls, eltern, text) {
@@ -77,7 +78,7 @@ function hinweis(an) {
 // ---------- Video über MediaSource und den einen WebSocket-Weg
 function stoppeVideo() {
   if (ws) { try { ws.onmessage = ws.onclose = ws.onerror = ws.onopen = null; ws.close(); } catch { /* ignorieren */ } }
-  ws = null; sb = null; warte = [];
+  ws = null; sb = null; warte = []; wsZu = false;
   if (el && el.video) {
     try { el.video.pause(); el.video.removeAttribute('src'); el.video.load(); } catch { /* ignorieren */ }
     el.video.remove();
@@ -95,6 +96,7 @@ function anhaengen() {
 
 function starteVideo() {
   if (typeof window.MediaSource !== 'function' || typeof WebSocket !== 'function') return; // dann bleibt es beim Hinweis „kein Bild“
+  if (lage) { lage.versuche += 1; lage.letzterVersuch = jetztMs(); }
   const v = h('video', 'k-video', null);
   v.muted = true; v.defaultMuted = true; v.autoplay = true; v.playsInline = true;
   v.setAttribute('muted', ''); v.setAttribute('playsinline', ''); v.setAttribute('disablepictureinpicture', '');
@@ -115,6 +117,7 @@ function starteVideo() {
   ws = new WebSocket(`ws://${location.host}/klingel/ws`);
   ws.binaryType = 'arraybuffer';
   ws.onopen = () => { wsOffen = true; anbieten(); };
+  ws.onclose = ws.onerror = () => { if (meinMs === ms && !(lage && lage.bildDa)) wsZu = true; };
   ws.onmessage = (e) => {
     if (meinMs !== ms) return;
     if (typeof e.data === 'string') {
@@ -152,7 +155,7 @@ function oeffne(k, jetzt, standbild) {
   stoppeVideo();
   if (el.bild) { el.bild.remove(); el.bild = null; }
   const dauer = k.bis - k.seit;
-  lage = { seit: k.seit, bis: k.bis, dauer, endeLokal: jetztMs() + (k.bis - jetzt), startLokal: jetztMs(), bildDa: false, standbild };
+  lage = { seit: k.seit, bis: k.bis, dauer, endeLokal: jetztMs() + (k.bis - jetzt), startLokal: jetztMs(), bildDa: false, standbild, versuche: 0, letzterVersuch: 0 };
   el.uhr.textContent = K.uhrzeit(k.seit);
   hinweis(false);
   if (standbild) {
@@ -196,6 +199,7 @@ export function takt() {
   if (lage.endeLokal - jetztMs() <= 0) { schliesse(true); return; }
   zeigeRest();
   if (!lage.bildDa && jetztMs() - lage.startLokal >= K.KEIN_BILD_MS) hinweis(true);
+  if (el && el.video && K.nochmal(lage.versuche, jetztMs() - lage.letzterVersuch, lage.bildDa, !wsZu)) { stoppeVideo(); starteVideo(); }
 }
 
 // Bildschirm aus / Aufwachen: ohne Bewegung zu, die Verbindung endet; ein noch laufendes Klingeln öffnet der nächste Stand wieder

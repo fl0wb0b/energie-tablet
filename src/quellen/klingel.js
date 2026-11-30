@@ -10,7 +10,9 @@
 // „Klingel: verbunden“ und „Klingel: es klingelt“ (jeweils beim Wechsel).
 // Ablauf: anmelden, Token halten und eine Minute vor Ablauf erneuern (vorher abmelden), GetEvents im 1-s-Takt; visitor.alarm_state 0 → 1 ist
 // ein Klingeln (höchstens eins je 10 s; der erste Wert nach dem Start gilt nur als Ausgangslage). Fehler: nie werfen, ruhig zurückfallen
-// (2, 4, 8 … höchstens 60 s), Token verwerfen.
+// (2, 4, 8 … höchstens 60 s), Token verwerfen. Das Konto schonen: ist ein Token ungültig, wird es abgemeldet und einmal neu angemeldet; ist
+// die Abfrage direkt nach der frischen Anmeldung wieder abgelehnt, gilt das als Fehler (Rückfall). Nach drei abgelehnten Anmeldungen in
+// Folge ruht die Abfrage (RUHE_MS), bis eine Anmeldung gelingt. Läuft stopp() während einer Anmeldung, wird die frische Sitzung abgemeldet.
 const http = require('node:http');
 
 const SCHLUESSEL = ['geraet', 'video', 'strom', 'dauer_s', 'tablet'];
@@ -18,6 +20,8 @@ const TAKT_MS = 1000;
 const ENTPRELL_MS = 10000;
 const WARTE_START_MS = 2000;
 const WARTE_MAX_MS = 60000;
+const RUHE_MS = 30 * 60 * 1000; // nach drei abgelehnten Anmeldungen in Folge: so lange ruht die Abfrage
+const ABGELEHNT_MAX = 3;
 const ZEITGRENZE_MS = 3000;
 const ANTWORT_MAX = 16384;
 const ERNEUERN_VOR_S = 60; // Token so lange vor Ablauf erneuern
@@ -157,7 +161,9 @@ function erstelle({ klingel, umgebung = process.env, log, senden = sende, uhr = 
   let seit = null; // Zeit des letzten Klingelns
   let abfrage = null; // Zeit der letzten gelungenen Abfrage
   let warte = 0; // aktuelle Wartezeit nach Fehlern (0: kein Fehler)
-  let lage; // zuletzt gemeldet: 'verbunden' | 'nicht erreichbar' | 'Anmeldung abgelehnt'
+  let lage; // zuletzt gemeldet: 'verbunden' | 'nicht erreichbar' | 'Anmeldung abgelehnt' | 'Anmeldung abgelehnt, Abfrage ruht' | 'Abfrage abgelehnt'
+  let abgelehnt = 0; // abgelehnte Anmeldungen in Folge (nur eine gelungene Anmeldung setzt zurück)
+  let neu = false; // nach „Token ungültig“ neu angemeldet, noch keine gelungene Abfrage seither
   let timer = null;
   let gestoppt = false;
 
@@ -182,16 +188,34 @@ function erstelle({ klingel, umgebung = process.env, log, senden = sende, uhr = 
     }
     if (!token) {
       const a = lies('Login', await sicher('Login', null, { benutzer, passwort }));
-      if (gestoppt) return null;
+      if (gestoppt) { if (a && a.token) await sicher('Logout', a.token); return null; }
       if (!a) return fehler('nicht erreichbar');
-      if (a.abgelehnt) return fehler('Anmeldung abgelehnt');
+      if (a.abgelehnt) {
+        abgelehnt += 1;
+        if (abgelehnt < ABGELEHNT_MAX) return fehler('Anmeldung abgelehnt');
+        token = null;
+        vorher = null;
+        warte = WARTE_MAX_MS;
+        meldeLage('Anmeldung abgelehnt, Abfrage ruht');
+        return RUHE_MS;
+      }
+      abgelehnt = 0;
       token = a.token;
       tokenBis = uhr() + Math.max(30, a.lease_s - ERNEUERN_VOR_S) * 1000;
     }
     const e = lies('GetEvents', await sicher('GetEvents', token));
     if (gestoppt) return null;
     if (!e) return fehler('nicht erreichbar');
-    if (e.anmelden) { token = null; return TAKT_MS; } // Token nicht mehr gültig: im nächsten Takt neu anmelden
+    if (e.anmelden) { // Token nicht mehr gültig: abmelden, einmal im nächsten Takt neu anmelden; direkt danach wieder abgelehnt: Fehler
+      const alt = token;
+      token = null;
+      await sicher('Logout', alt);
+      if (gestoppt) return null;
+      if (neu) return fehler('Abfrage abgelehnt');
+      neu = true;
+      return TAKT_MS;
+    }
+    neu = false;
     warte = 0;
     abfrage = uhr();
     meldeLage('verbunden');
@@ -227,7 +251,7 @@ function erstelle({ klingel, umgebung = process.env, log, senden = sende, uhr = 
     },
     schritt,
     // für den Stand: Zeiten, nie Zugang, Token oder Adresse
-    roh: () => ({ seit, dauer_ms: dauerMs, video: mitVideo, abfrage }),
+    roh: () => ({ seit, dauer_ms: dauerMs, video: mitVideo, abfrage, lage: lage === undefined ? null : lage }),
     // Fenster für das Durchreichen des Videos: offen von seit bis seit + dauer_s; Verbindungen enden spätestens seit + dauer_s + 30 s
     fenster: (jetzt) => (seit === null ? { offen: false, ende: 0 } : { offen: jetzt >= seit && jetzt < seit + dauerMs, ende: seit + dauerMs + NACHLAUF_MS }),
   };
@@ -241,4 +265,4 @@ function stand(r, jetzt) {
   return { seit, bis, video: !!r.video && seit !== null && jetzt >= seit && jetzt < bis };
 }
 
-module.exports = { pruefe, adresse, rumpf, pfad, sende, lies, erstelle, stand, BEFEHLE, TAKT_MS, ENTPRELL_MS, WARTE_MAX_MS };
+module.exports = { pruefe, adresse, rumpf, pfad, sende, lies, erstelle, stand, BEFEHLE, TAKT_MS, ENTPRELL_MS, WARTE_MAX_MS, RUHE_MS };
