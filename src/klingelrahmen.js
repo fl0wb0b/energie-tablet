@@ -18,14 +18,22 @@ const CLOSE = Buffer.from([0x88, 0x00]);
 const PING = Buffer.from([0x89, 0x00]);
 const PONG = Buffer.from([0x8a, 0x00]);
 
-// Ist die Textnachricht genau {type:"mse", value:<Codec-Text>}?
+// Ist die Textnachricht genau {type:"mse", value:<Codec-Text>}? → der geprüfte Codec-Text, sonst null
 function textGut(nutz) {
   let o;
-  try { o = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(nutz)); } catch { return false; }
-  if (o === null || typeof o !== 'object' || Array.isArray(o)) return false;
+  try { o = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(nutz)); } catch { return null; }
+  if (o === null || typeof o !== 'object' || Array.isArray(o)) return null;
   const k = Object.keys(o);
   return k.length === 2 && k.includes('type') && k.includes('value') && o.type === 'mse'
-    && typeof o.value === 'string' && o.value.length <= VALUE_MAX && CODEC.test(o.value);
+    && typeof o.value === 'string' && o.value.length <= VALUE_MAX && CODEC.test(o.value) ? o.value : null;
+}
+
+// Die mse-Nachricht wird nie in ihren Originalbytes weitergegeben, sondern aus dem geprüften Codec-Text neu gebaut (ein Textrahmen mit FIN):
+// was beim Tablet ankommt, besteht so nur aus dem festen Gerüst und Zeichen aus [A-Za-z0-9.,] – auch bei doppelten Schlüsseln im Original.
+function mseRahmen(value) {
+  const nutz = Buffer.from(JSON.stringify({ type: 'mse', value }), 'utf8');
+  const k = nutz.length < 126 ? Buffer.from([0x81, nutz.length]) : Buffer.from([0x81, 126, nutz.length >> 8, nutz.length & 0xff]);
+  return Buffer.concat([k, nutz]);
 }
 
 function erstelle({ weiter, schluss }) {
@@ -78,10 +86,10 @@ function erstelle({ weiter, schluss }) {
   function rahmenFertig() {
     if (modus === 'text') {
       const nutz = Buffer.concat(sammel);
-      const k = textKopf;
       sammel = []; textKopf = null;
-      if (!textGut(nutz)) return ende();
-      gib(Buffer.concat([k, nutz]));
+      const value = textGut(nutz);
+      if (value === null) return ende();
+      gib(mseRahmen(value));
     }
     modus = 'kopf';
     kopf = Buffer.alloc(0);

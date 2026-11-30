@@ -279,3 +279,17 @@ test('Rückgabe von schreibe: false, sobald weiter false meldet (Rückstau); son
   assert.equal(lauf(e, { rueck: true }).ergebnisse[0], true);
   assert.equal(lauf(e).ergebnisse[0], true);
 });
+
+test('mse-Nachricht wird neu gebaut: doppelte Schlüssel oder Leerraum im Original kommen nie beim Tablet an', () => {
+  const gut = 'video/mp4; codecs="avc1.640029"';
+  const erwartet = text(JSON.stringify({ type: 'mse', value: gut }));
+  for (const roh of [
+    `{"type":"error","value":"${GEHEIM}","type":"mse","value":${JSON.stringify(gut)}}`,
+    `{ "value" : ${JSON.stringify(gut)} ,\n "type" : "mse" }`,
+  ]) {
+    const l = lauf(text(roh));
+    assert.equal(l.schluss, 0, roh.slice(0, 20));
+    assert.ok(l.aus.equals(erwartet), 'kanonische Form');
+    assert.equal(l.aus.includes(Buffer.from(GEHEIM)), false);
+  }
+});
