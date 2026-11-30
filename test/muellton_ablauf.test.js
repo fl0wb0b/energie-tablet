@@ -79,6 +79,16 @@ globalThis.setTimeout = (fn, ms) => neuerZeitgeber(fn, ms, false, false);
 globalThis.clearInterval = globalThis.clearTimeout = (id) => { zeitgeber.delete(id); };
 globalThis.requestAnimationFrame = (fn) => neuerZeitgeber(fn, rafMs, false, true);
 globalThis.cancelAnimationFrame = (id) => { zeitgeber.delete(id); };
+// Wanduhr des Tablets: 3.12.2026 07:00 Ortszeit plus virtuelle Zeit; Speicher nachgebildet
+const BASIS = new Date(2026, 11, 3, 7, 0, 0).getTime();
+let tagVersatz = 0; // springt um ganze Tage (die Uhrzeit bleibt)
+Date.now = () => BASIS + jetzt + tagVersatz;
+const speicher = new Map();
+let speicherKaputt = false;
+globalThis.localStorage = {
+  getItem: (k) => { if (speicherKaputt) throw new Error('kein Speicher'); return speicher.has(k) ? speicher.get(k) : null; },
+  setItem: (k, v) => { if (speicherKaputt) throw new Error('kein Speicher'); speicher.set(k, String(v)); },
+};
 globalThis.location = { search: '', hash: '', origin: 'http://127.0.0.1:8091' };
 const dokumentHoerer = {};
 globalThis.document = {
@@ -89,47 +99,73 @@ globalThis.document = {
 };
 const toene = [];
 let fullyWirft = 0; // so viele Aufrufe von playSound werfen
-globalThis.window = { innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1, addEventListener: () => {},
+globalThis.window = { localStorage: globalThis.localStorage, innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1, addEventListener: () => {},
   fully: { bind: () => {}, playSound: (...a) => { toene.push(a); if (fullyWirft > 0) { fullyWirft--; throw new Error('nein'); } } } };
 
 
-test('Ton: Laden spielt nicht, Aufwachen + frischer Stand genau einmal, 60-s-Schutz, Ersatzaufruf', async () => {
+test('Ton: Laden spielt nicht, Aufwachen + frischer Stand genau einmal je Morgen, Ersatzaufruf, Speicher', async () => {
   await import('../seite/daten.mjs');
   await leerlauf();
   assert.ok(hat(/kW/), 'erster Stand ist da (Laden)');
   await vor(30000);
   assert.deepEqual(toene, [], 'Laden und weitere Stände: kein Ton');
+  assert.equal(speicher.get('muellton_tag'), undefined);
 
   window.tabletAus(); await vor(1000);
   window.tabletAn();
   assert.deepEqual(toene, [], 'Aufwachen allein: noch kein Ton (alter Stand zählt nicht)');
   await leerlauf();
   assert.deepEqual(toene, [['http://127.0.0.1:8091/ton/muell.mp3', false, 3]], 'erster frischer Stand: ein Ton, mit drei Angaben');
+  assert.equal(speicher.get('muellton_tag'), '2026-12-03', 'Tag gemerkt');
   await vor(20000);
   assert.equal(toene.length, 1, 'weitere Stände: nicht nochmal');
 
   window.tabletAus(); await vor(1000); window.tabletAn(); await leerlauf(); await vor(10000);
   assert.equal(toene.length, 1, 'Aufwachen binnen 60 s: kein zweiter Ton');
 
-  window.tabletAus(); await vor(60000);
-  fullyWirft = 1;
+  window.tabletAus(); await vor(120000);
   window.tabletAn(); await leerlauf();
-  assert.equal(toene.length, 3, 'nach 60 s wieder; wirft die Dreier-Form, folgt genau ein Aufruf mit zwei Angaben');
-  assert.deepEqual(toene[2], ['http://127.0.0.1:8091/ton/muell.mp3', false]);
+  assert.equal(toene.length, 1, 'zweites Einschalten am selben Morgen (nach der 60-s-Pause): kein zweiter Ton');
 
+  speicher.clear(); // Speicher geleert: die Modulvariable merkt den Tag weiter
+  window.tabletAus(); await vor(120000); window.tabletAn(); await leerlauf();
+  assert.equal(toene.length, 1, 'Speicher leer, Variable gilt');
+
+  // außerhalb des Morgens: kein Ton, auch nicht am nächsten Tag um 04:00
+  tagVersatz = 86400000 - 3 * 3600000; // 4.12. 04:00
+  window.tabletAus(); await vor(1000); window.tabletAn(); await leerlauf();
+  assert.equal(toene.length, 1, '04:00 Uhr: kein Ton');
+  tagVersatz = 86400000 + 5 * 3600000; // 4.12. 12:00
+  window.tabletAus(); await vor(1000); window.tabletAn(); await leerlauf();
+  assert.equal(toene.length, 1, '12:00 Uhr: kein Ton');
+  assert.equal(speicher.get('muellton_tag'), undefined, 'ohne Ton kein Merken');
+
+  tagVersatz = 86400000; // 4.12. 07:00 (neuer Tag, Stunde passt)
+  fullyWirft = 1;
+  window.tabletAus(); await vor(1000); window.tabletAn(); await leerlauf();
+  assert.equal(toene.length, 3, 'neuer Tag: wieder; wirft die Dreier-Form, folgt genau ein Aufruf mit zwei Angaben');
+  assert.deepEqual(toene[2], ['http://127.0.0.1:8091/ton/muell.mp3', false]);
+  assert.equal(speicher.get('muellton_tag'), '2026-12-04');
+
+  speicherKaputt = true; // Speicher wirft: alles läuft weiter, nur die Variable gilt
   fullyWirft = 99;
-  window.tabletAus(); await vor(70000);
-  window.tabletAn(); await leerlauf();
-  assert.equal(toene.length, 5, 'wirft beides: kein Fehler nach außen, Seite läuft weiter');
+  tagVersatz = 2 * 86400000;
+  window.tabletAus(); await vor(120000); window.tabletAn(); await leerlauf();
+  assert.equal(toene.length, 5, 'wirft beides und der Speicher wirft: kein Fehler nach außen, Seite läuft weiter');
   assert.ok(hat(/kW/));
+  window.tabletAus(); await vor(120000); window.tabletAn(); await leerlauf();
+  assert.equal(toene.length, 5, 'ohne Speicher: derselbe Tag sperrt über die Variable');
+  speicherKaputt = false;
+  fullyWirft = 0;
 
   const fully = window.fully;
   delete window.fully;
-  window.tabletAus(); await vor(70000);
-  window.tabletAn(); await leerlauf();
+  tagVersatz = 3 * 86400000;
+  window.tabletAus(); await vor(1000); window.tabletAn(); await leerlauf();
   assert.equal(toene.length, 5, 'ohne window.fully: nichts');
   window.fully = { bind: fully.bind };
-  window.tabletAus(); await vor(70000);
-  window.tabletAn(); await leerlauf();
+  tagVersatz = 4 * 86400000;
+  window.tabletAus(); await vor(1000); window.tabletAn(); await leerlauf();
   assert.equal(toene.length, 5, 'ohne playSound: nichts');
+  assert.equal(speicher.get('muellton_tag'), '2026-12-04', 'ohne Ton nichts gemerkt');
 });

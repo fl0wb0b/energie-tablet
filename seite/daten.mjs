@@ -6,7 +6,7 @@ import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from
 import * as Detail from './detail.mjs';
 import { istFolge, folgeZurZeit, folgePunkte } from './folge.mjs';
 import * as Klingel from './klingel.mjs';
-import { tonFaellig, tonSchritt } from './abfallmodell.mjs';
+import { tonFaellig, tonSchritt, tonTag } from './abfallmodell.mjs';
 
 const ABRUF_MS = 4000;
 const KLINGEL_MS = 900; // Frist für GET /api/klingel (kleiner als der 1-s-Takt)
@@ -55,6 +55,19 @@ let letzterStandAbruf = -Infinity;
 let klingelLaeuft = false;
 let tonZustand = { aus: false }; // „Ton steht aus“: gesetzt beim Aufwachen (nicht beim Laden), erledigt beim ersten frischen Stand
 let letzterTon = null; // jetztMs() des letzten Tons
+let tonTagGemerkt = null; // Kalendertag (Ortszeit) des letzten echten Tons; zusätzlich in localStorage, damit ein Neuladen ihn nicht vergisst
+const TON_TAG_SCHLUESSEL = 'muellton_tag';
+const wanduhrMs = () => Date.now(); // Uhrzeit des Tablets (jetztMs ist nur eine laufende Zeit seit dem Laden)
+function gemerkterTonTag() {
+  if (tonTagGemerkt !== null) return tonTagGemerkt;
+  try { const v = window.localStorage.getItem(TON_TAG_SCHLUESSEL); return typeof v === 'string' && v ? v : null; } catch { return null; }
+}
+function merkeTonTag() {
+  const tag = tonTag(wanduhrMs());
+  if (tag === null) return;
+  tonTagGemerkt = tag;
+  try { window.localStorage.setItem(TON_TAG_SCHLUESSEL, tag); } catch { /* ohne Speicher gilt nur die Variable */ }
+}
 
 // ---------- Stufe
 const stufeJetzt = () => STUFEN[Math.max(STUFEN.indexOf(gewuenscht), drossel)];
@@ -185,6 +198,7 @@ function spieleMuellton() {
     const fully = window.fully;
     if (!fully || typeof fully.playSound !== 'function') return;
     letzterTon = jetztMs();
+    if (!abfallHeute) merkeTonTag(); // eine Probe sperrt den echten Ton am Abholmorgen nicht
     const adresse = location.origin + '/ton/muell.mp3';
     try { window.fully.playSound(adresse, false, 3); } catch { try { window.fully.playSound(adresse, false); } catch { /* kein Ton */ } }
   } catch { /* kein Ton */ }
@@ -195,7 +209,7 @@ function tonNachStand(stand) {
   try {
     const r = tonSchritt(tonZustand, 'stand');
     tonZustand = r.zustand;
-    if (r.pruefen && tonFaellig({ abfall: stand && stand.abfall, klingelOffen: Klingel.offen(), seitLetztemTonMs: letzterTon === null ? null : jetztMs() - letzterTon, probe: abfallHeute })) spieleMuellton();
+    if (r.pruefen && tonFaellig({ abfall: stand && stand.abfall, klingelOffen: Klingel.offen(), seitLetztemTonMs: letzterTon === null ? null : jetztMs() - letzterTon, probe: abfallHeute, stunde: new Date(wanduhrMs()).getHours(), heuteGespielt: gemerkterTonTag() === tonTag(wanduhrMs()) })) spieleMuellton();
   } catch (e) { melde(e); }
 }
 

@@ -13,7 +13,7 @@ const heute = { termine: [T('Restabfall', '2026-12-03', 0, 'rest'), T('Papier', 
 const morgen = { termine: [T('Papier', '2026-12-04', 1, 'papier')], alt: false };
 const spaeter = { termine: [T('Papier', '2026-12-07', 4, 'papier')], alt: false };
 const zweiter = { termine: [T('Papier', '2026-12-04', 1, 'papier'), T('Restabfall', '2026-12-03', 0, 'rest')], alt: false };
-const f = (x) => ({ abfall: x, klingelOffen: false, seitLetztemTonMs: null, ...(x && x.__o) });
+const f = (x) => ({ abfall: x, klingelOffen: false, seitLetztemTonMs: null, stunde: 7, heuteGespielt: false, ...(x && x.__o) });
 
 test('Ton: nur wenn heute ein Termin ist', async () => {
   const { tonFaellig } = await M();
@@ -39,13 +39,13 @@ test('Ton: alter oder kaputter Kalender: nie', async () => {
 
 test('Ton: nicht bei offener Klingel-Überlagerung', async () => {
   const { tonFaellig } = await M();
-  assert.equal(tonFaellig({ abfall: heute, klingelOffen: true, seitLetztemTonMs: null }), false);
-  assert.equal(tonFaellig({ abfall: heute, klingelOffen: false, seitLetztemTonMs: null }), true);
+  assert.equal(tonFaellig({ abfall: heute, klingelOffen: true, seitLetztemTonMs: null, stunde: 7 }), false);
+  assert.equal(tonFaellig({ abfall: heute, klingelOffen: false, seitLetztemTonMs: null, stunde: 7 }), true);
 });
 
 test('Ton: 59 s nach dem letzten Ton nein, 60 s ja; ohne letzten Ton ja', async () => {
   const { tonFaellig } = await M();
-  const a = (s) => tonFaellig({ abfall: heute, klingelOffen: false, seitLetztemTonMs: s });
+  const a = (s) => tonFaellig({ abfall: heute, klingelOffen: false, seitLetztemTonMs: s, stunde: 7 });
   assert.equal(a(59000), false);
   assert.equal(a(59999), false);
   assert.equal(a(60000), true);
@@ -113,4 +113,51 @@ test('Seite: Ton nur über Fully, kein Audio-Element, Adresse und Aufruf wie ver
   assert.equal((daten.match(/setInterval\(/g) || []).length, 3);
   assert.equal((daten.match(/fetch\(/g) || []).length, 3, 'stand/klingel/schalte wie bisher');
   assert.doesNotMatch(daten, /tonSchritt\([^)]*\)[\s\S]{0,40}setTimeout/);
+});
+
+test('Ton: nur am Morgen, Grenzen 4/5/11/12 Uhr', async () => {
+  const { tonFaellig, TON_AB_STUNDE, TON_BIS_STUNDE } = await M();
+  assert.equal(TON_AB_STUNDE, 5);
+  assert.equal(TON_BIS_STUNDE, 12);
+  const a = (stunde) => tonFaellig({ ...f(heute), stunde });
+  assert.equal(a(4), false);
+  assert.equal(a(5), true);
+  assert.equal(a(11), true);
+  assert.equal(a(12), false);
+  assert.equal(a(0), false);
+  assert.equal(a(23), false);
+});
+
+test('Ton: ungültige Stunde → nicht fällig', async () => {
+  const { tonFaellig } = await M();
+  for (const stunde of [null, undefined, NaN, '7', 7.5, -1, 24, Infinity, {}, [7]]) {
+    assert.equal(tonFaellig({ ...f(heute), stunde }), false, String(stunde));
+  }
+  const { stunde, ...ohne } = f(heute);
+  assert.equal(tonFaellig(ohne), false, 'ohne Angabe');
+});
+
+test('Ton: heuteGespielt sperrt', async () => {
+  const { tonFaellig } = await M();
+  assert.equal(tonFaellig({ ...f(heute), heuteGespielt: true }), false);
+  assert.equal(tonFaellig({ ...f(heute), heuteGespielt: false }), true);
+  assert.equal(tonFaellig({ ...f(heute), heuteGespielt: undefined }), true);
+});
+
+test('Prüfmodus: Stunde und heuteGespielt gelten nicht, die 60-s-Pause weiter', async () => {
+  const { tonFaellig } = await M();
+  const p = (o) => tonFaellig({ ...f(spaeter), probe: true, ...o });
+  assert.equal(p({ stunde: 3, heuteGespielt: true }), true);
+  assert.equal(p({ stunde: 22, heuteGespielt: true }), true);
+  assert.equal(p({ stunde: null }), true);
+  assert.equal(p({ stunde: 22, seitLetztemTonMs: 59000 }), false);
+  assert.equal(p({ stunde: 22, seitLetztemTonMs: 60000 }), true);
+});
+
+test('tonTag: Ortszeit als JJJJ-MM-TT, ungültig → null', async () => {
+  const { tonTag } = await M();
+  assert.equal(tonTag(new Date(2026, 11, 3, 7, 30).getTime()), '2026-12-03');
+  assert.equal(tonTag(new Date(2026, 0, 5, 0, 0, 1).getTime()), '2026-01-05', 'einstellig mit führender Null');
+  assert.equal(tonTag(new Date(2026, 5, 9, 23, 59, 59).getTime()), '2026-06-09');
+  for (const x of [null, undefined, NaN, '2026-12-03', Infinity, 8.64e15 + 1, {}]) assert.equal(tonTag(x), null, String(x));
 });

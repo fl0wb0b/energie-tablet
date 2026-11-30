@@ -79,14 +79,32 @@ export function modell(stand) {
 // Kurzer Ton am Abholtag: Regel (tonFaellig) und die kleine Abfolge „Aufwachen → erster frischer Stand“ (tonSchritt).
 export const TON_PAUSE_MS = 60000; // so lange nach einem Ton kein zweiter (Schutz gegen doppelte Einschalt-Zeichen)
 
+export const TON_AB_STUNDE = 5; // erster Ton frühestens ab 05:00 Ortszeit (einschließlich)
+export const TON_BIS_STUNDE = 12; // und vor 12:00 (ausschließlich): nur der Morgen des Abholtags
+
+// Kalendertag nach Ortszeit als 'JJJJ-MM-TT' (ms = Millisekunden seit 1970); ungültig → null
+export function tonTag(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  const d = new Date(ms);
+  if (Number.isNaN(d.getTime())) return null;
+  const z = (n) => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + z(d.getMonth() + 1) + '-' + z(d.getDate());
+}
+
 // Ton fällig? Nur mit gültigem, nicht „altem“ Kalender und einem Termin heute, nicht unter der Klingel-Überlagerung (dann hat die
-// Klingel das Display eingeschaltet), nicht binnen 60 s nach dem letzten Ton. probe (nur Prüfmodus): der nächste Termin gilt als heute.
+// Klingel das Display eingeschaltet), nicht binnen 60 s nach dem letzten Ton, nur am Morgen (stunde 5 bis vor 12, Ortszeit) und nur
+// einmal je Kalendertag (heuteGespielt). probe (nur Prüfmodus): der nächste Termin gilt als heute; Stunde und heuteGespielt gelten nicht.
 export function tonFaellig(p) {
   try {
     if (!istObjekt(p) || !istObjekt(p.abfall) || p.abfall.alt === true) return false;
     if (p.klingelOffen === true) return false;
     const s = p.seitLetztemTonMs;
     if (typeof s === 'number' && s < TON_PAUSE_MS) return false;
+    if (p.probe !== true) {
+      const h = p.stunde;
+      if (!Number.isInteger(h) || h < TON_AB_STUNDE || h >= TON_BIS_STUNDE) return false;
+      if (p.heuteGespielt === true) return false;
+    }
     const t = termineAus(p.abfall);
     return p.probe === true ? t.length > 0 : t.some((x) => x.in_tagen === 0);
   } catch { return false; }

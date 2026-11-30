@@ -79,6 +79,10 @@ globalThis.setTimeout = (fn, ms) => neuerZeitgeber(fn, ms, false, false);
 globalThis.clearInterval = globalThis.clearTimeout = (id) => { zeitgeber.delete(id); };
 globalThis.requestAnimationFrame = (fn) => neuerZeitgeber(fn, rafMs, false, true);
 globalThis.cancelAnimationFrame = (id) => { zeitgeber.delete(id); };
+const BASIS = new Date(2026, 11, 3, 22, 0, 0).getTime(); // Abend: Probe muss trotzdem spielen
+Date.now = () => BASIS + jetzt;
+const speicher = new Map();
+globalThis.localStorage = { getItem: (k) => (speicher.has(k) ? speicher.get(k) : null), setItem: (k, v) => { speicher.set(k, String(v)); } };
 globalThis.location = { search: '?abfallheute', hash: '', origin: 'http://127.0.0.1:8091' };
 const dokumentHoerer = {};
 globalThis.document = {
@@ -89,7 +93,7 @@ globalThis.document = {
 };
 const toene = [];
 let fullyWirft = 0; // so viele Aufrufe von playSound werfen
-globalThis.window = { innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1, addEventListener: () => {},
+globalThis.window = { localStorage: globalThis.localStorage, innerWidth: 1280, innerHeight: 800, devicePixelRatio: 1, addEventListener: () => {},
   fully: { bind: () => {}, playSound: (...a) => { toene.push(a); if (fullyWirft > 0) { fullyWirft--; throw new Error('nein'); } } } };
 
 
