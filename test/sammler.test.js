@@ -53,7 +53,7 @@ test('Sammler', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_000_000 });
   uhr = t.mock.timers;
   const w = werkstatt();
-  const s = sammler.starte({ E, hole: w.hole, log: w.log.fn });
+  const s = sammler.starte({ E, hole: w.hole, log: w.log.fn, umgebung: {} });
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
@@ -150,7 +150,7 @@ test('Sammler: wirft hole, läuft er weiter; erster misslungener Abruf wird einm
   const w = werkstatt();
   w.antwort.evcc = 'wirft';
   w.antwort.wpapp = { status: 503, json: null };
-  const s = sammler.starte({ E, hole: w.hole, log: w.log.fn });
+  const s = sammler.starte({ E, hole: w.hole, log: w.log.fn, umgebung: {} });
   t.after(() => s.stopp());
   await weiter(15_000, 1000);
   assert.ok(w.zaehler.evcc >= 3);
@@ -214,7 +214,7 @@ test('Sammler: TeslaBtle mit beliebigem JSON wirft nicht und wird roh gehalten',
   uhr = t.mock.timers;
   const w = werkstatt();
   w.antwort.teslable = { status: 200, json: 'unsinn' };
-  const s = sammler.starte({ E, hole: w.hole, log: w.log.fn });
+  const s = sammler.starte({ E, hole: w.hole, log: w.log.fn, umgebung: {} });
   t.after(() => s.stopp());
   await leeren();
   assert.equal(s.roh().teslable, 'unsinn');
@@ -238,7 +238,7 @@ test('Sammler mit echtem Abruf: bei TeslaBtle nur GET /api/proxy/1/status (nicht
   await starteServer('teslable', status);
   t.after(() => { for (const x of Object.values(server)) x.close(); });
   const basis = (n) => `http://127.0.0.1:${server[n].address().port}`;
-  const s = sammler.starte({ E: { quellen: { evcc: basis('evcc'), wpapp: basis('wpapp'), teslable: basis('teslable') } }, hole, log: () => {} });
+  const s = sammler.starte({ E: { quellen: { evcc: basis('evcc'), wpapp: basis('wpapp'), teslable: basis('teslable') } }, hole, log: () => {}, umgebung: {} });
   for (let i = 0; i < 100 && !(s.zeiten().evcc && s.zeiten().wpapp && s.zeiten().teslable); i++) await new Promise((r) => setTimeout(r, 20));
   s.stopp();
   assert.ok(s.zeiten().teslable, 'TeslaBtle hat geantwortet');
