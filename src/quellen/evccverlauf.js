@@ -1,13 +1,15 @@
 'use strict';
 // Verlauf von evcc (GET /api/history/flow?from=…&to=…): Energieflüsse eines Zeitraums → Tageswerte und Autarkie.
 // Reine Funktionen, kein Abruf, wirft nie. Energie in kWh, Geld in €, autarkie 0 bis 1 (wie evcc: 1 − Netzbezug / Verbrauch).
-// flows[]: {from ∈ pv|battery|grid, to ∈ home|loadpoint|battery|grid, energy (kWh), cost, pricedEnergy}; cost: {import, export,
+// flows[]: {from ∈ pv|battery|grid, to ∈ home|loadpoint|battery|export, energy (kWh), cost, pricedEnergy}; evcc nennt das Ziel der
+// Einspeisung „export“ (am echten evcc 0.320 gesehen), hier zählt es wie „grid“. cost: {import, export,
 // importEnergy, exportEnergy, avgGrid}; entities[] (je Ladepunkt) wird nicht gebraucht.
 
 const { istObjekt } = require('./hilfen.js');
 
 const VON = ['pv', 'battery', 'grid'];
 const NACH = ['home', 'loadpoint', 'battery', 'grid'];
+const ZIEL = (x) => (x === 'export' ? 'grid' : x); // Einspeisung heißt bei evcc „export“
 const MAX_KWH = 1000000;
 const MAX_FLUESSE = 100;
 const VERBRAUCHER = ['home', 'loadpoint'];
@@ -21,9 +23,9 @@ function lese(antwort) {
     if (!istObjekt(antwort) || !Array.isArray(antwort.flows)) return null;
     const f = [];
     for (const x of antwort.flows.slice(0, MAX_FLUESSE)) {
-      if (!istObjekt(x) || !VON.includes(x.from) || !NACH.includes(x.to)) continue;
+      if (!istObjekt(x) || !VON.includes(x.from) || typeof x.to !== 'string' || !NACH.includes(ZIEL(x.to))) continue;
       const e = menge(x.energy);
-      if (e !== null) f.push({ von: x.from, nach: x.to, e });
+      if (e !== null) f.push({ von: x.from, nach: ZIEL(x.to), e });
     }
     const cost = istObjekt(antwort.cost) ? antwort.cost : {};
     if (!f.length) return null;
@@ -33,11 +35,14 @@ function lese(antwort) {
     const kostenBezug = menge(cost.importEnergy);
     const bezug = kostenBezug !== null ? kostenBezug : summe((x) => x.von === 'grid');
     const erzeugt = summe((x) => x.von === 'pv');
+    // Einspeisung wie evcc: cost.exportEnergy, sonst alle Flüsse ins Netz
+    const kostenEin = menge(cost.exportEnergy);
+    const eingespeist = kostenEin !== null ? kostenEin : summe((x) => x.nach === 'grid');
     return {
       erzeugt: runde(erzeugt),
       verbraucht: runde(verbraucht),
       bezug: runde(bezug),
-      eingespeist: runde(summe((x) => x.nach === 'grid')),
+      eingespeist: runde(eingespeist),
       akku_geladen: runde(summe((x) => x.nach === 'battery')),
       akku_entladen: runde(summe((x) => x.von === 'battery')),
       // Eigenverbrauch: erzeugter Strom, der nicht ins Netz ging (kWh)

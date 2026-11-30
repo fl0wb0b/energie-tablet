@@ -194,3 +194,26 @@ test('Ohne quellen.evcc kein Abruf und keine Werte', async (t) => {
   a.aktualisiert('5');
   a.stopp();
 });
+
+test('Einspeisung: evcc nennt das Ziel „export“ – zählt wie „grid“ (echte Antwort vom 30.11.2026 nachgebildet)', () => {
+  const a = {
+    flows: [
+      { from: 'pv', to: 'home', energy: 190.7 }, { from: 'pv', to: 'battery', energy: 417 }, { from: 'pv', to: 'loadpoint', energy: 172.1 },
+      { from: 'pv', to: 'export', energy: 8.5 }, { from: 'battery', to: 'home', energy: 274.2 }, { from: 'battery', to: 'loadpoint', energy: 315.2 },
+      { from: 'battery', to: 'export', energy: 6.6 }, { from: 'grid', to: 'home', energy: 88.6 }, { from: 'grid', to: 'battery', energy: 182 },
+      { from: 'grid', to: 'loadpoint', energy: 387.6 },
+    ],
+    cost: { import: 152.1, export: 1.05, importEnergy: 660.52, exportEnergy: 15.04, avgGrid: 0.297 },
+  };
+  const v = verlauf.lese(a);
+  assert.equal(v.eingespeist, 15.04); // aus cost.exportEnergy
+  assert.equal(v.erzeugt, 788.3); // mit dem Teil, der ins Netz ging
+  assert.equal(v.eigenverbrauch, 779.8);
+  assert.equal(v.akku_entladen, 596);
+  assert.equal(v.verbraucht, 1428.4); // unverändert: Einspeisung ist kein Verbrauch
+  // ohne cost.exportEnergy: Summe der Flüsse nach „export“
+  assert.equal(verlauf.lese({ flows: a.flows, cost: {} }).eingespeist, 15.1);
+  // ein Ziel, das weder bekannt noch „export“ ist, bleibt draußen; kein Text → nie werfen
+  assert.equal(verlauf.lese({ flows: [{ from: 'pv', to: 'home', energy: 1 }, { from: 'pv', to: 'exportx', energy: 5 }, { from: 'pv', to: 7, energy: 5 }], cost: {} }).erzeugt, 1);
+});
+
