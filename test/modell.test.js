@@ -269,3 +269,16 @@ test('Farbe nach Temperatur: bis 0 °C Blau, um 10 °C Grün, ab 20 °C Orange, 
   }
   for (const x of [null, NaN, 'warm', undefined]) assert.equal(tempFarbe(x), '#8e8e8e');
 });
+
+test('Fußzeile: ohne Meldung klein „Autarkie heute 72 %“ (Meldungen haben Vorrang)', async () => {
+  const { baue } = await import('../seite/modell.mjs');
+  const s = kopie(tag);
+  s.meldungen = []; s.autarkie_heute = 0.7234;
+  assert.equal(baue(s).fusszeile, 'Autarkie heute 72 %');
+  s.meldungen = ['evcc antwortet nicht'];
+  assert.equal(baue(s).fusszeile, 'evcc antwortet nicht');
+  s.meldungen = []; s.autarkie_heute = null;
+  assert.equal(baue(s).fusszeile, '');
+  s.autarkie_heute = 1.7;
+  assert.equal(baue(s).fusszeile, '');
+});

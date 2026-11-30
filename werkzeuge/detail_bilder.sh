@@ -5,7 +5,7 @@
 # detail_oeffnen.mp4 (Übersicht → Speicher → zurück → Auto → zurück, 8 s), räumt auf.
 # Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz] (Vorgabe alles; wz: Zellspannungen und Wetter, wz_*.png,
 #         dazu Wetter und Speicher mit 768 × 480 wie am Tablet; sch: Bereich „Schalten“, sch_*.png; schfilm: sch_oeffnen.mp4;
-#         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png)
+#         wd: Wetter mit Wetterdienst, wd_*.png; op: Ansicht „Optimizer“, op_*.png; au: dieselben mit Autarkie als au_*.png)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -44,6 +44,7 @@ cat > "$TMP/config.json" <<JSON
     {"name": "Kinderzimmer", "instanz": 100, "art": "temperatur", "min": 20, "max": 24, "schritt": 0.5, "symbol": "temperatur"}
   ],
   "quellen": {
+    "evcc": "http://127.0.0.1:$P_QUELLE",
     "wpapp": "http://127.0.0.1:$P_QUELLE",
     "teslable": "http://127.0.0.1:$P_QUELLE"
   },
@@ -118,12 +119,12 @@ wd() {
   ls -l "$AUS"/wd_*.png
 }
 
-# Ansicht „Optimizer“ (Vorlagen stand_op mit erdachtem Plan, stand_op_ohne_plan: Berechnung älter als eine Stunde)
+# Ansicht „Optimizer“ (Vorlagen stand_op mit erdachtem Plan, stand_op_ohne_plan: Berechnung älter als eine Stunde); mit „au“ als au_*.png
 op() {
-  local P="${1:-op}"
-  bild "$AUS/${P}_ansicht.png" "/?vorlage=stand_op&zeige=optimizer#t=4" 0 & b0=$!
-  FENSTER=768,480 bild "$AUS/${P}_ansicht_768.png" "/?vorlage=stand_op&zeige=optimizer#t=4" 1 & b1=$!
-  bild "$AUS/${P}_ohne_plan.png" "/?vorlage=stand_op_ohne_plan&zeige=optimizer#t=4" 2 & b2=$!
+  local P="${1:-op}" A="${2:-ansicht}" O="${3:-ohne_plan}"
+  bild "$AUS/${P}_${A}.png" "/?vorlage=stand_op&zeige=optimizer#t=4" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/${P}_${A}_768.png" "/?vorlage=stand_op&zeige=optimizer#t=4" 1 & b1=$!
+  bild "$AUS/${P}_${O}.png" "/?vorlage=stand_op_ohne_plan&zeige=optimizer#t=4" 2 & b2=$!
   bild "$AUS/${P}_uebersicht.png" "/?vorlage=stand_op#t=2.6" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
   ls -l "$AUS"/"${P}"_*.png
@@ -191,6 +192,7 @@ case "${1:-alles}" in
   sch) sch ;;
   wd) wd ;;
   op) op ;;
+  au) op au optimizer optimizer_ohne_plan ;;
   schfilm) schfilm ;;
   bild) bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;

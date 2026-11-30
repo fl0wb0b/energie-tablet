@@ -570,3 +570,35 @@ test('Optimizer ohne Plan: ruhige Fassung mit Grund; Aufbau ändert sich nicht m
   const kaputt = mitOptimizer(); kaputt.detail.optimizer.reihen.h = 'x';
   assert.equal(baueDetail(kaputt, 'optimizer').gueltig, false);
 });
+
+// ---------- Autarkie in der Optimizer-Ansicht
+test('Autarkie: heute groß mit Ringbogen, Monat und Jahr, erwartet laut Plan; Netz diesen Monat; auch ohne Plan', async () => {
+  const { baueDetail, form } = await M();
+  const a = mitOptimizer();
+  Object.assign(a.detail.optimizer, { autarkie: { heute: 0.7234, monat: 0.25, jahr: 0.75, plan: 0.812 }, netz_monat: { bezug_kwh: 312.4, kosten_eur: 98.4 } });
+  const m = baueDetail(a, 'optimizer');
+  assert.equal(m.autarkie.anteil, 0.7234);
+  const w = m.werte;
+  assert.deepEqual([w.autarkieHeute.zahl, w.autarkieHeute.einheit, w.autarkieHeute.name], ['72', '%', 'Autarkie heute']);
+  assert.deepEqual([w.autarkieMonat.zahl, w.autarkieMonat.name], ['25', 'Monat']);
+  assert.deepEqual([w.autarkieJahr.zahl, w.autarkieJahr.name], ['75', 'Jahr']);
+  assert.deepEqual([w.autarkiePlan.zahl, w.autarkiePlan.name], ['81', 'erwartet laut Plan']);
+  assert.equal(m.autarkie.netz, 'Netz diesen Monat 312 kWh · 98,40 €');
+  // ohne Plan: Autarkie bleibt
+  const o = require('../src/optimizer.js').leer('evcc meldet kein Ergebnis');
+  Object.assign(o, { autarkie: { heute: 0.5, monat: null, jahr: null, plan: null }, netz_monat: { bezug_kwh: null, kosten_eur: null } });
+  const k = baueDetail(mitOptimizer(o), 'optimizer');
+  assert.equal(k.gueltig, false);
+  assert.equal(k.werte.autarkieHeute.zahl, '50');
+  assert.equal(k.werte.autarkieMonat.zahl, '–');
+  assert.equal(k.autarkie.netz, null);
+  // andere Prozentzahl, gleicher Bogen: gleicher Aufbau; anderer Bogen: neu bauen
+  const b = kopie(a); b.detail.optimizer.autarkie.monat = 0.3;
+  assert.equal(form(baueDetail(b, 'optimizer')), form(m));
+  const c = kopie(a); c.detail.optimizer.autarkie.heute = 0.4;
+  assert.notEqual(form(baueDetail(c, 'optimizer')), form(m));
+  // unsinnige Werte: Strich
+  const d = kopie(a); d.detail.optimizer.autarkie = { heute: 3, monat: -1, jahr: 'x', plan: null };
+  const md = baueDetail(d, 'optimizer');
+  assert.deepEqual([md.werte.autarkieHeute.zahl, md.werte.autarkieMonat.zahl, md.werte.autarkieJahr.zahl, md.autarkie.anteil], ['–', '–', '–', null]);
+});

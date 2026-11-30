@@ -1309,6 +1309,20 @@ function optSchaubild(o, v, T) {
   }
 }
 
+// Autarkie (Verlauf von evcc): heute groß mit kleinem Ringbogen (wie „Eigenstrom“ im Haus), daneben Monat, Jahr und erwartet laut
+// Plan kleiner, darunter „Netz diesen Monat“
+function autarkieGruppe(o, m, x, y) {
+  const n = o.reihe;
+  kleinerRing(o, x + 24, y + 20, m.autarkie.anteil, 900);
+  n.push(wert(o, ebene, x + 64, y, m.werte.autarkieHeute, { gr: 40, schluessel: 'autarkieHeute' }));
+  n.push(wert(o, ebene, x + 220, y + 8, m.werte.autarkieMonat, { gr: 30, schluessel: 'autarkieMonat' }));
+  n.push(wert(o, ebene, x + 300, y + 8, m.werte.autarkieJahr, { gr: 30, schluessel: 'autarkieJahr' }));
+  n.push(wert(o, ebene, x + 388, y + 8, m.werte.autarkiePlan, { gr: 30, schluessel: 'autarkiePlan' }));
+  const nz = lage(h('div', 'd-klein inhalt', ebene, m.autarkie.netz || ''), x + 220, y + 84);
+  o.felder.netzMonat = { text: nz };
+  n.push(nz);
+}
+
 BAU.optimizer = (o, m, T) => {
   const P = ORT.plan;
   const n = o.reihe;
@@ -1322,12 +1336,13 @@ BAU.optimizer = (o, m, T) => {
     // Kennzahlen in einer Reihe, darunter der tiefste Stand des Akkus
     [['pv', 40], ['verbrauch', 236], ['bezug', 432], ['einspeisung', 640]].forEach(([k, x]) => n.push(wert(o, ebene, x, 548, m.werte[k], { gr: 40, schluessel: k })));
     n.push(wert(o, ebene, 40, 652, m.werte.akkuTief, { gr: 40, schluessel: 'akkuTief' }));
+    autarkieGruppe(o, m, 292, 652);
     // Als Nächstes: Uhrzeit hell, Satz grau-weiß
-    n.push(lage(h('div', 'd-klein inhalt', ebene, m.naechstes.length ? 'Als Nächstes' : 'Als Nächstes: nichts Besonderes'), 860, 548));
+    n.push(lage(h('div', 'd-klein inhalt', ebene, m.naechstes.length ? 'Als Nächstes' : 'Als Nächstes: nichts Besonderes'), 880, 548));
     m.naechstes.forEach((x, i) => {
-      const z = lage(h('div', 'd-zeilenname inhalt', ebene, x.zeit), 860, 586 + i * 36);
+      const z = lage(h('div', 'd-zeilenname inhalt', ebene, x.zeit), 880, 586 + i * 36);
       z.style.fontSize = '21px';
-      const st = lage(h('div', 'd-klein inhalt', ebene, x.satz), 960, 586 + i * 36);
+      const st = lage(h('div', 'd-klein inhalt', ebene, x.satz), 978, 586 + i * 36);
       st.style.color = '#cfcfcf'; st.style.fontSize = '21px';
       n.push(z, st);
     });
@@ -1339,6 +1354,7 @@ BAU.optimizer = (o, m, T) => {
     const g = lage(h('div', 'd-klein d-mittig inhalt', ebene, m.grund), 240, 320, 800);
     g.style.lineHeight = '1.3';
     n.push(g);
+    autarkieGruppe(o, m, 395, 440);
   }
   const z = lage(h('div', 'd-meldung', ebene, m.zeile), 640, 770, 600);
   z.style.textAlign = 'right';
@@ -1449,6 +1465,7 @@ function auffrischen() {
   }
   if (o.felder.meldung && o.felder.meldung.text.textContent !== m.meldung) o.felder.meldung.text.textContent = m.meldung;
   if (o.felder.zeile && o.felder.zeile.text.textContent !== m.zeile) o.felder.zeile.text.textContent = m.zeile;
+  if (o.felder.netzMonat && m.autarkie && o.felder.netzMonat.text.textContent !== (m.autarkie.netz || '')) o.felder.netzMonat.text.textContent = m.autarkie.netz || '';
   if (o.felder.betriebsart) o.felder.betriebsart.text.firstChild.textContent = m.betriebsart;
 }
 

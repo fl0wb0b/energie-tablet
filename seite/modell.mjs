@@ -156,6 +156,9 @@ export function baue(stand) {
     // Knopf „Schalten“ oben rechts nur mit Schaltern im Stand
     schalter: Array.isArray(s.schalter) && s.schalter.some((x) => x !== null && typeof x === 'object' && typeof x.name === 'string'),
     meldung: typeof meldungen[0] === 'string' ? meldungen[0] : '',
+    // Fußzeile links: die Meldung, ohne Meldung klein „Autarkie heute 72 %“ (aus dem Verlauf von evcc)
+    fusszeile: typeof meldungen[0] === 'string' && meldungen[0] !== '' ? meldungen[0]
+      : istZahl(s.autarkie_heute) && s.autarkie_heute >= 0 && s.autarkie_heute <= 1 ? `Autarkie heute ${Math.round(s.autarkie_heute * 100)} %` : '',
   };
 }
 

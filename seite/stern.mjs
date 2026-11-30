@@ -425,7 +425,8 @@ export function zeichne(m) {
   zeichnePlan(m);
   zeichneTemperaturen(m);
   zeichneWetter(m);
-  text(S.meldung, m.meldung.length > MELDUNG_MAX ? `${m.meldung.slice(0, MELDUNG_MAX - 1)}…` : m.meldung);
+  const fuss = typeof m.fusszeile === 'string' ? m.fusszeile : m.meldung;
+  text(S.meldung, fuss.length > MELDUNG_MAX ? `${fuss.slice(0, MELDUNG_MAX - 1)}…` : fuss);
   bewege(S.T, S.stufe);
 }
 

@@ -491,6 +491,22 @@ function optimizer(stand, d) {
   const gueltig = !!o && o.gueltig === true && !!r && Array.isArray(r.h) && r.h.length > 0 && ['d', 'pv', 'verbrauch', 'bezug', 'einspeisung', 'preis_ct', 'akku_pct']
     .every((k) => Array.isArray(r[k]) && r[k].length === r.h.length);
   const m = { art: 'optimizer', titel: 'Optimizer', gueltig, grund: null, schaubild: null, naechstes: [], zeile: '', werte: {} };
+  // Autarkie aus dem Verlauf von evcc (auch ohne Plan): heute groß mit Ringbogen, Monat, Jahr, erwartet laut Plan; Netz diesen Monat
+  const au = o && istObjekt(o.autarkie) ? o.autarkie : {};
+  const anteil = (x) => (istZahl(x) && x >= 0 && x <= 1 ? x : null);
+  const pz = (x) => (anteil(x) === null ? null : String(Math.round(x * 100)));
+  const nm = o && istObjekt(o.netz_monat) ? o.netz_monat : {};
+  m.autarkie = {
+    anteil: anteil(au.heute),
+    netz: istZahl(nm.bezug_kwh) ? `Netz diesen Monat ${Math.round(nm.bezug_kwh)} kWh${istZahl(nm.kosten_eur) ? ` · ${zahl(nm.kosten_eur, 2)} €` : ''}` : null,
+  };
+  const autarkieWerte = {
+    autarkieHeute: wert(pz(au.heute), '%', 'Autarkie heute'),
+    autarkieMonat: wert(pz(au.monat), '%', 'Monat'),
+    autarkieJahr: wert(pz(au.jahr), '%', 'Jahr'),
+    autarkiePlan: wert(pz(au.plan), '%', 'erwartet laut Plan'),
+  };
+  m.werte = { ...autarkieWerte };
   if (!gueltig) {
     m.grund = o && typeof o.grund === 'string' && o.grund !== '' ? o.grund : 'evcc meldet kein Ergebnis';
     return m;
@@ -525,6 +541,7 @@ function optimizer(stand, d) {
   const kwh1 = (x) => (istZahl(x) ? zahl(x, 1) : null);
   const tief = o.akku && istObjekt(o.akku.tief) && istZahl(o.akku.tief.pct) ? o.akku.tief : null;
   m.werte = {
+    ...autarkieWerte,
     pv: wert(kwh1(k.pv_kwh), 'kWh', 'PV erwartet'),
     verbrauch: wert(kwh1(k.verbrauch_kwh), 'kWh', 'Verbrauch erwartet'),
     bezug: wert(kwh1(k.bezug_kwh), 'kWh', `Netzbezug${eur(k.kosten_eur)}`, { pfeil: '↓', pfeilFarbe: FARBE.nimmt }),
@@ -576,7 +593,7 @@ export function form(m) {
     p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
     f: [m.felder ? m.felder.join() : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true],
     zl: m.zellen === true, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => [t.name, t.art, t.regen ? t.regen.text : null]) : null,
-    og: m.art === 'optimizer' ? [m.gueltig, m.grund, m.schaubild ? [m.schaubild.hMax, m.schaubild.pv.length, m.schaubild.autos.map((a) => a.name), m.schaubild.guenstig, m.schaubild.nacht] : null, m.naechstes.map((x) => x.zeit + x.satz)] : null,
+    og: m.art === 'optimizer' ? [m.gueltig, m.grund, m.autarkie.anteil === null ? null : Math.round(m.autarkie.anteil * 100), m.autarkie.netz !== null, m.schaubild ? [m.schaubild.hMax, m.schaubild.pv.length, m.schaubild.autos.map((a) => a.name), m.schaubild.guenstig, m.schaubild.nacht] : null, m.naechstes.map((x) => x.zeit + x.satz)] : null,
     vb: m.verlauf && m.verlauf.balken ? m.verlauf.balken.liste.map((b) => [b.von, b.mm, b.p, b.schnee]) : null, vf: m.verlauf ? m.verlauf.farbig === true : null,
   });
 }
