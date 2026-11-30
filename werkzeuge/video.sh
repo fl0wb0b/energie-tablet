@@ -5,6 +5,7 @@
 # Aufruf: bash werkzeuge/video.sh            (bewegung.mp4)
 #         bash werkzeuge/video.sh laden      (auto_laedt.mp4: Übersicht mit ladendem Auto → Wallbox → zurück → Auto, 1280 × 800,
 #                                              15 Bilder je Sekunde, aus der Vorlage stand_laden; sechs Einzelbilder auto_laedt_bild1…6.png)
+#         bash werkzeuge/video.sh last <name>  (<name>.mp4: Übersicht mit der Lastfolge folge_last, 27 s, 1280 × 800, 15 Bilder je Sekunde)
 set -u
 HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AUS="${AUSGABE:-$HIER/../tablet_arbeit}"
@@ -95,6 +96,31 @@ arbeiter_laden() {
       || echo "Bild laden $i fehlgeschlagen" >&2
   done
 }
+# Film „schwankende Last“: Lastfolge folge_last (T = 7200 + t, alle 5 s ein neuer Stand), t = 0 bis 26,93 s, Übersicht.
+# Die Einzelbilder bleiben in bilder_tmp (s_000.png …), wenn BEHALTEN gesetzt ist.
+LAST_N=404
+arbeiter_last() {
+  local n="$1" i t
+  for ((i=n; i<LAST_N; i+=4)); do
+    t=$(awk -v i="$i" -v f="$FPS" 'BEGIN{printf "%.4f", i/f}')
+    "${LIMIT[@]}" firefox --headless --no-remote --profile "$AUS/ffprofil$n" --window-size 1280,800 \
+      --screenshot "$BILDER/s_$(printf %03d "$i").png" "http://127.0.0.1:$P_DIENST/?vorlage=folge_last#t=$t" >/dev/null 2>&1 \
+      || echo "Bild last $i fehlgeschlagen" >&2
+  done
+}
+if [ "$MODUS" = last ]; then
+  VIDEO="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/${2:-last}.mp4"
+  arbeiter_last 0 & PIDS+=($!)
+  arbeiter_last 1 & PIDS+=($!)
+  arbeiter_last 2 & PIDS+=($!)
+  arbeiter_last 3 & PIDS+=($!)
+  wait "${PIDS[@]: -4}"
+  echo "Bilder: $(find "$BILDER" -maxdepth 1 -name 's_*.png' | wc -l) von $LAST_N"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$BILDER/s_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -preset slow -crf 24 -movflags +faststart "$VIDEO" && ls -l "$VIDEO"
+  if [ -z "${BEHALTEN:-}" ]; then find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp -maxdepth 1 -name 's_*.png' -delete; fi
+  exit 0
+fi
 if [ "$MODUS" = laden ]; then
   VIDEO="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/auto_laedt.mp4"
   arbeiter_laden 0 & PIDS+=($!)

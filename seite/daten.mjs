@@ -4,6 +4,7 @@ import { baue, ausfall, ohneVerbindung, wartend } from './modell.mjs';
 import { aufbau, zeichne, zeigeZahlen, bewege, bewegeKopf } from './stern.mjs';
 import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from './bewegung.mjs';
 import * as Detail from './detail.mjs';
+import { istFolge, folgeZurZeit } from './folge.mjs';
 
 const ABRUF_MS = 4000;
 const SCHALTE_MS = 6000;
@@ -105,6 +106,27 @@ function zeige(stand) {
   }
   // Die offene Detailansicht läuft mit (auch „ohne Verbindung“ und „Werte werden geholt“)
   try { Detail.setzeStand(stand); } catch (e) { melde(e); }
+}
+
+// Lastfolge (nur Vorlage mit fester Zeit): das Bild, das die Seite zur Zeit T0 + festT am Tablet zeigen würde –
+// Farben, Richtung und Texte vom geltenden Stand, die Leistungen gleiten wie in gleitSchritt vom Vorgänger her
+function zeigeFolge(f) {
+  try {
+    const { T, ziel, von, anteil } = folgeZurZeit(f, festT);
+    letzterStand = ziel;
+    const m = baue(ziel);
+    zeichne(m);
+    zielModell = m;
+    gleitNach = zahlenVon(ziel);
+    gezeigt = gleitNach;
+    if (von && anteil < 1) {
+      gleitVon = zahlenVon(von);
+      gleitStart = 0;
+      gleitSchritt(anteil * GLEIT_S * 1000);
+    }
+    gleitVon = null;
+    bewege(T, 'voll');
+  } catch (e) { melde(e); }
 }
 
 // Aufrufe an die Detailansicht: ein Wurf dort hält Zeichnen, Bilderschleife und Takte nicht an
@@ -315,7 +337,10 @@ window.tabletAus = () => { if (festT !== null) return; ruhen(); };
 if (festT !== null) {
   // Standbild: ein Bild für genau diese Zeit, Stufe voll, kein Takt. Aus der Vorlage oder einmal vom Dienst, beides
   // synchron, damit das Bild beim Ladeereignis fertig ist (Firefox ohne Fenster nimmt es dann auf).
-  const fertig = (s) => { letzterStand = s; zeige(s); zeigeDiagnose(); };
+  const fertig = (s) => {
+    if (mitVorlage && istFolge(s)) zeigeFolge(s); else { letzterStand = s; zeige(s); }
+    zeigeDiagnose();
+  };
   const quelle = vorlage === null ? '/api/stand' : mitVorlage ? `/vorlage/${vorlage}.json` : null;
   if (quelle) {
     try {
