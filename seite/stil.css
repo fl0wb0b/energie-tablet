@@ -83,3 +83,14 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 .d-taste { border-radius: 50%; background: #1c1c1c; border: 2px solid #3a3a3a; }
 .d-schaltwert { text-align: center; font-weight: 700; color: #fff; white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
 .d-schein { border-radius: 50%; pointer-events: none; background: radial-gradient(closest-side, rgba(255,255,255,0.16), rgba(255,255,255,0.05) 60%, rgba(255,255,255,0) 100%); }
+.d-klein.rechts { text-align: right; }
+
+/* ---------- Wallbox: Lademodi als Flächen wie in evcc (aktiv hell, „Schnell“ aktiv in Orange), gesperrt grau */
+.d-kachel { border-radius: 14px; background: #1c1c1c; border: 2px solid #2c2c2c; color: #c8c8c8; }
+.d-kachel .d-kachelwort { left: 0; text-align: center; font-weight: 600; white-space: nowrap; }
+.d-kachel.an { background: #fff; border-color: #fff; color: #000; }
+.d-kachel.schnell { background: #f5a93b; border-color: #f5a93b; color: #000; }
+.d-kachel.unterwegs { border-color: #fff; color: #fff; }
+.d-kachel.unterwegs.orange { border-color: #f5a93b; color: #f5a93b; }
+.d-kachel.gesperrt { background: #141414; border-color: #222; color: #4e4e4e; }
+.d-kachel.gesperrt.rahmen { border-color: #5a5a5a; color: #8e8e8e; }

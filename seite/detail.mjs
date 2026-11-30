@@ -9,6 +9,7 @@
 import { FARBE, tempFarbe } from './modell.mjs';
 import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
+import * as WB from './wallboxmodell.mjs';
 import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE } from './detailmodell.mjs';
 import * as Z from './detailzusatz.mjs'; // Ansichten „Räume“ und „Abfall“ (eigene Datei)
 import { RINGLAGE, ZEILENABSTAND, wortImRing } from './ringtext.mjs';
@@ -79,6 +80,10 @@ const fehlBis = new Map();
 const tempTimer = new Map();
 let schaltTakt = 0;
 let probe = null; // nur Standbilder: {unterwegs: {name, ms}, bestaetigt: {name, ms}}
+// Wallbox: gewünschter Modus bzw. Ladeziel je „<Ladepunkt>|modus“ / „…|ziel“ {ziel, seit}, „nicht geschaltet“ bis, Zeitgeber für das Ladeziel
+const wbWunsch = new Map();
+const wbFehl = new Map();
+const wbTimer = new Map();
 
 export const verdeckt = () => !!(offen && offen.verdeckt);
 export const istOffen = () => !!offen;
@@ -118,7 +123,7 @@ export function setzeStufe(st) {
 // Ohne Bewegung zurück zur Übersicht (Bildschirm aus)
 export function zu() { aufraeumen(); }
 
-// Sender für den Bereich „Schalten“: fn(name, wert) → Promise<boolean> (Absenden bestätigt)
+// Sender für „Schalten“ und die Wallbox: fn(rumpf) → Promise<boolean> (angenommen); rumpf {name, wert} bzw. {ladepunkt, modus|ziel}
 export function setzeSender(fn) { sender = typeof fn === 'function' ? fn : null; }
 
 // ?zeige= nur, wenn die Seite eine Vorlage zeigt (die es nur mit VORLAGEN=1 gibt)
@@ -151,6 +156,12 @@ function standbild(liste, t) {
     const f = SM.modell(stand).flaechen.find((x) => x.name === probe.unterwegs.name);
     const ziel = !f ? null : f.art === 'schalter' ? (f.an ? 0 : 1) : f.art === 'temperatur' ? SM.naechster(f, null, 1) : null;
     if (ziel !== null) ausstehend.set(f.name, { ziel, seit: Date.now() });
+  }
+  // Standbild der Wallbox: &unterwegs=<Ladepunkt>@<s> wünscht „Schnell“ (oder „Sonne“, wenn schon „Schnell“)
+  if (w.art === 'wallbox' && probe && probe.unterwegs) {
+    const m = baueDetail(stand, 'wallbox');
+    const p = m ? m.punkte.find((x) => x.name === probe.unterwegs.name) : null;
+    if (p && p.steuerung) wbWunsch.set(wbSchl(p.name, 'modus'), { ziel: p.steuerung.aktiv === 'now' ? 'pv' : 'now', seit: Date.now() });
   }
   const o = oeffne(w.art, w.arg, true);
   if (!o) return;
@@ -708,9 +719,12 @@ BAU.wallbox = (o, m, T) => {
   const n = o.reihe;
   n.push(wert(o, ebene, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 }));
   n.push(wert(o, ebene, MIT.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
-  // Je Ladepunkt eine Zeile: Name und Zustand, darunter Leistung, Auto, Modus; dann diese Ladung und heute
+  // Je Ladepunkt eine Zeile: Name und Zustand, darunter Leistung, Auto, Modus; dann diese Ladung und heute.
+  // Mit Steuerung (quellen.evcc im Dienst): statt des Modus-Worts das Ladeziel mit „−“/„+“ und darunter die Reihe der Lademodi
   const X = 572; const Y0 = 112; const Hges = 600;
   const zeile = m.punkte.length ? Math.min(300, Hges / m.punkte.length) : 0;
+  o.m = m;
+  o.wb = [];
   m.punkte.forEach((p, i) => {
     const y = Y0 + i * zeile;
     if (i > 0) { const st = lage(h('div', 'd-strich', ebene), X, y - 22, 1240 - X); o.aus.push(st); blendeEin(o, st, 420, 400); }
@@ -720,14 +734,171 @@ BAU.wallbox = (o, m, T) => {
     const k = (x) => `p${i}.${x}`;
     n.push(wert(o, ebene, X, y + 58, p.werte.leistung, { gr: 44, schluessel: k('leistung') }));
     n.push(wert(o, ebene, X + 236, y + 64, p.werte.auto, { gr: 34, schluessel: k('auto') }));
-    n.push(wert(o, ebene, X + 470, y + 64, p.werte.modus, { gr: 34, schluessel: k('modus') }));
-    if (zeile >= 240) {
-      n.push(wert(o, ebene, X, y + 160, p.werte.ladung, { gr: 34, schluessel: k('ladung') }));
-      n.push(wert(o, ebene, X + 236, y + 160, p.werte.heute, { gr: 34, schluessel: k('heute') }));
+    const st = p.steuerung;
+    if (!st) {
+      o.wb.push(null);
+      n.push(wert(o, ebene, X + 470, y + 64, p.werte.modus, { gr: 34, schluessel: k('modus') }));
+      if (zeile >= 240) {
+        n.push(wert(o, ebene, X, y + 160, p.werte.ladung, { gr: 34, schluessel: k('ladung') }));
+        n.push(wert(o, ebene, X + 236, y + 160, p.werte.heute, { gr: 34, schluessel: k('heute') }));
+      }
+      return;
     }
+    // Ladeziel: Wert groß in der Mitte, „−“ und „+“ daneben (84 px); nur mit angestecktem Auto, das einen Ladestand meldet
+    let ziel = null;
+    if (st.ziel !== null) {
+      const ZX = 1100; const ZY = y + 86;
+      const minus = wbTaste(o, ZX - 98, ZY, false, i);
+      const plus = wbTaste(o, ZX + 98, ZY, true, i);
+      const blk = wert(o, ebene, ZX, ZY - 22, { zahl: String(st.ziel), einheit: '%', name: 'Ladeziel', grau: false }, { gr: 44, ausr: 'mitte', breite: 112 });
+      n.push(blk);
+      ziel = { minus, plus, zl: blk.firstChild };
+    }
+    // Lademodi als Reihe aus Flächen (84 px hoch); ein Tipp schaltet sofort
+    const L = WB.kacheln(st.modi.length);
+    const flaechen = st.modi.map((mo, j) => {
+      const f = lage(h('div', 'd-kachel inhalt', ebene), L[j].x, y + 150, L[j].w, WB.REIHE.H);
+      f.dataset.tat = 'modus';
+      f.dataset.nr = String(i);
+      f.dataset.modus = mo;
+      const px = 22;
+      const z = WB.zeilen(WB.WORT[mo], L[j].w, px);
+      const LH = 26;
+      const t = lage(h('div', 'd-kachelwort', f), 0, Math.round((WB.REIHE.H - 4 - z.length * LH) / 2), L[j].w - 4);
+      z.forEach((zz) => { const d = h('div', '', t, zz); d.style.position = 'static'; d.style.lineHeight = `${LH}px`; });
+      t.style.fontSize = `${px}px`;
+      n.push(f);
+      return { modus: mo, el: f, wort: t, pulsA: null };
+    });
+    const fuss = lage(h('div', 'd-klein inhalt', ebene, p.fuss), X, y + 252);
+    const status = lage(h('div', 'd-klein rechts inhalt', ebene, ''), 1240 - 320, y + 252, 320);
+    status.style.textAlign = 'right';
+    n.push(fuss, status);
+    o.wb.push({ name: p.name, flaechen, ziel, fuss, status });
   });
+  wbZeige(o);
   return { ursprung: K };
 };
+
+// ---------- Wallbox steuern: Lademodus und Ladeziel (wallboxmodell.mjs). Ein Tipp schaltet sofort; die Fläche zeigt den
+// gewünschten Modus „unterwegs“ (pulsiert, nur opacity), bis der Stand ihn bestätigt; nach 5 s ohne Bestätigung „nicht geschaltet“.
+function wbTaste(o, x, y, plus, nr) {
+  const t = lage(h('div', 'inhalt', ebene), x - WB.TASTE_R, y - WB.TASTE_R, 2 * WB.TASTE_R, 2 * WB.TASTE_R);
+  t.dataset.tat = plus ? 'ziel-plus' : 'ziel-minus';
+  t.dataset.nr = String(nr);
+  const innen = lage(h('div', 'd-taste', t), 0, 0, 2 * WB.TASTE_R, 2 * WB.TASTE_R);
+  const sv = lage(s('svg', { viewBox: '-12 -12 24 24', width: 30, height: 30 }, innen), WB.TASTE_R - 17, WB.TASTE_R - 17);
+  s('line', { x1: -8, y1: 0, x2: 8, y2: 0, stroke: WEISS, 'stroke-width': 2.6, 'stroke-linecap': 'round' }, sv);
+  if (plus) s('line', { x1: 0, y1: -8, x2: 0, y2: 8, stroke: WEISS, 'stroke-width': 2.6, 'stroke-linecap': 'round' }, sv);
+  o.reihe.push(t);
+  return innen;
+}
+
+const wbSchl = (name, art) => `${name}|${art}`;
+function wbAnzeige(p) {
+  const jetzt = Date.now();
+  return WB.anzeige(p.steuerung, { modus: wbWunsch.get(wbSchl(p.name, 'modus')) || null, ziel: wbWunsch.get(wbSchl(p.name, 'ziel')) || null },
+    { modus: wbFehl.get(wbSchl(p.name, 'modus')), ziel: wbFehl.get(wbSchl(p.name, 'ziel')) }, jetzt);
+}
+
+// Zustand aller Flächen aus Stand und Wünschen setzen (ohne Neubau)
+function wbZeige(o) {
+  if (!o || o.art !== 'wallbox' || !o.m || !o.wb) return;
+  o.m.punkte.forEach((p, i) => {
+    const w = o.wb[i];
+    if (!w || !p.steuerung || w.name !== p.name) return;
+    const a = wbAnzeige(p);
+    a.flaechen.forEach((f, j) => {
+      const fl = w.flaechen[j];
+      if (!fl || fl.modus !== f.modus) return;
+      // unterwegs: nur der Rand (und das Wort) in der Zielfarbe, pulsierend; bestätigt: ganz gefüllt
+      const art = f.unterwegs ? ` unterwegs${f.modus === 'now' ? ' orange' : ''}` : f.orange ? ' schnell' : f.an ? ' an' : '';
+      fl.el.className = `d-kachel inhalt${art}${a.bedienbar ? '' : ' gesperrt'}${f.rahmen ? ' rahmen' : ''}`;
+      if (f.unterwegs && !fl.pulsA) {
+        if (o.still || stufe === 'aus') fl.el.style.opacity = '0.6';
+        else {
+          const versatz = o.gefroren && probe && probe.unterwegs && probe.unterwegs.name === p.name ? probe.unterwegs.ms : 0;
+          fl.pulsA = fl.el.animate([{ opacity: 0.45 }, { opacity: 0.85 }, { opacity: 0.45 }], { duration: 1400, delay: versatz, iterations: Infinity, easing: 'ease-in-out', fill: 'both' });
+          if (o.gefroren) o.anims.push(fl.pulsA);
+          o.schleifen.push({ el: fl.el, a: fl.pulsA, art: 'fluss', ruhend: () => { fl.el.style.opacity = '0.6'; } });
+        }
+      } else if (!f.unterwegs) {
+        if (fl.pulsA) { fl.pulsA.cancel(); fl.pulsA = null; }
+        if (fl.el.style.opacity === '0.6') fl.el.style.opacity = '';
+      }
+    });
+    const text = !a.bedienbar ? 'gesperrt' : a.status;
+    if (w.status.textContent !== text) w.status.textContent = text;
+    w.status.style.color = a.fehl ? WEISS : GRAU;
+    if (w.fuss.textContent !== p.fuss) w.fuss.textContent = p.fuss;
+    if (w.ziel && a.ziel) {
+      fuelleZahl(w.ziel.zl, { zahl: a.ziel.text, einheit: '%', grau: !a.bedienbar || a.ziel.unterwegs });
+      w.ziel.minus.style.opacity = a.ziel.minus ? '' : '0.3';
+      w.ziel.plus.style.opacity = a.ziel.plus ? '' : '0.3';
+    }
+  });
+}
+
+// Wünsche prüfen: bestätigt → fertig; nach 5 s ohne Bestätigung → „nicht geschaltet“
+function wbPruefe() {
+  const jetzt = Date.now();
+  const m = stand ? baueDetail(stand, 'wallbox') : null;
+  const punkte = m ? m.punkte : [];
+  for (const [schl, a] of [...wbWunsch]) {
+    const [name, art] = schl.split('|');
+    const p = punkte.find((x) => x.name === name);
+    if (!p || !p.steuerung || p.steuerung.gesperrt) { wbWunsch.delete(schl); continue; }
+    if (WB.bestaetigt(p.steuerung, art, a)) wbWunsch.delete(schl);
+    else if (jetzt - a.seit >= WB.UNTERWEGS_MS && !wbTimer.has(schl)) { wbWunsch.delete(schl); wbFehl.set(schl, jetzt + WB.FEHL_MS); }
+  }
+  for (const [schl, bis] of [...wbFehl]) if (jetzt >= bis) wbFehl.delete(schl);
+  if (offen && offen.art === 'wallbox' && !offen.zu) wbZeige(offen);
+}
+
+function wbSende(schl, rumpf) {
+  const fehl = () => { wbWunsch.delete(schl); wbFehl.set(schl, Date.now() + WB.FEHL_MS); wbPruefe(); };
+  if (!sender) { fehl(); return; }
+  let p;
+  try { p = Promise.resolve(sender(rumpf)); } catch { p = Promise.resolve(false); }
+  p.then((ok) => { if (ok !== true) fehl(); else wbPruefe(); }, fehl);
+}
+
+// Tipp auf eine Fläche („modus“) oder auf „−“/„+“ beim Ladeziel
+function wbTipp(tat, nr, modus) {
+  const o = offen;
+  if (!o || o.art !== 'wallbox' || !o.m) return;
+  const p = o.m.punkte[nr];
+  const st = p && p.steuerung;
+  if (!st || !wbAnzeige(p).bedienbar) return; // gesperrt: evcc alt oder Ladepunkt nicht eindeutig
+  const jetzt = Date.now();
+  if (tat === 'modus') {
+    if (!st.modi.includes(modus)) return;
+    const schl = wbSchl(p.name, 'modus');
+    const offenerWunsch = wbWunsch.get(schl);
+    if (modus === st.aktiv && !offenerWunsch) return; // schon aktiv
+    wbFehl.delete(schl);
+    wbWunsch.set(schl, { ziel: modus, seit: jetzt });
+    wbZeige(o);
+    wbSende(schl, { ladepunkt: p.name, modus });
+  } else if ((tat === 'ziel-minus' || tat === 'ziel-plus') && st.ziel !== null) {
+    const schl = wbSchl(p.name, 'ziel');
+    const a = wbWunsch.get(schl);
+    const z = WB.naechstesZiel(a ? a.ziel : st.ziel, tat === 'ziel-plus' ? 1 : -1);
+    if (z === null) return;
+    wbFehl.delete(schl);
+    wbWunsch.set(schl, { ziel: z, seit: jetzt });
+    wbZeige(o);
+    // mehrere Tipps hintereinander: nur der letzte Wert geht hinaus (600 ms nach dem letzten Tipp)
+    clearTimeout(wbTimer.get(schl));
+    wbTimer.set(schl, setTimeout(() => {
+      wbTimer.delete(schl);
+      const w = wbWunsch.get(schl);
+      if (!w) return;
+      w.seit = Date.now();
+      wbSende(schl, { ladepunkt: p.name, ziel: w.ziel });
+    }, 600));
+  }
+}
 
 BAU.haus = (o, m, T) => {
   const K = T.knoten.haus;
@@ -1032,7 +1203,7 @@ function sendeSchalter(name, wert) {
   const fehl = () => { ausstehend.delete(name); fehlBis.set(name, Date.now() + SM.FEHL_MS); pruefeAusstehend(); };
   if (!sender) { fehl(); return; }
   let p;
-  try { p = Promise.resolve(sender(name, wert)); } catch { p = Promise.resolve(false); }
+  try { p = Promise.resolve(sender({ name, wert })); } catch { p = Promise.resolve(false); }
   p.then((ok) => { if (ok !== true) fehl(); else pruefeAusstehend(); }, fehl);
 }
 
@@ -1450,6 +1621,7 @@ function oeffne(art, arg, gefroren) {
     if (o.knopf) o.knopf.setAttribute('stroke', WEISS);
     if (!gefroren) { clearInterval(schaltTakt); schaltTakt = setInterval(pruefeAusstehend, 250); }
   }
+  if (art === 'wallbox' && !gefroren && m.punkte.some((p) => p.steuerung)) { clearInterval(schaltTakt); schaltTakt = setInterval(wbPruefe, 250); }
   uebersicht.style.transformOrigin = `${bau.ursprung.x.toFixed(0)}px ${bau.ursprung.y.toFixed(0)}px`;
   umkehrbar(o, uebersicht, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0.25, transform: 'scale(0.95)', offset: 0.4 }, { opacity: 0, transform: 'scale(0.9)' }],
     { duration: 520, easing: 'cubic-bezier(.3,.6,.3,1)' });
@@ -1479,6 +1651,7 @@ function auffrischen() {
     o.umkehr.push({ el: uebersicht, frames: [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.9)' }] });
     return;
   }
+  if (o.art === 'wallbox') { o.m = m; wbPruefe(); }
   if (o.art === 'schalten') {
     o.m = m;
     pruefeAusstehend();
@@ -1601,8 +1774,9 @@ buehne.addEventListener('pointerup', (e) => {
   if (offen) {
     if (!offen.bereit || offen.zu) return;
     const ziel = e.target instanceof Element ? e.target : null;
-    const tat = offen.art === 'schalten' && ziel ? ziel.closest('[data-tat]') : null;
-    if (tat) { schaltTipp(tat.dataset.tat, Number(tat.dataset.nr)); return; }
+    const tat = (offen.art === 'schalten' || offen.art === 'wallbox') && ziel ? ziel.closest('[data-tat]') : null;
+    if (tat && offen.art === 'schalten') { schaltTipp(tat.dataset.tat, Number(tat.dataset.nr)); return; }
+    if (tat) { wbTipp(tat.dataset.tat, Number(tat.dataset.nr), tat.dataset.modus); return; }
     const zurueck = ziel && ziel.closest('.d-zurueck');
     const inhalt = ziel && ziel.closest('.inhalt');
     if (zurueck || !inhalt) schliesse(false);

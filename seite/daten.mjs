@@ -1,11 +1,12 @@
 // Holt den Stand, baut das Modell, zeichnet und taktet die Bewegung. Kein Abruf in den anderen Modulen.
-// Einziger Schreibweg: schalte(name, wert) → POST /api/schalte (für den Bereich „Schalten“ in detail.mjs).
+// Einziger Schreibweg der Seite: schalte(rumpf) → POST /api/schalte (Bereich „Schalten“ und Wallbox-Ansicht in detail.mjs).
 import { baue, ausfall, ohneVerbindung, wartend } from './modell.mjs';
 import { aufbau, zeichne, zeigeZahlen, bewege, bewegeKopf } from './stern.mjs';
 import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from './bewegung.mjs';
 import * as Detail from './detail.mjs';
 
 const ABRUF_MS = 4000;
+const SCHALTE_MS = 6000;
 const LUECKE_MS = 5000; // länger zwischen zwei Bildern: Tablet war aus
 const SCHONZEIT_MS = 3000; // so lange nach Laden/Aufwachen zählen die Bilder je Sekunde nicht
 const VORLAGE = /^[a-z0-9_]{1,40}$/;
@@ -159,14 +160,15 @@ async function runde(erzwingen) {
   }
 }
 
-// Schalten: Name und Wert an den Dienst; er entscheidet, was an die Anlage geht. Danach den Stand bald neu holen,
-// damit die Bestätigung schnell da ist (die Fläche wartet höchstens 5 s). Ergebnis: Absenden bestätigt ja/nein.
-async function schalte(name, wert) {
+// Schalten: der Rumpf ({name, wert} für die Venus, {ladepunkt, modus|ziel} für die Wallbox) an den Dienst; er entscheidet,
+// was an die Anlage bzw. an evcc geht. Danach den Stand bald neu holen, damit die Bestätigung schnell da ist (die Fläche
+// wartet höchstens 5 s). Ergebnis: angenommen ja/nein. Frist 6 s (der Dienst wartet bis 4 s auf evcc).
+async function schalte(rumpf) {
   if (festT !== null || ruht) return false;
   const ctl = new AbortController();
-  const frist = setTimeout(() => ctl.abort(), ABRUF_MS);
+  const frist = setTimeout(() => ctl.abort(), SCHALTE_MS);
   try {
-    const antwort = await fetch('/api/schalte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, wert }), cache: 'no-store', signal: ctl.signal });
+    const antwort = await fetch('/api/schalte', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(rumpf), cache: 'no-store', signal: ctl.signal });
     if (antwort.ok) for (const ms of [300, 1000, 2000, 3500]) setTimeout(() => { if (!ruht) runde(true); }, ms);
     return antwort.ok;
   } catch { return false; } finally { clearTimeout(frist); }

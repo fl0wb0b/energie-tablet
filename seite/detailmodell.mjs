@@ -4,6 +4,7 @@
 // entlädt = Orange mit Pfeil nach unten.
 import { FARBE, zahl, baue as baueUebersicht, wetter as wetterKopf, wmo, tempFarbe } from './modell.mjs';
 import { ringWort } from './ringtext.mjs';
+import { steuerung as wallboxSteuerung } from './wallboxmodell.mjs';
 
 export const STRICH = '–';
 export const ARTEN = ['auto', 'speicher', 'wp', 'pv', 'netz', 'wallbox', 'haus', 'wetter', 'optimizer'];
@@ -254,6 +255,9 @@ function wallbox(stand, d) {
         ladung: wert(kwh(x.ladung_wh), 'kWh', 'diese Ladung'),
         heute: wert(kwh(x.heute_wh), 'kWh', 'heute'),
       },
+      // Lademodus und Ladeziel (nur mit quellen.evcc im Dienst): wallboxmodell.mjs
+      steuerung: wallboxSteuerung(x),
+      fuss: `diese Ladung ${kwh(x.ladung_wh) === null ? STRICH : `${kwh(x.ladung_wh)} kWh`} · heute ${kwh(x.heute_wh) === null ? STRICH : `${kwh(x.heute_wh)} kWh`}`,
     })),
   };
 }
@@ -593,7 +597,7 @@ export function form(m) {
   return JSON.stringify({
     a: m.art, r: m.ring ? [m.ring.zustand, m.ring.richtung] : null, b: m.bogen ? [Math.round(m.bogen.anteil * 100), m.bogen.farbe] : null, v,
     z: m.zustand ? m.zustand.text : null, ba: m.balken || null, s: m.sonne === undefined ? null : m.sonne === null ? null : Math.round(m.sonne * 100),
-    p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
+    p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text, x.steuerung ? [x.steuerung.modi.join(), x.steuerung.gesperrt, x.steuerung.ziel !== null] : null]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
     f: [m.felder ? m.felder.join() : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true],
     zl: m.zellen === true, wr: m.wortRing ? [m.wortRing.zeilen.length, m.wortRing.schriftPx, m.wortRing.hoch] : null, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => [t.name, t.art, t.regen ? t.regen.text : null]) : null,
     og: m.art === 'optimizer' ? [m.gueltig, m.grund, m.autarkie.anteil === null ? null : Math.round(m.autarkie.anteil * 100), m.autarkie.netz !== null, m.schaubild ? [m.schaubild.hMax, m.schaubild.pv.length, m.schaubild.autos.map((a) => a.name), m.schaubild.guenstig, m.schaubild.nacht] : null, m.naechstes.map((x) => x.zeit + x.satz)] : null,
