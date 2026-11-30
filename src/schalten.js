@@ -23,9 +23,8 @@ const SYMBOLE = Object.freeze(['klingel', 'schloss', 'boost', 'temperatur']);
 const VORNE = ['switch', null, 'SwitchableOutput', 'output_1'];
 const TASTER_MS = 500; // Taster: gedrückt (1), nach so vielen ms losgelassen (0)
 const ALT_MS = 120000; // so lange ohne Nachricht von der Venus: alt
-const BREMSE_EINZELN_MS = 500; // je Schalter höchstens ein Befehl in dieser Zeit
-const BREMSE_ANZAHL = 30; // insgesamt höchstens so viele Befehle …
-const BREMSE_FENSTER_MS = 60000; // … in dieser Zeit
+// Bremse (src/bremse.js): je Schalter 500 ms, insgesamt 30 je 60 s, gemeinsam mit Wallbox und Geräten, wenn der Sammler sie übergibt
+const bremseModul = require('./bremse.js');
 
 const istZahl = (x) => typeof x === 'number' && Number.isFinite(x);
 const eintrag = (schalter, i) => (Array.isArray(schalter) ? schalter.find((s) => s && s.instanz === i) : undefined);
@@ -77,8 +76,10 @@ function wertAus(text) {
   return o !== null && typeof o === 'object' && !Array.isArray(o) ? o.value : undefined;
 }
 
-// erstelle({schalter, log}) → {themen, nachricht, leere, bereit, lage, keepalive, darfSenden, befehl, buche, loslassen}
-function erstelle({ schalter, log }) {
+// erstelle({schalter, log, bremse}) → {themen, nachricht, leere, bereit, lage, keepalive, darfSenden, befehl, buche, loslassen}
+function erstelle({ schalter, log, bremse }) {
+  const br = bremse && typeof bremse.frei === 'function' && typeof bremse.buche === 'function' ? bremse : bremseModul.erstelle();
+  const schl = (name) => `schalter:${name}`;
   const liste = Array.isArray(schalter) ? schalter : [];
   const ende = (i, rest) => `N/+/switch/${i}/SwitchableOutput/output_1/${rest}`;
   const themen = ['N/+/system/0/Serial'];
@@ -89,9 +90,7 @@ function erstelle({ schalter, log }) {
   let kennung = null;
   let werte = {};
   let zeit = null;
-  let zuletzt = new Map(); // je Name: Zeit des letzten gesendeten Befehls
   let zweite = false; // „zweite Kennung“ in dieser Verbindung schon gemeldet
-  let befehle = []; // Zeiten der Befehle im Fenster
 
   const leerWert = () => ({ an: null, wert: null, min: null, max: null });
   const grenzen = (i) => { const w = werte[i]; return w ? { min: w.min, max: w.max } : null; };
@@ -163,17 +162,13 @@ function erstelle({ schalter, log }) {
       spaeter = [[`${vorne}/State`, AUS]];
     } else sofort = [[`${vorne}/State`, w === 1 ? AN : AUS]];
     // Bremse prüfen; der Platz wird erst mit buche() verbraucht, wenn wirklich gesendet wurde
-    befehle = befehle.filter((z) => jetztMs - z < BREMSE_FENSTER_MS);
-    const z = zuletzt.get(name);
-    if (istZahl(z) && jetztMs - z < BREMSE_EINZELN_MS) return nein(429);
-    if (befehle.length >= BREMSE_ANZAHL) return nein(429);
+    if (!br.frei(schl(cfg.name), jetztMs)) return nein(429);
     return { status: 200, name: cfg.name, wert: w, sofort, spaeter };
   }
 
   // Der Befehl ist wirklich hinausgegangen: Bremse verbuchen
   function buche(name, jetztMs) {
-    zuletzt.set(name, jetztMs);
-    befehle.push(jetztMs);
+    br.buche(schl(name), jetztMs);
   }
 
   // Befehl zum Loslassen eines Tasters mit der gelernten Kennung (sonst null)
