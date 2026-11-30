@@ -329,6 +329,47 @@ function auto(stand, d, name) {
   };
 }
 
+// ---------- Überschrift und Marken eines Verlaufs
+// Die Überschrift steht in einer eigenen Zeile (Oberkante y, Höhe h) über dem Zeichenfeld; darunter bleibt luft frei.
+// Marken (höchster, tiefster Wert) beginnen frühestens bei oben und berühren die Überschrift deshalb nie.
+export const VERLAUF_KOPF = Object.freeze({ y: 104, h: 24, luft: 10, oben: 138 });
+// Fläche, in der Marken stehen dürfen (Bühnenmaße): seitlich knapp über das Zeichenfeld, oben genau unter der Überschrift
+// (nicht mehr nach der Lage des Zeichenfelds: liegt es tiefer, bleibt oben trotzdem der Platz bis zur Überschrift)
+export function markenRahmen({ X, Y, W, H, unten = 0 }) {
+  return { x0: X - 4, x1: X + W + 18, y0: VERLAUF_KOPF.oben, y1: Y + H + unten + 44 };
+}
+// Platz für eine Marke der Größe w × hh am Punkt (px, py): über der Kurve (Liste von [x, y]), nicht auf belegten Kästen
+// (Zeitmarken unten) und innerhalb des Rahmens; nimmt den Platz, der dem Punkt am nächsten liegt. Ohne Platz (selten, etwa zwei
+// Marken dicht beisammen): ganz oben im Rahmen, also immer unter der Überschrift. Ergebnis {box, notfall}.
+export function markenPlatz({ w, hh, px, py, kurve, belegt, rahmen }) {
+  const RAND = 12;
+  let wahl = null; let best = Infinity;
+  for (let x0 = px - w - 160; x0 <= px + 160; x0 += 8) {
+    const x1 = x0 + w;
+    if (x0 < rahmen.x0 || x1 > rahmen.x1) continue;
+    // höchster Punkt der Kurve unter dem Kasten (mit Rand)
+    let oben = Infinity;
+    for (const [x, y] of kurve) if (x >= x0 - RAND && x <= x1 + RAND && y < oben) oben = y;
+    const y0 = Math.min(oben - RAND - hh, py - 18 - hh);
+    if (y0 < rahmen.y0) continue;
+    const box = { x0, x1, y0, y1: y0 + hh };
+    if (belegt.some((q) => q.x0 < box.x1 && q.x1 > box.x0 && q.y0 < box.y1 && q.y1 > box.y0)) continue;
+    const d = Math.hypot((x0 + x1) / 2 - px, box.y1 - py);
+    if (d < best) { best = d; wahl = box; }
+  }
+  if (wahl) return { box: wahl, notfall: false };
+  // kein Platz über der Kurve: oben im Rahmen (unter der Überschrift), möglichst nah am Punkt und nicht auf einer anderen Marke
+  best = Infinity;
+  for (let x0 = rahmen.x0; x0 + w <= rahmen.x1; x0 += 8) {
+    const box = { x0, x1: x0 + w, y0: rahmen.y0, y1: rahmen.y0 + hh };
+    if (belegt.some((q) => q.x0 < box.x1 && q.x1 > box.x0 && q.y0 < box.y1 && q.y1 > box.y0)) continue;
+    const d = Math.abs((x0 + w / 2) - px);
+    if (d < best) { best = d; wahl = box; }
+  }
+  if (!wahl) { const x0 = Math.max(rahmen.x0, Math.min(rahmen.x1 - w, px - w / 2)); wahl = { x0, x1: x0 + w, y0: rahmen.y0, y1: rahmen.y0 + hh }; }
+  return { box: wahl, notfall: true };
+}
+
 // ---------- Wetter
 // Achse der Temperatur: Schritt aus 1-2-5, höchstens fünf Abschnitte, unten bis unter den tiefsten Wert, oben Luft
 // (45 % der Spanne) über dem höchsten, damit die Beschriftung über der Kurve Platz hat

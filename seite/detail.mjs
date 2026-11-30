@@ -10,7 +10,7 @@ import { FARBE, tempFarbe } from './modell.mjs';
 import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
 import * as WB from './wallboxmodell.mjs';
-import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE } from './detailmodell.mjs';
+import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE, VERLAUF_KOPF, markenRahmen, markenPlatz } from './detailmodell.mjs';
 import * as Z from './detailzusatz.mjs'; // Ansichten „Räume“ und „Abfall“ (eigene Datei)
 import { RINGLAGE, ZEILENABSTAND, wortImRing } from './ringtext.mjs';
 
@@ -468,23 +468,7 @@ function heldRing(o, id, K, cx, cy, R, ring, icon, mitSpur, hoch = 0) {
 // noch Fläche noch andere Beschriftungen berührt; unter den möglichen Lagen die nächste am Punkt.
 function platziere(blk, px, py, kurve, belegt, rahmen) {
   const w = blk.offsetWidth + 8; const hh = blk.offsetHeight + 4;
-  const RAND = 12;
-  let wahl = null; let best = Infinity;
-  for (let x0 = px - w - 160; x0 <= px + 160; x0 += 8) {
-    const x1 = x0 + w;
-    if (x0 < rahmen.x0 || x1 > rahmen.x1) continue;
-    // höchster Punkt der Kurve unter dem Kasten (mit Rand)
-    let oben = Infinity;
-    for (const [x, y] of kurve) if (x >= x0 - RAND && x <= x1 + RAND && y < oben) oben = y;
-    const y0 = Math.min(oben - RAND - hh, py - 18 - hh);
-    if (y0 < rahmen.y0) continue;
-    const box = { x0, x1, y0, y1: y0 + hh };
-    if (belegt.some((q) => q.x0 < box.x1 && q.x1 > box.x0 && q.y0 < box.y1 && q.y1 > box.y0)) continue;
-    const d = Math.hypot((x0 + x1) / 2 - px, box.y1 - py);
-    if (d < best) { best = d; wahl = box; }
-  }
-  // Notfall (kommt wegen der Luft über dem höchsten Wert nicht vor): ganz oben über dem Punkt
-  if (!wahl) { const x0 = Math.max(rahmen.x0, Math.min(rahmen.x1 - w, px - w / 2)); wahl = { x0, x1: x0 + w, y0: rahmen.y0, y1: rahmen.y0 + hh }; }
+  const { box: wahl } = markenPlatz({ w, hh, px, py, kurve, belegt, rahmen });
   blk.style.left = `${wahl.x0 + 4}px`; blk.style.top = `${wahl.y0 + 2}px`; blk.style.width = `${w - 8}px`;
   const mitte = (wahl.x0 + wahl.x1) / 2;
   blk.classList.add(Math.abs(mitte - px) < w / 4 ? 'mitte' : mitte < px ? 'rechts' : 'x');
@@ -502,7 +486,7 @@ function bezier([x1, y1, x2, y2]) {
 // unten: zusätzliche Höhe unter der Kurve (Wetter: Niederschlag als Balken, v.balken); v.farbig (Wetter): Linie und Fläche
 // farbig nach dem Wert (true) bzw. grau (false); ohne Angabe weiß wie bisher
 function verlauf(o, v, { X, Y, W, H, titelX = X - 72, unten = 0 }) {
-  const titel = lage(h('div', 'd-klein', ebene, v.titel), titelX, 104);
+  const titel = lage(h('div', 'd-klein', ebene, v.titel), titelX, VERLAUF_KOPF.y);
   auf(o, titel, 240, 10);
   // Achse von ymin (Vorgabe 0) bis ymax; Marken [h, Text, Linie]: ohne Text keine Beschriftung, Linie false ohne Linie
   const y0 = typeof v.ymin === 'number' ? v.ymin : 0;
@@ -612,7 +596,8 @@ function verlauf(o, v, { X, Y, W, H, titelX = X - 72, unten = 0 }) {
   o.aus.push(stift);
   const zeit = bezier(ZEICHNEN);
   const wann = (x) => START + DAUER * zeit((x - (X - RAND)) / FW);
-  const rahmen = { x0: X - 4, x1: X + W + 18, y0: Y - 38, y1: Y + H + 44 };
+  // Marken beginnen frühestens unter der Überschrift (eigene Zeile über dem Zeichenfeld)
+  const rahmen = markenRahmen({ X, Y, W, H, unten });
   for (const b of v.beschriftungen) {
     const [px, py] = pb[b.i];
     const pk = lage(h('div', 'd-punktmarke', ebene), px, py);
@@ -1097,6 +1082,8 @@ function taste(o, x, y, plus, nr) {
   return innen;
 }
 
+// Schloss „nur Anzeige“: Mitte als Teil des Ringdurchmessers (rechts oben außen am Ring), Größe in px
+const SCHLOSS = { x: 0.93, y: 0.07, b: 11, h: 15 };
 BAU.schalten = (o, m) => {
   const L = SM.lage(m.flaechen);
   if (!Number.isInteger(o.seite) || o.seite < 0 || o.seite >= L.seiten) o.seite = 0;
@@ -1120,10 +1107,10 @@ BAU.schalten = (o, m) => {
     if (!p || p.seite !== seite) { o.flaechen.push(null); return; }
     const D = (2 * p.R * 60) / 54;
     // Licht hinter einem eingeschalteten Ring (Licht: warmes Weiß)
-    const hof = lage(h('div', `d-schein${f.art === 'licht' ? ' warm' : ''}`, ebene), p.cx - D * 0.78, p.cy - D * 0.78, D * 1.56, D * 1.56);
+    const hof = lage(h('div', `d-schein${f.art === 'licht' || f.art === 'ansicht' ? ' warm' : ''}`, ebene), p.cx - D * 0.78, p.cy - D * 0.78, D * 1.56, D * 1.56);
     hof.style.opacity = '0';
     const box = lage(h('div', 'd-held inhalt', ebene), p.cx - D / 2, p.cy - D / 2, D, D);
-    if (f.art !== 'anzeige') { box.dataset.tat = 'tippe'; box.dataset.nr = String(i); } // nur lesen: nicht bedienbar
+    if (f.art !== 'anzeige' && f.art !== 'ansicht') { box.dataset.tat = 'tippe'; box.dataset.nr = String(i); } // nur lesen: nicht bedienbar
     const puls = lage(h('div', '', box), 0, 0, D, D);
     const sv = lage(s('svg', { viewBox: '-60 -60 120 120', width: D, height: D }, puls), 0, 0);
     s('circle', { r: 54, fill: FL }, sv);
@@ -1135,6 +1122,13 @@ BAU.schalten = (o, m) => {
     const isv = lage(s('svg', { viewBox: '-24 -24 48 48', width: IS, height: IS }, puls), D / 2 - IS / 2, mitWert ? D * 0.15 : D / 2 - IS / 2);
     const sym = s('g', { fill: 'none', stroke: 'currentColor', 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, isv);
     schaltSymbol(f.symbol, sym);
+    // nur Anzeige (ohne Messung): kleines Schloss im Linienstil, grau, rechts oben am Ring (nicht im pulsierenden Teil)
+    if (f.art === 'ansicht') {
+      const sh = lage(s('svg', { viewBox: '-14 -19 28 38', width: SCHLOSS.b, height: SCHLOSS.h }, box), D * SCHLOSS.x - SCHLOSS.b / 2, D * SCHLOSS.y - SCHLOSS.h / 2);
+      sh.style.color = GRAU;
+      const sg = s('g', { fill: 'none', stroke: 'currentColor', 'stroke-width': 3.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, sh);
+      schaltSymbol('schloss', sg);
+    }
     let wert = null;
     if (mitWert) {
       wert = lage(h('div', 'd-schaltwert', puls), 0, D * 0.42, D);
@@ -1215,12 +1209,12 @@ function schaltZeige(o) {
     const fl = o.flaechen[i];
     if (!fl || fl.name !== f.name) return;
     const a = SM.anzeige(f, ausstehend.get(f.name) || null, fehlBis.get(f.name), jetzt, hellAusstehend.get(f.name) || null);
-    const hellFarbe = f.art === 'licht' ? SM.LICHT : WEISS;
+    const hellFarbe = f.art === 'licht' || f.art === 'ansicht' ? SM.LICHT : WEISS;
     const farbe = a.warnung ? ORANGE : a.hell ? hellFarbe : GRAU;
     fl.kreis.setAttribute('stroke', a.warnung ? ORANGE : a.hell ? hellFarbe : RUHE);
     fl.sv.style.color = farbe;
     fl.isv.style.color = farbe;
-    fl.box.style.opacity = a.bedienbar || f.art === 'anzeige' ? '' : '0.45';
+    fl.box.style.opacity = a.bedienbar || f.art === 'anzeige' || f.art === 'ansicht' ? '' : '0.45';
     if (!(o.gefroren && probe && probe.bestaetigt && probe.bestaetigt.name === f.name)) fl.hof.style.opacity = a.hell && !a.unterwegs ? '1' : '0';
     if (fl.wert) {
       // Wert im Ring (Solltemperatur, Leistung): höchstens so breit wie die Sehne des Rings auf seiner Höhe abzüglich der Luft
@@ -1232,8 +1226,8 @@ function schaltZeige(o) {
       fl.wert.style.color = a.warnung ? ORANGE : a.hell ? WEISS : GRAU;
     }
     if (fl.wort.textContent !== a.wort) fl.wort.textContent = a.wort;
-    fl.wort.style.color = a.warnung ? ORANGE : a.fehl || (a.hell && !a.unterwegs && (f.art === 'schalter' || f.art === 'licht')) ? WEISS : GRAU;
-    fl.nameEl.style.color = a.bedienbar || (f.art === 'anzeige' && !f.alt) ? '' : GRAU;
+    fl.wort.style.color = a.warnung ? ORANGE : a.fehl || (a.hell && !a.unterwegs && (f.art === 'schalter' || f.art === 'licht' || f.art === 'ansicht')) ? WEISS : GRAU;
+    fl.nameEl.style.color = a.bedienbar || ((f.art === 'anzeige' || f.art === 'ansicht') && !f.alt) ? '' : GRAU;
     if (fl.minus) fl.minus.style.opacity = a.minus ? '' : '0.3';
     if (fl.plus) fl.plus.style.opacity = a.plus ? '' : '0.3';
     if (fl.dimm) {
@@ -1434,7 +1428,8 @@ function heldWetter(o, m, cx, cy, R, kw, hoch = 0) {
 
 // Lage der Wetter-Ansicht: Ring links oben, Verlauf (Temperatur, darunter Niederschlag) rechts, die Tage über die ganze Breite
 const WL = { cx: 196, cy: 232, R: 100 };
-const WV = { X: 440, Y: 146, W: 782, H: 186, unten: 70 };
+// Y: unter der Überschrift (Zeile bis VERLAUF_KOPF) ist Platz für die Marke des höchsten Werts über der Kurve
+const WV = { X: 440, Y: 190, W: 782, H: 186, unten: 70 };
 const TAGE = { X: 40, B: 1200, Y: 534, MIN: 5 };
 BAU.wetter = (o, m) => {
   const kw = kopfWetter();

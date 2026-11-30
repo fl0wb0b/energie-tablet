@@ -205,3 +205,38 @@ test('Seite: Schaltbefehle nur über den Sender aus daten.mjs (POST /api/schalte
   const det = ohne(lies('detail.mjs'));
   assert.match(det, /if \(!SM\.anzeige\(f, a, null, jetzt, hellAusstehend\.get\(f\.name\) \|\| null\)\.bedienbar\) return;/);
 });
+
+test('Gerät nur lesend ohne Leistungsmessung (HomeKit): Art „ansicht“, wie ein Licht gezeichnet, nie bedienbar; Gefrierschrank unverändert', async () => {
+  const { modell, anzeige, naechsteHelligkeit } = await M();
+  const robby = { name: 'Robby', art: 'homekit', symbol: 'schalter', gruppe: 'Außen', an: true, helligkeit: null, leistung_w: null, heute_kwh: null, nur_lesen: true, dimmbar: false, alt: false };
+  const gefrier = { name: 'Gefrierschrank', art: 'tasmota', symbol: 'kaelte', gruppe: 'Haus', an: true, helligkeit: null, leistung_w: 112, heute_kwh: 0.58, nur_lesen: true, dimmbar: false, alt: false };
+  const sofa = { name: 'Sofa', art: 'homekit', symbol: 'licht', gruppe: 'Licht', an: true, helligkeit: null, leistung_w: null, heute_kwh: null, nur_lesen: false, dimmbar: false, alt: false };
+  const k = kopie(st);
+  k.geraete = [robby, gefrier, sofa];
+  const f = modell(k).flaechen.filter((x) => x.quelle === 'geraet');
+  assert.deepEqual(f.map((x) => [x.name, x.art]), [['Robby', 'ansicht'], ['Gefrierschrank', 'anzeige'], ['Sofa', 'licht']]);
+  const frei = { hell: true, unterwegs: false, fehl: false, wertText: null, bedienbar: false, minus: false, plus: false, warnung: false, prozent: null };
+  // an: hell, „an“, kein Wert im Ring, keine Warnung (kein Orange), nicht bedienbar
+  assert.deepEqual(anzeige(f[0], null, 0, 0), { ...frei, wort: 'an' });
+  // aus: grau, „aus“, kein Orange
+  assert.deepEqual(anzeige({ ...f[0], an: false }, null, 0, 0), { ...frei, hell: false, wort: 'aus' });
+  // ohne Antwort: grau, „keine Antwort“, keine Warnung
+  assert.deepEqual(anzeige({ ...f[0], alt: true, an: null }, null, 0, 0), { ...frei, hell: false, wort: 'keine Antwort' });
+  // ein Wunsch oder ein Fehler-Zeitraum bewegt nichts: nie „schaltet …“, nie „nicht geschaltet“
+  const w = anzeige(f[0], { ziel: 0, seit: 1000 }, 9000, 1500);
+  assert.deepEqual([w.unterwegs, w.fehl, w.wort, w.bedienbar, w.hell], [false, false, 'an', false, true]);
+  assert.equal(anzeige({ ...f[0], dimmbar: true }, null, 0, 0).prozent, null);
+  assert.equal(naechsteHelligkeit(f[0], null, 1), 10, 'Hilfsfunktion bleibt rein; bedient wird nur über bedienbar');
+  // Gefrierschrank (Tasmota, mit Leistung): wie bisher Leistung im Ring, Energie darunter, aus orange
+  assert.deepEqual(anzeige(f[1], null, 0, 0), { hell: true, unterwegs: false, wort: 'heute 0,58 kWh', fehl: false, wertText: '112 W', bedienbar: false, minus: false, plus: false, warnung: false, prozent: null });
+  const aus = anzeige({ ...f[1], an: false }, null, 0, 0);
+  assert.deepEqual([aus.warnung, aus.wort, aus.hell], [true, 'ausgeschaltet', false]);
+  const alt = anzeige({ ...f[1], alt: true, an: null, leistung_w: null, heute_kwh: null }, null, 0, 0);
+  assert.deepEqual([alt.warnung, alt.wort, alt.wertText], [true, 'keine Antwort', '–'], 'Tasmota ohne Antwort bleibt Anzeige mit Warnung');
+  assert.equal(modell({ ...k, geraete: [{ ...gefrier, leistung_w: null, heute_kwh: null, alt: true, an: null }] }).flaechen.at(-1).art, 'anzeige');
+  // schaltbares Licht bleibt bedienbar
+  assert.equal(anzeige(f[2], null, 0, 0).bedienbar, true);
+  // Seite: kein Tippziel für „ansicht“ (kein data-tat, also keine Rückmeldung)
+  const det = fs.readFileSync(path.join(__dirname, '..', 'seite', 'detail.mjs'), 'utf8');
+  assert.match(det, /if \(f\.art !== 'anzeige' && f\.art !== 'ansicht'\) \{ box\.dataset\.tat = 'tippe'/);
+});

@@ -27,11 +27,14 @@ export const TASTE_R = 42; // „−“ und „+“ der Solltemperatur: 84 px
 export const DIMM = Object.freeze({ R: 20, TIPP_B: 64, TIPP_H: 64, ABSTAND: 62, SCHRITT: 10, MIN: 10, MAX: 100 }); // feine Leiste der dimmbaren Lichter
 const ARTEN = ['schalter', 'taster', 'temperatur'];
 
+// nur lesen und ohne Leistungsmessung: nicht Tasmota (das misst) und weder Leistung noch Energie heute im Stand
+const ohneMessung = (x) => x.art !== 'tasmota' && !istZahl(x.leistung_w) && !istZahl(x.heute_kwh);
 const hatListe = (l) => Array.isArray(l) && l.some((x) => istObjekt(x) && typeof x.name === 'string');
 export const hatSchalter = (stand) => !!stand && (hatListe(stand.schalter) || hatListe(stand.geraete));
 
 // Modell des Bereichs: zuerst stand.schalter (Gruppe „Anlage“, höchstens acht), dann stand.geraete (höchstens 16) mit ihrer
-// Gruppe; Einträge ohne Namen oder mit fremder Art entfallen. Geräte: art „licht“ (schaltbar) oder „anzeige“ (nur lesen).
+// Gruppe; Einträge ohne Namen oder mit fremder Art entfallen. Geräte: art „licht“ (schaltbar), „anzeige“ (nur lesen mit
+// Leistungsmessung, z. B. Gefrierschrank) oder „ansicht“ (nur lesen ohne Leistungsmessung: wie ein Licht, aber nicht bedienbar).
 export function modell(stand) {
   const roh = stand && Array.isArray(stand.schalter) ? stand.schalter : [];
   const venus = roh.filter((x) => istObjekt(x) && typeof x.name === 'string' && ARTEN.includes(x.art)).slice(0, MAX).map((x) => ({
@@ -52,7 +55,7 @@ export function modell(stand) {
     name: x.name,
     quelle: 'geraet',
     gruppe: typeof x.gruppe === 'string' && x.gruppe.trim() !== '' && x.gruppe !== ANLAGE ? x.gruppe : 'Geräte',
-    art: x.nur_lesen !== false ? 'anzeige' : 'licht',
+    art: x.nur_lesen === false ? 'licht' : ohneMessung(x) ? 'ansicht' : 'anzeige',
     symbol: typeof x.symbol === 'string' ? x.symbol : 'schalter',
     an: typeof x.an === 'boolean' ? x.an : null,
     dimmbar: x.dimmbar === true && x.nur_lesen === false,
@@ -89,7 +92,7 @@ export function anzeige(f, a, fehlBis, jetzt, h = null) {
   const bedienbar = !f.alt && (f.art === 'schalter' || f.art === 'licht' ? typeof f.an === 'boolean' : f.art === 'temperatur' ? istZahl(f.wert) : f.art === 'taster');
   const unterwegs = bedienbar && !!a && !bestaetigt(f, a) && istZahl(a.seit) && jetzt - a.seit < UNTERWEGS_MS;
   const hU = bedienbar && f.art === 'licht' && f.dimmbar && !!h && !hellBestaetigt(f, h) && istZahl(h.seit) && jetzt - h.seit < UNTERWEGS_MS;
-  const fehl = !f.alt && !unterwegs && !hU && istZahl(fehlBis) && jetzt < fehlBis;
+  const fehl = !f.alt && f.art !== 'ansicht' && !unterwegs && !hU && istZahl(fehlBis) && jetzt < fehlBis;
   let hell = false;
   let wort = STRICH;
   let wertText = null;
@@ -108,6 +111,10 @@ export function anzeige(f, a, fehlBis, jetzt, h = null) {
     }
   } else if (f.art === 'taster') {
     wort = 'Taster';
+  } else if (f.art === 'ansicht') {
+    // nur lesen ohne Messung (HomeKit-Shelly): wie ein Licht gezeichnet, nie bedienbar; ohne Antwort grau (nicht orange)
+    hell = !f.alt && f.an === true;
+    wort = f.alt ? 'keine Antwort' : f.an === true ? 'an' : f.an === false ? 'aus' : STRICH;
   } else if (f.art === 'anzeige') {
     // nur lesen (Gefrierschrank): Leistung im Ring, Energie heute darunter; aus oder ohne Antwort in Orange
     wertText = f.alt ? STRICH : leistungText(f.leistung_w);
@@ -122,7 +129,7 @@ export function anzeige(f, a, fehlBis, jetzt, h = null) {
     minus = bedienbar && imRand(f, w, -1);
     plus = bedienbar && imRand(f, w, 1);
   }
-  if (f.alt && f.art !== 'anzeige') { hell = false; if (f.art === 'schalter' || f.art === 'licht') wort = STRICH; } // ohne Verbindung kein Zustand behaupten
+  if (f.alt && f.art !== 'anzeige' && f.art !== 'ansicht') { hell = false; if (f.art === 'schalter' || f.art === 'licht') wort = STRICH; } // ohne Verbindung kein Zustand behaupten
   if (fehl) wort = 'nicht geschaltet';
   return { hell, unterwegs: unterwegs || hU, wort, fehl, wertText, bedienbar, minus, plus, warnung, prozent };
 }

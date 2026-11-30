@@ -645,3 +645,73 @@ test('Netz und Wärmepumpe: Wort im Ring mit Zeilen (Bezug, Einspeisung, ruht, A
   const wp = baueDetail(st, 'wp');
   assert.deepEqual(wp.wortRing.zeilen, ['Arbeitszahl']);
 });
+
+// ---------- Überschrift und Marken des Verlaufs (Zweig klein2): die Marke des höchsten Werts darf die Überschrift nie berühren
+test('Verlauf: Überschrift in eigener Zeile, Marken beginnen darunter; Rahmen der Marken', async () => {
+  const { VERLAUF_KOPF, markenRahmen } = await M();
+  assert.equal(VERLAUF_KOPF.oben, VERLAUF_KOPF.y + VERLAUF_KOPF.h + VERLAUF_KOPF.luft);
+  assert.ok(VERLAUF_KOPF.luft >= 8, 'sichtbare Luft zwischen Überschrift und Marke');
+  // Speicher/Sonne/Strompreis (Y = 160) und Wetter: nie höher als unter der Überschrift
+  for (const Y of [146, 160, 190, 260]) assert.equal(markenRahmen({ X: 440, Y, W: 782, H: 186 }).y0, VERLAUF_KOPF.oben, `Y ${Y}: genau unter der Überschrift, nie darin (Y − 38 läge bei Y < 176 in ihr)`);
+});
+
+test('Wetter-Verlauf: höchste und tiefste Marke berühren die Überschrift nie, gleich wo der höchste Wert liegt (links, Mitte, rechts, beide dicht beisammen)', async () => {
+  const { VERLAUF_KOPF, markenRahmen, markenPlatz, achseTemp } = await M();
+  const quelle = fs.readFileSync(path.join(__dirname, '..', 'seite', 'detail.mjs'), 'utf8');
+  const m = quelle.match(/const WV = \{ X: (\d+), Y: (\d+), W: (\d+), H: (\d+), unten: (\d+) \};/);
+  assert.ok(m, 'WV in detail.mjs');
+  const [X, Y, W, H, unten] = m.slice(1).map(Number);
+  const titel = { x0: X - 72, x1: X + W, y0: VERLAUF_KOPF.y, y1: VERLAUF_KOPF.y + VERLAUF_KOPF.h }; // ganze Zeile, gleich wie lang der Text ist
+  const rahmen = markenRahmen({ X, Y, W, H, unten });
+  const belegt0 = [{ x0: X, x1: X + W, y0: Y + H + 14, y1: Y + H + unten + 40 }]; // Tageszeile unter dem Verlauf
+  const hMax = 149.6; const N = 151;
+  const schneidet = (a, b) => a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0;
+  let faelle = 0; let notfaelle = 0;
+  for (const spanne of [2, 5, 10, 18, 30]) {
+    for (const ph of [0, 0.1, 0.25, 0.4, 0.55, 0.7, 0.85, 1]) {
+      for (const tiefRel of [1, 0, 0.5, ph + 0.04, ph - 0.04]) { // tiefster Wert: rechts, links, Mitte, dicht neben dem höchsten
+        const t = (i) => (i / (N - 1));
+        const tief = Math.max(0, Math.min(1, tiefRel));
+        // Verlauf: höchster Wert bei ph, tiefster bei tief (zwei Spitzen, dazwischen sanft)
+        const werte = Array.from({ length: N }, (_, i) => {
+          const hoch = Math.exp(-(((t(i) - ph) / 0.12) ** 2));
+          const tf = Math.exp(-(((t(i) - tief) / 0.12) ** 2));
+          return -3 + spanne * (0.5 + 0.5 * (hoch - tf) / (hoch + tf + 1e-9) * Math.max(hoch, tf)) + 0.4 * Math.sin(i / 3);
+        });
+        const punkte = werte.map((y, i) => [(i / (N - 1)) * hMax, Math.round(y * 10) / 10]);
+        let iH = 0; let iT = 0;
+        punkte.forEach((q, i) => { if (q[1] > punkte[iH][1]) iH = i; if (q[1] < punkte[iT][1]) iT = i; });
+        const { ymin, ymax } = achseTemp(punkte[iT][1], punkte[iH][1]);
+        const xz = (h) => X + (h / hMax) * W;
+        const yz = (v) => Y + H - ((v - ymin) / (ymax - ymin)) * H;
+        const pb = punkte.map((q) => [xz(q[0]), yz(q[1])]);
+        const kurve = [];
+        for (let i = 1; i < pb.length; i++) {
+          const [ax, ay] = pb[i - 1]; const [bx, by] = pb[i];
+          const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 3));
+          for (let k = 0; k <= n; k++) kurve.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]);
+        }
+        const belegt = belegt0.slice();
+        const lagen = iH === iT ? [iH] : [iH, iT];
+        for (const i of lagen) {
+          const r = markenPlatz({ w: 176, hh: 76, px: pb[i][0], py: pb[i][1], kurve, belegt, rahmen });
+          const wo = `Spanne ${spanne}, höchster bei ${ph}, tiefster bei ${tiefRel}, Marke ${i === iH ? 'höchste' : 'tiefste'}`;
+          if (r.notfall) notfaelle++;
+          assert.ok(!schneidet(r.box, titel), `Marke berührt die Überschrift: ${wo} ${JSON.stringify(r.box)}`);
+          assert.ok(r.box.y0 >= VERLAUF_KOPF.oben, `unter der Überschriftszeile: ${wo}`);
+          assert.ok(r.box.x0 >= rahmen.x0 && r.box.x1 <= rahmen.x1, `im Rahmen: ${wo}`);
+          if (!r.notfall) assert.ok(!kurve.some(([x, y]) => x > r.box.x0 && x < r.box.x1 && y > r.box.y0 && y < r.box.y1), `Kurve läuft nicht durch die Marke: ${wo}`);
+          assert.ok(!belegt.some((q) => schneidet(q, r.box)), `Marken überdecken sich nicht: ${wo}`);
+          belegt.push(r.box);
+          faelle++;
+        }
+      }
+    }
+  }
+  assert.ok(faelle > 300);
+  assert.ok(notfaelle < faelle / 10, `Notplatz bleibt die Ausnahme (${notfaelle} von ${faelle})`);
+  // Notfall (kein Platz): ganz oben im Rahmen, also ebenfalls unter der Überschrift
+  const n = markenPlatz({ w: 200, hh: 76, px: 640, py: 200, kurve: [[640, 140]], belegt: [{ x0: 0, x1: 2000, y0: 0, y1: 2000 }], rahmen });
+  assert.equal(n.notfall, true);
+  assert.ok(n.box.y0 >= VERLAUF_KOPF.oben && !schneidet(n.box, titel));
+});
