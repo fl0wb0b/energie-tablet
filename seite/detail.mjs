@@ -394,7 +394,7 @@ function fluss(o, x0, x1, y, farbe, n, dauer, delay) {
 }
 
 // ---------- Symbole (Zeichnung wie in der Übersicht, im 48er-Feld um 0/0)
-function symbol(id, sv, o, ic, IG, ring) {
+function symbol(id, sv, o, ic, IG, ring, q = 1) {
   const g = s('g', { fill: 'none', stroke: WEISS, 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, sv);
   if (ring.zustand === 'fehlt') g.setAttribute('opacity', '0.35');
   if (id === 'akku') {
@@ -448,12 +448,14 @@ function symbol(id, sv, o, ic, IG, ring) {
     const lz = ring.leuchtring === 'lädt' || ring.leuchtring === 'angesteckt' ? ring.leuchtring : 'frei';
     sv.setAttribute('overflow', 'visible'); // das Gehäuse reicht etwas über das 48er-Feld hinaus (wie in der Übersicht)
     const teil = wallboxSymbol(g, s);
+    // q: im großen Ring der Wallbox-Ansicht steht das Symbol größer (wie in der Probe); gezeichnet wird größer, nicht vergrößert
+    if (q !== 1) teil.g.setAttribute('transform', `scale(${(WALLBOX.massstab * q).toFixed(4)})`);
     teil.ring.setAttribute('stroke', LEUCHTRING[lz].farbe);
     teil.ring.setAttribute('opacity', String(LEUCHTRING[lz].deckkraft));
     teil.bogen.setAttribute('display', 'none'); // der Bogen der Ansicht dreht in seiner eigenen Ebene
     if (lz === 'lädt') {
       const e = IG / 48;
-      const k = WALLBOX.massstab;
+      const k = WALLBOX.massstab * q;
       const mx = IG / 2 + WALLBOX.led.cx * k * e;
       const my = IG / 2 + WALLBOX.led.cy * k * e;
       // Schein: Verlauf als Hintergrund (kein Filter), unter dem Symbol
@@ -489,12 +491,13 @@ function heldRing(o, id, K, cx, cy, R, ring, icon, mitSpur, hoch = 0) {
   const ic = lage(h('div', '', box), D / 2 - IG / 2, D / 2 - IG / 2, IG, IG);
   const isv = s('svg', { viewBox: '-24 -24 48 48', width: IG, height: IG }, ic);
   lage(isv, 0, 0);
-  symbol(id, isv, o, ic, IG, ring);
+  const q = icon.q || 1; // Symbol im großen Ring um q größer gezeichnet; der Flug beginnt trotzdem in der Größe der Übersicht
+  symbol(id, isv, o, ic, IG, ring, q);
   const s0 = ORT.r / R;
   const dauer = 720;
   umkehrbar(o, box, [{ transform: `translate(${(K.x - cx).toFixed(1)}px, ${(K.y - cy).toFixed(1)}px) scale(${s0.toFixed(4)})` },
     { transform: 'translate(0px, 0px) scale(1)' }], { duration: dauer, easing: RAUS });
-  const f0 = 1.12 / ((IG / 48) * s0);
+  const f0 = 1.12 / ((IG / 48) * s0) / q;
   umkehrbar(o, ic, [{ transform: `translate(0px, 0px) scale(${f0.toFixed(4)})` }, { transform: `translate(0px, ${icon.dy - hoch}px) scale(${icon.f})` }],
     { duration: dauer, easing: RAUS });
   if (mitSpur) umkehrbar(o, farbig, [{ opacity: 1 }, { opacity: 0 }], { duration: 240, delay: 400, easing: 'linear' });
@@ -952,9 +955,10 @@ BAU.netz = (o, m, T) => {
 
 BAU.wallbox = (o, m, T) => {
   const K = T.knoten.wall;
-  heldRing(o, 'wall', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -82, f: 0.62 }, false);
+  // Wallbox groß im Ring, die Leistung darunter (wie im Probebild vom 01.12.2026)
+  heldRing(o, 'wall', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -40, f: 0.62, q: 1.84 }, false);
   const n = o.reihe;
-  n.push(wert(o, ebene, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 }));
+  n.push(wert(o, ebene, MIT.cx, MIT.cy + 46, m.werte.haupt, { gr: 62, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 }));
   n.push(wert(o, ebene, MIT.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
   // Je Ladepunkt eine Zeile: Name und Zustand, darunter Leistung, Auto, Modus; dann diese Ladung und heute.
   // Mit Steuerung (quellen.evcc im Dienst): statt des Modus-Worts das Ladeziel mit „−“/„+“ und darunter die Reihe der Lademodi
