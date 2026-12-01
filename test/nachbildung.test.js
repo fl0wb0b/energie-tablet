@@ -213,3 +213,15 @@ test('Nachbildung: PV-Felder über die Verbindung zur Venus (Venus-Themen und Op
   } finally { s.stopp(); await b.stopp(); web.close(); }
   assert.ok(!/127\.0\.0\.1|c0ffee|1000000000|FEHLER/.test(log.join('\n')));
 });
+
+test('Nachbildung: WP-App mit Anlage und Tageswerten – der Stand bekommt die Felder der Ansicht „Wärmepumpe“', async () => {
+  const stand = require('../src/stand.js');
+  const web = await starteHttp(0);
+  const q = `http://127.0.0.1:${web.address().port}`;
+  const s = sammler.starte({ E: { quellen: { wpapp: q } }, hole, log: () => {}, umgebung: {} });
+  try {
+    await bis(() => s.roh().wpapp && s.roh().wptage);
+    const w = stand.baue({ roh: s.roh(), zeiten: s.zeiten(), jetzt: Date.now(), E: { raeume: {} } }).detail.wp;
+    assert.deepEqual([w.soll, w.durchfluss, w.leise, w.heizstab, w.stoerung, w.lauf_min, w.starts_heute, w.arbeitszahl_heute], [32, 15.9, false, false, null, 125, 22, 2.91]);
+  } finally { s.stopp(); web.close(); }
+});

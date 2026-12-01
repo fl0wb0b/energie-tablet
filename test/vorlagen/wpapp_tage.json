@@ -1,0 +1,13 @@
+{
+  "api": 1,
+  "art": "tage",
+  "daten": {
+    "von": "$heute",
+    "bis": "$heute",
+    "erster_tag": "2026-11-17",
+    "rechnung": {"el": "leistung_el_korr_w", "th": "leistung_th_berechnet_w", "raster_min": 1},
+    "tage": [
+      {"tag": "$heute", "el_kwh": 6.21, "th_kwh": 18.07, "minuten": 1043, "minuten_soll": 1043, "lauf_min": 702, "starts": 22, "abtauungen": 3, "abtau_min": 14, "heizstab_min": 0, "aussen_mittel": 2.85, "fertig": false}
+    ]
+  }
+}

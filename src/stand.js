@@ -234,7 +234,7 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
     // Geräte (Lichter, Steckdosen, Gefrierschrank) nur mit geraete; ohne host und kanal
     geraete: geraeteQuelle.liste(geraeteE, r.geraete, jetzt),
     detail: mitKlingel(mitPvFelder(mitRaeume(baueDetail({
-      a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, tag, E, jetzt,
+      a: evRoh, ev, tb, autos, autoZeiten, ringe, plan: derPlan, wp: r.wp, wpZeit: z.wp, wpapp: r.wpapp, wpappFrisch: frischWp, wptage: r.wptage, wptageZeit: z.wptage, tag, E, jetzt,
       venus: r.venus, venusZeit: z.venus, wetterJetzt: wpLesen ? wpLesen.jetzt : null, tagHell: wetter ? wetter.tag : istTag(ev ? r.evcc : null, jetzt),
       dienst: dienst ? { ...dienst, jetzt: dj } : null,
       verlauf: { heute: vHeute, monat: vMonat, jahr: vJahr },

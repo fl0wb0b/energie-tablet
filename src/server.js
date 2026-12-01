@@ -1,5 +1,5 @@
 'use strict';
-// Kleiner HTTP-Server: Seite, Stand, mitgelieferte Fahrzeugbilder, Gesundheitsauskunft.
+// Kleiner HTTP-Server: Seite, Stand, mitgelieferte Fahrzeugbilder und Anlagenbild der Wärmepumpe, Gesundheitsauskunft.
 // Aus der Anfrage wird nie ein Dateipfad gebaut; Dateien kommen aus einer festen Liste
 // oder (Schrift) aus einem streng geprüften Namen.
 // Genau ein Weg nimmt POST: /api/schalte. Er verlangt Origin = eigener Host (Host als IPv4-Adresse oder localhost, damit
@@ -35,6 +35,8 @@ const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'd
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
 const BILDER = new Set(['model3', 'modely']); // mitgelieferte Bilder in seite/bild
+// Anlagenbild der Ansicht „Wärmepumpe“: genau diese drei Dateien in seite/bild/wp, fester Weg je Datei
+const WP_BILDER = new Map(['anlage', 'anlage_aus', 'luefter'].map((n) => [`/bild/wp/${n}.webp`, `${n}.webp`]));
 const TON = /^\/ton\/([a-z0-9-]{1,40})\.mp3$/;
 const TOENE = new Set(['muell']); // mitgelieferte Töne in seite/ton
 const VORLAGE = /^\/vorlage\/([a-z0-9_]{1,40})\.json$/;
@@ -201,6 +203,9 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, klinge
     const bm = BILD.exec(weg);
     if (bm && BILDER.has(bm[1])) {
       return datei(req, res, path.join(seitenOrdner, 'bild', `${bm[1]}.png`), 'image/png', { 'Cache-Control': 'no-cache' });
+    }
+    if (WP_BILDER.has(weg)) {
+      return datei(req, res, path.join(seitenOrdner, 'bild', 'wp', WP_BILDER.get(weg)), 'image/webp', { 'Cache-Control': 'no-cache' });
     }
     const tm = TON.exec(weg);
     if (tm && TOENE.has(tm[1])) {

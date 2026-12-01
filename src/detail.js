@@ -104,7 +104,67 @@ function betriebsart(w) {
   return 'Bereit';
 }
 
-function baueWp(elektrisch, wp, wpZeit, jetzt) {
+// Werte der WP-App für die Ansicht „Wärmepumpe“ (aus ihrem Zustand /api/v1/zustand und den Tageswerten /api/v1/tage):
+// nur wenn der Zustand frisch ist (dieselbe Regel wie bei den Räumen), sonst alles null. Keine Adressen, keine Rohdaten.
+const WPAPP_FELDER = ['soll', 'durchfluss', 'leise', 'heizstab', 'stoerung', 'lauf_min', 'starts_heute', 'arbeitszahl_heute'];
+const WPAPP_FRISCH_MS = 120000; // wie GRENZE_MS.wpapp in stand.js
+const STOERUNG_MAX = 32; // Zeichen in der Pille
+const zwei = (n) => String(n).padStart(2, '0');
+const tagText = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`; };
+const kuerze = (t) => (t.length > STOERUNG_MAX ? `${t.slice(0, STOERUNG_MAX - 1).trimEnd()}…` : t);
+
+// Störung: Fehlercode der Wärmepumpe (HeishaMon „Error“ ungleich „No error“) vor der Störung der Maschine der WP-App
+function stoerung(fehler, maschine) {
+  if (typeof fehler === 'string') {
+    const f = fehler.trim().replace(/\s+/g, ' ');
+    if (f !== '' && !/^no error$/i.test(f)) return kuerze(/^st(ö|oe)rung\b/i.test(f) ? f : `Störung ${f}`);
+  }
+  const m = istObjekt(maschine) ? maschine.stoerung : null;
+  let t = null;
+  if (typeof m === 'string') t = m;
+  else if (istObjekt(m)) t = typeof m.text === 'string' ? m.text : typeof m.grund === 'string' ? m.grund : 'Störung';
+  else if (m === true) t = 'Störung';
+  if (t === null) return null;
+  t = t.trim().replace(/\s+/g, ' ');
+  return t === '' ? null : kuerze(t);
+}
+
+// Arbeitszahl heute: Wärme ÷ Strom des laufenden Tages aus den Tageswerten der WP-App (wie „Arbeitszahl heute“ ihrer Übersicht:
+// erst ab 0,05 kWh Strom); nur für den heutigen Tag und mit frischer Antwort
+function arbeitszahlHeute(wptage, zeit, jetzt) {
+  if (!istObjekt(wptage) || typeof zeit !== 'number' || jetzt - zeit > WPAPP_FRISCH_MS || wptage.tag !== tagText(jetzt)) return null;
+  let d = wptage.json;
+  if (istObjekt(d) && istObjekt(d.daten)) d = d.daten;
+  const t = istObjekt(d) && Array.isArray(d.tage) ? d.tage.find((x) => istObjekt(x) && x.tag === wptage.tag) : null;
+  const el = t ? zahl(t.el_kwh) : null;
+  const th = t ? zahl(t.th_kwh) : null;
+  if (el === null || th === null || el <= 0.05 || th < 0) return null;
+  const az = th / el;
+  return az <= 20 ? runde(az, 2) : null;
+}
+
+function wpAppWerte(wpapp, frisch, wptage, wptageZeit, jetzt) {
+  const aus = Object.fromEntries(WPAPP_FELDER.map((k) => [k, null]));
+  let d = frisch ? wpapp : null;
+  if (istObjekt(d) && istObjekt(d.daten)) d = d.daten;
+  if (!istObjekt(d)) return aus;
+  const an = istObjekt(d.anlage) ? d.anlage : {};
+  const roh = (k) => (istObjekt(an[k]) ? an[k].wert : null);
+  const z = (k) => zahl(roh(k));
+  const ja = (k) => (z(k) === null ? null : z(k) > 0);
+  return {
+    soll: runde(z('soll_vorlauf'), 1),
+    durchfluss: runde(z('durchfluss_l_min'), 1),
+    leise: ja('quiet'),
+    heizstab: ja('heizstab_intern'),
+    stoerung: stoerung(roh('fehler'), d.maschine),
+    lauf_min: runde(z('laufzeit_min')),
+    starts_heute: runde(z('starts_heute')),
+    arbeitszahl_heute: arbeitszahlHeute(wptage, wptageZeit, jetzt),
+  };
+}
+
+function baueWp(elektrisch, wp, wpZeit, jetzt, app) {
   const w = {};
   for (const k of ['Main_Outlet_Temp', 'Main_Inlet_Temp', 'Outside_Temp', 'Compressor_Freq', 'DHW_Temp', 'Defrosting_State',
     'ThreeWay_Valve_State', 'Heatpump_State', 'Operating_Mode_State', 'cop']) w[k] = istObjekt(wp) ? zahl(wp[k]) : null;
@@ -123,6 +183,7 @@ function baueWp(elektrisch, wp, wpZeit, jetzt) {
     abtauen: w.Defrosting_State === null ? null : w.Defrosting_State === 1,
     betriebsart: betriebsart(w),
     alt,
+    ...(app || wpAppWerte(null, false, null, null, jetzt)),
   };
 }
 
@@ -301,7 +362,7 @@ function netzMonat(m) {
   };
 }
 
-function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E, jetzt, venus, venusZeit, wetterJetzt, tagHell, dienst, verlauf: evccVerlauf }) {
+function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, wpapp, wpappFrisch, wptage, wptageZeit, tag, E, jetzt, venus, venusZeit, wetterJetzt, tagHell, dienst, verlauf: evccVerlauf }) {
   const mitEvcc = !!ev && istObjekt(a);
   const t = tag || {};
   const z = (k) => (typeof t[k] === 'number' ? t[k] : null);
@@ -438,7 +499,7 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, tag, E
   };
   opt.netz_monat = { bezug_kwh: v.monat ? v.monat.bezug : null, kosten_eur: v.monat ? v.monat.netzkosten : null };
 
-  return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt), pv, netz, wallbox, haus,
+  return { autos: detailAutos, speicher, wp: baueWp(ringe.wp.w, wp, wpZeit, jetzt, wpAppWerte(wpapp, wpappFrisch === true, wptage, wptageZeit, jetzt)), pv, netz, wallbox, haus,
     wetter: baueWetter(wetterJetzt, tagHell, a, mitEvcc, jetzt, dienst), optimizer: opt };
 }
 
@@ -474,7 +535,7 @@ function leer({ autos, E } = {}) {
     autos: detailAutos,
     speicher: nur(['soc', 'w', 'kap_kwh', 'inhalt_kwh', 'verlauf', 'hoch', 'tief', 'heute_geladen_wh', 'heute_entladen_wh', 'seit',
       'zelle_min_v', 'zelle_max_v', 'spannung_v', 'zellen_alt']),
-    wp: nur(['w', 'waerme_w', 'cop', 'vorlauf', 'ruecklauf', 'aussen', 'verdichter_hz', 'warmwasser', 'abtauen', 'betriebsart', 'alt']),
+    wp: nur(['w', 'waerme_w', 'cop', 'vorlauf', 'ruecklauf', 'aussen', 'verdichter_hz', 'warmwasser', 'abtauen', 'betriebsart', 'alt', ...WPAPP_FELDER]),
     pv: nur(['w', 'heute_wh', 'seit', 'erwartet_heute_wh', 'erwartet_morgen_wh', 'verlauf', 'felder']),
     netz: nur(['w', 'preis_ct', 'preise', 'guenstig', 'teuer', 'stroeme', 'heute_bezug_wh', 'heute_eingespeist_wh', 'seit', 'monat']),
     wallbox: namen.map((name) => ({ name: titel(name), ...nur(['zustand', 'auto', 'w', 'modus', 'ladung_wh', 'heute_wh', 'modus_roh', 'ziel', 'steuerung']) })),

@@ -3,6 +3,8 @@
 // Hört nur auf 127.0.0.1. HTTP liefert die Vorlagen aus test/vorlagen (evcc mit Verlauf, WP-App, TeslaBtle, Wetterdienst unter /v1/forecast)
 // und unter /abfall.ics den erdachten Abfallkalender (abfall_beispiel.ics; für lokale Läufe
 // ABFALL_ADRESSE=http://127.0.0.1:<port>/abfall.ics, nur mit VORLAGEN=1).
+// Die WP-App antwortet unter /api/v1/zustand mit wpapp.json samt der erdachten Anlage und Maschine aus wpapp_anlage.json (Zeiten = jetzt)
+// und unter /api/v1/tage mit den erdachten Tageswerten aus wpapp_tage.json (Tag = heute).
 // Mit <mqtt-port> läuft dazu ein kleiner MQTT-Broker (nur für Proben und Tests; er sendet als Server PUBLISH):
 // er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
 // Victron-Anlage, erdachte Kennung) ab, sobald abonniert wird, schickt danach im Takt die Momentwerte erneut und zählt
@@ -69,6 +71,20 @@ function aufHeute(text) {
   return JSON.stringify(om);
 }
 
+// WP-App: Zustand mit Anlage und Maschine (Zeiten jetzt), Tageswerte des heutigen Tages
+function wpappZustand() {
+  const z = JSON.parse(fs.readFileSync(path.join(V, 'wpapp.json'), 'utf8'));
+  const { anlage, maschine } = JSON.parse(fs.readFileSync(path.join(V, 'wpapp_anlage.json'), 'utf8'));
+  const t = Date.now() - 20000;
+  for (const k of Object.keys(anlage)) anlage[k].t = t;
+  return JSON.stringify({ ...z, anlage, maschine: { ...maschine, t } });
+}
+function wpappTage() {
+  const d = new Date();
+  const heute = `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`;
+  return fs.readFileSync(path.join(V, 'wpapp_tage.json'), 'utf8').replace(/\$heute/g, heute);
+}
+
 // Erdachte Lademodi und Kennzeichen der Heizgeräte je Ladepunkt (Nummer ab 1 wie in evcc_mittag.json)
 const LADEPUNKTE_START = { 1: { mode: 'smart', chargerFeatureHeating: false }, 2: { mode: 'pv', chargerFeatureHeating: true }, 3: { mode: 'pv', chargerFeatureHeating: true }, 4: { mode: 'off', chargerFeatureHeating: false } };
 function evccLage() {
@@ -104,6 +120,10 @@ function starteHttp(port, { evcc = false, beiBefehl } = {}) {
       (z.loadpoints || []).forEach((lp, i) => { if (lage[i + 1]) Object.assign(lp, lage[i + 1]); });
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
       return res.end(JSON.stringify(a));
+    }
+    if (weg === '/api/v1/zustand' || weg === '/api/v1/tage') {
+      res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+      return res.end(weg === '/api/v1/zustand' ? wpappZustand() : wpappTage());
     }
     if (weg === '/abfall.ics') {
       res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8' });

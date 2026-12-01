@@ -1,0 +1,21 @@
+{
+  "anlage": {
+    "verdichter_hz": {"wert": 24},
+    "vorlauf": {"wert": 32.5},
+    "ruecklauf": {"wert": 30.3},
+    "soll_vorlauf": {"wert": 32},
+    "aussen": {"wert": 3.2},
+    "durchfluss_l_min": {"wert": 15.9},
+    "quiet": {"wert": 0},
+    "heizregelung": {"wert": 0},
+    "defrost": {"wert": 0},
+    "warmwasser": {"wert": 0},
+    "betriebsart": {"wert": 0},
+    "heizstab_intern": {"wert": 0},
+    "fehler": {"wert": "No error"},
+    "laufzeit_min": {"wert": 125},
+    "letzte_laufzeit_min": {"wert": 48},
+    "starts_heute": {"wert": 22}
+  },
+  "maschine": {"vorschlag": null, "sperren": [], "hinweise": [], "stoerung": null}
+}

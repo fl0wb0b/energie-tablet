@@ -28,6 +28,7 @@ function werkstatt() {
     if (url === 'http://192.0.2.1:7070/api/state') { zaehler.evcc++; a = antwort.evcc; }
     else if (url.startsWith('http://192.0.2.1:7070/api/history/flow?')) { zaehler.verlauf = (zaehler.verlauf || 0) + 1; a = { status: 200, json: { flows: [{ from: 'grid', to: 'home', energy: 1 }] } }; }
     else if (url === 'http://192.0.2.2:8090/api/v1/zustand') { zaehler.wpapp++; a = antwort.wpapp; }
+    else if (url.startsWith('http://192.0.2.2:8090/api/v1/tage?')) { zaehler.wptage = (zaehler.wptage || 0) + 1; a = antwort.wptage || { status: 404, json: null }; }
     else {
       // Bei TeslaBtle ist genau ein Weg erlaubt: alles andere ginge per Bluetooth ans Auto
       assert.equal(url, 'http://192.0.2.3:8080/api/proxy/1/status', `unerlaubte Adresse ${url}`);
@@ -57,8 +58,8 @@ test('Sammler', async (t) => {
   t.after(() => s.stopp());
 
   await t.test('vor der ersten Antwort leer, Start ruft sofort ab', async () => {
-    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, schalter: null, wetterdienst: null, verlauf: { heute: null, monat: null, jahr: null }, feuchte: null, abfall: null, pvfelder: null, geraete: null }, 'ohne mqtt keine Werte der Wärmepumpe');
-    assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null });
+    assert.deepEqual(s.roh(), { evcc: null, wpapp: null, wptage: null, teslable: null, wp: null, venus: null, schalter: null, wetterdienst: null, verlauf: { heute: null, monat: null, jahr: null }, feuchte: null, abfall: null, pvfelder: null, geraete: null }, 'ohne mqtt keine Werte der Wärmepumpe');
+    assert.deepEqual(s.zeiten(), { evcc: null, wpapp: null, teslable: null, wp: null, venus: null, wptage: null });
     assert.equal(s.tick(), 1_000_000);
     assert.equal(w.zaehler.evcc, 1);
     await leeren();
@@ -162,6 +163,36 @@ test('Sammler: wirft hole, läuft er weiter; erster misslungener Abruf wird einm
   assert.equal(s.roh().evcc.pvPower, abend.pvPower);
 });
 
+test('Sammler: Tageswerte der WP-App (Arbeitszahl heute) im selben Takt nach dem Zustand, nur GET des heutigen Tages; Fehlschlag ohne Meldung', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_795_969_381_906 });
+  uhr = t.mock.timers;
+  const w = werkstatt();
+  const tagVon = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const s = sammler.starte({ E, hole: w.hole, log: w.log.fn, umgebung: {} });
+  t.after(() => s.stopp());
+  await leeren();
+  // ältere WP-App ohne Endpunkt: 404, keine Meldung, Zustand bleibt gut
+  assert.equal(w.zaehler.wptage, 1);
+  const tag = tagVon(Date.now());
+  assert.ok(w.adressen.some(([u, g]) => u === `http://192.0.2.2:8090/api/v1/tage?von=${tag}&bis=${tag}` && g === 4000));
+  assert.equal(s.roh().wptage, null);
+  assert.equal(s.zeiten().wptage, null);
+  assert.ok(s.roh().wpapp);
+  assert.ok(!w.log.zeilen.some((z) => z.startsWith('WP-App')), w.log.zeilen.join('|'));
+  // mit Endpunkt: Antwort roh mit ihrem Tag, Zeit des Abrufs
+  const antwort = { daten: { tage: [{ tag, el_kwh: 4, th_kwh: 11.6 }] } };
+  w.antwort.wptage = { status: 200, json: antwort };
+  await weiter(30_000, 1000);
+  assert.equal(w.zaehler.wptage, 2);
+  assert.deepEqual(s.roh().wptage, { tag, json: antwort });
+  assert.equal(s.zeiten().wptage, Date.now());
+  // misslingt der Zustand, entfällt der zweite Abruf; die letzte gute Antwort bleibt
+  w.antwort.wpapp = { status: 503, json: null };
+  await weiter(30_000, 1000);
+  assert.equal(w.zaehler.wptage, 2);
+  assert.deepEqual(s.roh().wptage, { tag, json: antwort });
+});
+
 test('Sammler: Wetterdienst nur mit WETTER_ADRESSE in der Umgebung; Adresse nie im Protokoll; Abruf mit 15 s und 256 kB', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout', 'Date'], now: 1_795_969_381_906 });
   uhr = t.mock.timers;
@@ -246,7 +277,9 @@ test('Sammler mit echtem Abruf: bei TeslaBtle nur GET /api/proxy/1/status (nicht
   // bei evcc: der Zustand und der Verlauf (drei Zeiträume), sonst nichts
   assert.deepEqual(gesehen.evcc.filter((x) => !x.startsWith('GET /api/history/flow?from=')), ['GET /api/state']);
   assert.equal(gesehen.evcc.filter((x) => x.startsWith('GET /api/history/flow?from=')).length, 3);
-  assert.deepEqual(gesehen.wpapp, ['GET /api/v1/zustand']);
+  // bei der WP-App: der Zustand und die Tageswerte des laufenden Tages (Arbeitszahl heute), beides nur GET
+  const d = new Date(); const tag = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  assert.deepEqual(gesehen.wpapp, ['GET /api/v1/zustand', `GET /api/v1/tage?von=${tag}&bis=${tag}`]);
   assert.equal(s.roh().teslable.response.response.vehicles.length, 2);
 });
 

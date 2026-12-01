@@ -10,6 +10,7 @@ const TMP = path.join(__dirname, 'tmp', 'server-test');
 const SEITE = path.join(TMP, 'seite');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const STAND = { t: 1234567, ringe: [] };
+const WEBP = ['anlage', 'anlage_aus', 'luefter'];
 
 let s;
 let tickWert;
@@ -49,6 +50,12 @@ test.before(async () => {
   fs.writeFileSync(path.join(SEITE, 'bild', 'model3.png'), PNG);
   fs.writeFileSync(path.join(SEITE, 'bild', 'modely.png'), Buffer.concat([PNG, Buffer.from([9])]));
   fs.writeFileSync(path.join(SEITE, 'bild', 'fremd.png'), PNG);
+  // Anlagenbild der Wärmepumpe: drei feste Dateien, dazu Fremdes im selben Ordner und daneben
+  fs.mkdirSync(path.join(SEITE, 'bild', 'wp'), { recursive: true });
+  WEBP.forEach((n, i) => fs.writeFileSync(path.join(SEITE, 'bild', 'wp', `${n}.webp`), Buffer.from([0x52, 0x49, 0x46, 0x46, i])));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'wp', 'fremd.webp'), Buffer.from([1]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'wp', 'anlage.json'), '{}');
+  fs.writeFileSync(path.join(SEITE, 'bild', 'anlage.webp'), Buffer.from([2]));
   fs.mkdirSync(path.join(SEITE, 'ton'), { recursive: true });
   fs.writeFileSync(path.join(SEITE, 'ton', 'muell.mp3'), Buffer.from([0xff, 0xfb, 1, 2]));
   fs.writeFileSync(path.join(SEITE, 'ton', 'fremd.mp3'), Buffer.from([0xff, 0xfb, 3]));
@@ -157,6 +164,23 @@ test('Bild: Name nicht in der Liste: 404, auch wenn die Datei da ist', async () 
   assert.equal((await get('/bild/unbekannt.png')).status, 404);
   assert.equal((await get('/bild/fremd.png')).status, 404);
   assert.equal((await get('/bild/model3-2024-base.png')).status, 404);
+});
+
+test('Bild: Anlagenbild der Wärmepumpe – genau drei WebP-Dateien unter festen Wegen, image/webp, sonst nichts aus dem Ordner', async () => {
+  for (const [i, n] of WEBP.entries()) {
+    const r = await get(`/bild/wp/${n}.webp`);
+    assert.equal(r.status, 200, n);
+    assert.equal(r.kopf['content-type'], 'image/webp');
+    assert.equal(r.kopf['cache-control'], 'no-cache');
+    assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+    assert.deepEqual([...r.roh], [0x52, 0x49, 0x46, 0x46, i]);
+    const k = await anfrage('HEAD', `/bild/wp/${n}.webp`);
+    assert.equal(k.status, 200); assert.equal(k.roh.length, 0);
+  }
+  for (const p of ['/bild/wp/fremd.webp', '/bild/wp/anlage.json', '/bild/anlage.webp', '/bild/wp/anlage.png', '/bild/wp/ANLAGE.webp', '/bild/wp/anlage.webp/x',
+    '/bild/wp/../model3.png', '/bild/wp/%2e%2e/model3.png', '/bild/wp/', '/bild/wp', '/bild/wp/anlage', '/bild/wp//anlage.webp', '/bild/wp/anlage.webp%00']) {
+    assert.equal((await get(p)).status, 404, p);
+  }
 });
 
 test('Ton: nur muell.mp3 aus der festen Liste, mit Typ; alles andere unter /ton/ 404', async () => {

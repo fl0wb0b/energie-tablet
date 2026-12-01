@@ -158,7 +158,9 @@ test('Tageszähler über stand.baue: jeder Lauf zählt, Werte landen in Speicher
 test('Wärmepumpe: Werte, Wärme = Strom × Arbeitszahl nur mit laufendem Verdichter, Betriebsart', () => {
   const w = stand.baue(eingabe()).detail.wp;
   assert.deepEqual(w, { w: 1100, waerme_w: 4180, cop: 3.8, vorlauf: 34.5, ruecklauf: 29.5, aussen: 0.5, verdichter_hz: 38, warmwasser: 47.5,
-    abtauen: false, betriebsart: 'Heizen', alt: false });
+    abtauen: false, betriebsart: 'Heizen', alt: false,
+    // die Vorlage der WP-App hat keine Anlage: deren Felder sind null
+    soll: null, durchfluss: null, leise: null, heizstab: null, stoerung: null, lauf_min: null, starts_heute: null, arbeitszahl_heute: null });
   const art = (x) => { const e = eingabe(); Object.assign(e.roh.wp, x); return stand.baue(e).detail.wp; };
   assert.equal(art({ Heatpump_State: 0, Defrosting_State: 1 }).betriebsart, 'Aus');
   assert.equal(art({ Defrosting_State: 1, ThreeWay_Valve_State: 1 }).betriebsart, 'Abtauen');
@@ -183,6 +185,73 @@ test('Wärmepumpe: 660 s ohne Nachricht → alt; ohne mqtt alles null', () => {
   for (const k of ['cop', 'vorlauf', 'ruecklauf', 'aussen', 'verdichter_hz', 'warmwasser', 'abtauen', 'betriebsart', 'waerme_w']) assert.equal(o[k], null, k);
   assert.equal(o.w, 1100, 'elektrische Leistung wie der Ring');
   assert.equal(o.alt, false);
+});
+
+// ---------- Ansicht „Wärmepumpe“: Werte der WP-App (Zustand und Tageswerte), nur bei frischem Zustand
+const tagText = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const v = (wert) => ({ wert, t: JETZT - 20000 });
+const ANLAGE = { soll_vorlauf: v(32), durchfluss_l_min: v(15.94), quiet: v(0), heizstab_intern: v(0), fehler: v('No error'), laufzeit_min: v(127),
+  starts_heute: v(22), verdichter_hz: v(38), vorlauf: v(34.5) };
+const mitApp = (anlage = ANLAGE, maschine = null, ueber = {}) => {
+  const e = eingabe();
+  e.roh.wpapp = { api: 1, art: 'zustand', t: JETZT, daten: { ...wpapp, anlage, ...(maschine ? { maschine } : {}) } };
+  e.roh.wptage = { tag: tagText(JETZT), json: { daten: { tage: [{ tag: tagText(JETZT - 86400000), el_kwh: 9, th_kwh: 30 }, { tag: tagText(JETZT), el_kwh: 4, th_kwh: 11.62 }] } } };
+  e.zeiten.wptage = JETZT - 10000;
+  return Object.assign(e, ueber);
+};
+const APP = ['soll', 'durchfluss', 'leise', 'heizstab', 'stoerung', 'lauf_min', 'starts_heute', 'arbeitszahl_heute'];
+
+test('Wärmepumpe: Werte der WP-App (Soll, Durchfluss, Leisebetrieb, Heizstab, Lauf, Starts, Arbeitszahl heute aus den Tageswerten)', () => {
+  const w = stand.baue(mitApp()).detail.wp;
+  assert.deepEqual(APP.map((k) => w[k]), [32, 15.9, false, false, null, 127, 22, 2.91]);
+  const an = stand.baue(mitApp({ ...ANLAGE, quiet: v(2), heizstab_intern: v(1) })).detail.wp;
+  assert.equal(an.leise, true); assert.equal(an.heizstab, true);
+  // Arbeitszahl heute erst ab 0,05 kWh Strom, nur für heute, nur mit frischer Antwort
+  const e = mitApp(); e.roh.wptage.json.daten.tage[1].el_kwh = 0.05;
+  assert.equal(stand.baue(e).detail.wp.arbeitszahl_heute, null);
+  const g = mitApp(); g.roh.wptage.tag = tagText(JETZT - 86400000);
+  assert.equal(stand.baue(g).detail.wp.arbeitszahl_heute, null, 'Antwort von gestern');
+  const a = mitApp(); a.zeiten.wptage = JETZT - 120001;
+  assert.equal(stand.baue(a).detail.wp.arbeitszahl_heute, null, 'Antwort älter als 120 s');
+  const o = mitApp(); o.roh.wptage = null; o.zeiten.wptage = null;
+  assert.equal(stand.baue(o).detail.wp.arbeitszahl_heute, null);
+  assert.equal(stand.baue(o).detail.wp.soll, 32, 'ohne Tageswerte bleiben die übrigen Werte');
+  // Rohdaten der WP-App stehen nicht im Stand, der Stand behält seine fünfzehn Schlüssel
+  const s = stand.baue(mitApp());
+  assert.equal(Object.keys(s).length, 15);
+  const t = JSON.stringify(s.detail.wp);
+  assert.ok(!/No error|wert|"t"|192\.0\.2|http/.test(t), t);
+});
+
+test('Wärmepumpe: WP-App nicht frisch (über 120 s) oder ohne Antwort: alle Felder der WP-App null; HeishaMon-Werte bleiben', () => {
+  for (const z of [JETZT - 120001, null]) {
+    const e = mitApp(); e.zeiten.wpapp = z;
+    const w = stand.baue(e).detail.wp;
+    for (const k of APP) assert.equal(w[k], null, `${k} bei ${z}`);
+    assert.equal(w.vorlauf, 34.5);
+  }
+  const g = mitApp(); g.zeiten.wpapp = JETZT - 120000;
+  assert.equal(stand.baue(g).detail.wp.soll, 32, 'genau 120 s gilt noch');
+  const ohne = mitApp(); ohne.roh.wpapp = null;
+  assert.equal(stand.baue(ohne).detail.wp.durchfluss, null);
+  // fehlende oder unbrauchbare Einträge der Anlage: null
+  const leer = stand.baue(mitApp({ soll_vorlauf: { wert: 'x', t: 1 }, quiet: null, fehler: v(null) })).detail.wp;
+  assert.deepEqual([leer.soll, leer.durchfluss, leer.leise, leer.stoerung], [null, null, null, null]);
+});
+
+test('Wärmepumpe: Störung aus dem Fehlercode (ungleich „No error“) vor der Störung der Maschine, gekürzt', () => {
+  const st = (fehler, maschine) => stand.baue(mitApp({ ...ANLAGE, fehler: v(fehler) }, maschine)).detail.wp.stoerung;
+  assert.equal(st('No error'), null);
+  assert.equal(st('no error '), null);
+  assert.equal(st('H23'), 'Störung H23');
+  assert.equal(st(' H23 ', { stoerung: 'Vorlauffühler fehlt' }), 'Störung H23', 'der Fehlercode geht vor');
+  assert.equal(st('No error', { stoerung: 'Vorlauffühler fehlt' }), 'Vorlauffühler fehlt');
+  assert.equal(st('No error', { stoerung: { text: 'Notbremse aktiv', seit: 1 } }), 'Notbremse aktiv');
+  assert.equal(st('No error', { stoerung: true }), 'Störung');
+  assert.equal(st('No error', { stoerung: null }), null);
+  assert.equal(st('No error', { stoerung: '  ' }), null);
+  const lang = st('No error', { stoerung: 'Die Maschine meldet eine sehr lange Störung mit vielen Worten' });
+  assert.ok(lang.length <= 32 && lang.endsWith('…'), lang);
 });
 
 test('PV: Leistung, erwartet heute und morgen, Verlauf der nächsten 30 Stunden', () => {

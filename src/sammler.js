@@ -13,6 +13,9 @@
 // Befehle aus POST /api/schalte. Die Verbindung zum Broker der NAS bekommt nie darfSenden und kann nichts veröffentlichen.
 // Steht WETTER_ADRESSE in der Umgebung (nur https://api.open-meteo.com/…), kommt stündlich die Vorhersage des Wetterdienstes
 // (src/wetterabruf.js); die Adresse erscheint nie im Protokoll oder im Stand.
+// Von der WP-App holt der Sammler im selben 30-s-Takt zwei Antworten, beide nur mit GET: den Zustand (/api/v1/zustand) und, wenn er
+// gelang, die Tageswerte des laufenden Tages (/api/v1/tage?von=<heute>&bis=<heute>, nur aus dem Speicher der WP-App) für die
+// Arbeitszahl heute; ein Fehlschlag dort bleibt ohne Meldung (ältere WP-App ohne diesen Endpunkt).
 // Ins Internet gehen genau zwei Adressen: der Wetterdienst (WETTER_ADRESSE) und der Abfallkalender (ABFALL_ADRESSE, src/quellen/abfall.js).
 // Steht quellen.evcc in den Einstellungen (auch mit mqtt), kommt der Verlauf von evcc für Autarkie und Tageswerte
 // (src/verlaufabruf.js, nur GET /api/history/flow); evcc/site/historyUpdated über MQTT stößt „heute“ an.
@@ -50,6 +53,9 @@ const GERAET_NACH_MS = 1500; // zweite Abfrage eines Geräts nach einem Befehl
 const WACH_MS = 30000; // Wachhalte-Befehl an die Venus in diesem Takt (die Venus hält 60 s)
 const NAMEN = { evcc: 'evcc', wpapp: 'WP-App', teslable: 'TeslaBtle' };
 
+const zwei = (n) => String(n).padStart(2, '0');
+// lokaler Kalendertag „JJJJ-MM-TT“ (wie die WP-App ihn zählt)
+const tagText = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${zwei(d.getMonth() + 1)}-${zwei(d.getDate())}`; };
 const gut = (a) => !!a && a.status === 200 && a.json !== null && a.json !== undefined;
 const adresse = (basis, pfad) => String(basis).replace(/\/+$/, '') + pfad;
 
@@ -58,8 +64,10 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   const mq = E && E.mqtt && typeof E.mqtt === 'object' ? E.mqtt : null;
   let evccRoh = null;
   let wpRoh = null;
+  let wpTageRoh = null; // {tag, json}: Tageswerte des laufenden Tages von der WP-App
   let teslableRoh = null;
   const zeit = { evcc: null, wpapp: null, teslable: null };
+  let wpTageZeit = null;
   const zustand = { evcc: undefined, wpapp: undefined, teslable: undefined }; // undefined = noch unbekannt
   const laeuft = { evcc: false, wpapp: false, teslable: false };
   let letzterTakt = Date.now();
@@ -93,6 +101,11 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
     if (gestoppt) return;
     if (gut(a)) { wpRoh = a.json; zeit.wpapp = Date.now(); }
     wechsel('wpapp', gut(a), a && a.status);
+    if (!gut(a)) return;
+    const tag = tagText(Date.now());
+    const b = await holeSicher(adresse(q.wpapp, `/api/v1/tage?von=${tag}&bis=${tag}`));
+    if (gestoppt) return;
+    if (gut(b)) { wpTageRoh = { tag, json: b.json }; wpTageZeit = Date.now(); }
   }
 
   // Bei TeslaBtle genau dieser eine Weg: die letzte bekannte Auskunft, ohne das Auto per Bluetooth anzusprechen.
@@ -360,13 +373,13 @@ function starte({ E, hole, log, verbinde, umgebung = process.env }) {
   }
 
   return {
-    roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null,
+    roh: () => ({ evcc: baum ? baum.zustand() : evccRoh, wpapp: wpRoh, wptage: wpTageRoh, teslable: teslableRoh, wp: wp ? wp.werte() : null, venus: venus ? venus.werte() : null,
       schalter: schalt ? { ...schalt.lage(), verbunden: venusVerbunden } : null, wetterdienst: wetter.stand(), verlauf: verl.stand(Date.now()),
       feuchte: fe ? fe.werte() : null, abfall: ab ? ab.daten() : null,
       pvfelder: pf ? { werte: pf.werte(), verbunden: venusVerbunden, wach: pf.wach } : null,
       ...(kl ? { klingel: kl.roh() } : {}),
       geraete: geraeteE ? { start: geraetStart, liste: geraeteE.map((g) => { const z = gz.get(g.name); return { name: g.name, werte: z.werte, zeit: z.zeit }; }) } : null }),
-    zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null }),
+    zeiten: () => ({ ...zeit, ...(baum ? { evcc: baum.zeit() } : {}), wp: wp ? wp.zeit() : null, venus: venus ? venus.zeit() : null, wptage: wpTageZeit }),
     tick: () => letzterTakt,
     schalte,
     steuereWallbox,
