@@ -60,8 +60,13 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 .d-pille .d-hof { left: 18px; top: 15px; width: 14px; height: 14px; border-radius: 50%; }
 
 .d-balken { border-radius: 6px; background: #262626; overflow: hidden; }
-.d-balken .d-fuell { left: 0; top: 0; border-radius: 6px; }
-.d-glanz { top: 0; width: 70px; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0.55), rgba(255,255,255,0)); }
+.d-balken .d-fuell { left: 0; top: 0; border-radius: 6px; overflow: hidden; } /* das Lichtband beim Laden endet an der Füllung */
+.d-glanz { top: 0; width: 160px; background: linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0.75), rgba(255,255,255,0)); }
+.d-balkenschein, .d-balkenkopf { pointer-events: none; }
+.d-balkenschein-i { left: 0; top: 0; width: 100%; height: 100%; border-radius: 6px; box-shadow: 0 0 22px 5px rgba(105,195,80,0.85); }
+.d-balkenkopf { border-radius: 50%; background: radial-gradient(closest-side, rgba(233,255,226,0.95), rgba(105,195,80,0.55) 45%, rgba(105,195,80,0) 100%); }
+.d-pillenschein { left: 0; top: 0; width: 100%; height: 100%; border-radius: 22px; box-sizing: border-box;
+  border: 2px solid rgba(105,195,80,0.75); box-shadow: 0 0 16px 2px rgba(105,195,80,0.45); }
 .d-marke { width: 3px; border-radius: 2px; background: #fff; }
 
 .d-halb { overflow: hidden; }

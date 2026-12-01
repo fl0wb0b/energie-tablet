@@ -362,8 +362,12 @@ function kleinerRing(o, rx, ry, anteil, delay) {
 }
 
 // Pille mit Zustandspunkt
-function pille(o, x, y, z, delay, { rechts } = {}) {
+function pille(o, x, y, z, delay, { rechts, schein } = {}) {
   const p = h('div', 'd-pille inhalt', ebene, z.text);
+  if (schein) {
+    const sch = h('div', 'd-pillenschein', p);
+    schleife(o, sch, [{ opacity: 0.25 }, { opacity: 1 }, { opacity: 0.25 }], { duration: 1600, delay: delay + 300, easing: 'ease-in-out' }, 'deko', () => { sch.style.opacity = '0.6'; });
+  }
   if (rechts) { p.style.right = `${1280 - x}px`; p.style.top = `${y}px`; } else lage(p, x, y);
   if (z.text === STRICH) p.style.color = GRAU;
   const hof = h('div', 'd-hof', p); hof.style.background = z.farbe;
@@ -1231,7 +1235,7 @@ BAU.auto = (o, m, T) => {
 
   const n = o.reihe;
   const XR = 784;
-  pille(o, XR, 110, m.zustand, 300);
+  pille(o, XR, 110, m.zustand, 300, { schein: m.laedt });
   n.push(wert(o, ebene, XR - 6, 174, m.werte.soc, { gr: 150, fett: 800, schluessel: 'soc' }));
   n.push(wert(o, ebene, XR, 336, m.werte.km, { gr: 40, schluessel: 'km' }));
   const strich = lage(h('div', 'd-strich', ebene), XR, 436, 1240 - XR);
@@ -1246,17 +1250,28 @@ BAU.auto = (o, m, T) => {
 
   // Ladebalken mit Ladeziel unter dem Bild
   const BX = 40; const BY = 552; const BW = 660; const BH = 12;
-  const balken = lage(h('div', 'd-balken inhalt', ebene), BX, BY, BW, BH);
   const soc = m.balken.soc;
   const fuellW = soc === null ? 0 : (BW * Math.max(0, Math.min(100, soc))) / 100;
+  let kopf = null;
+  if (m.laedt && fuellW > 80) {
+    // lädt: der gefüllte Teil des Balkens leuchtet und atmet (fester Schatten, bewegt wird nur opacity)
+    const bs = lage(h('div', 'd-balkenschein', ebene), BX, BY, fuellW, BH);
+    blendeEin(o, bs, 1500, 500);
+    const bi = h('div', 'd-balkenschein-i', bs);
+    schleife(o, bi, [{ opacity: 0.35 }, { opacity: 1 }, { opacity: 0.35 }], { duration: 2200, easing: 'ease-in-out' }, 'deko', () => { bi.style.opacity = '0.6'; });
+    // heller Kopf am Ende der Füllung
+    kopf = lage(h('div', 'd-balkenkopf', ebene), BX + fuellW - 13, BY - 7, 26, BH + 14);
+    blendeEin(o, kopf, 1500, 500);
+  }
+  const balken = lage(h('div', 'd-balken inhalt', ebene), BX, BY, BW, BH);
   const fuell = lage(h('div', 'd-fuell', balken), 0, 0, fuellW, BH);
   fuell.style.background = m.balken.farbe;
   blendeEin(o, balken, 420, 300);
   anim(o, fuell, [{ transform: `translateX(${-fuellW}px)` }, { transform: 'translateX(0px)' }], { duration: 1000, delay: 520, easing: RAUS });
   if (m.laedt && fuellW > 80) {
     const glanz = lage(h('div', 'd-glanz', fuell), 0, 0, undefined, BH);
-    schleife(o, glanz, [{ transform: 'translateX(-70px)', opacity: 0 }, { transform: `translateX(${(fuellW * 0.5).toFixed(0)}px)`, opacity: 1, offset: 0.5 },
-      { transform: `translateX(${fuellW}px)`, opacity: 0 }], { duration: 2000, delay: 1600, easing: 'linear' }, 'deko');
+    schleife(o, glanz, [{ transform: 'translateX(-160px)', opacity: 0 }, { transform: `translateX(${(fuellW * 0.5).toFixed(0)}px)`, opacity: 1, offset: 0.5 },
+      { transform: `translateX(${fuellW}px)`, opacity: 0 }], { duration: 2200, delay: 1600, easing: 'linear' }, 'deko');
   }
   if (m.balken.ziel !== null) {
     const mx = BX + (BW * Math.max(0, Math.min(100, m.balken.ziel))) / 100;
