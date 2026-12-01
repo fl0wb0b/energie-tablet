@@ -30,7 +30,7 @@
 //     visitor.alarm_state steht alle klingelnAlleMs (Vorgabe 45 s) für 3 s auf 1, klingle() löst sofort aus. anfragen() listet Befehle.
 //   starteGo2rtc: nur der WebSocket-Weg /api/ws?src=klingel; auf {"type":"mse"} antwortet er mit {"type":"mse","value":"video/mp4; …"} und
 //     schickt danach alle 500 ms einen binären Rahmen mit Testdaten (kein echtes Video). Alles andere 404. anfragen() listet die Köpfe.
-//   starteFully: nur GET /?cmd=screenOn&type=json&password=<irgendwas> → {"status":"OK"}; befehle() listet sie (ohne Passwort).
+//   starteFully: nur GET /?cmd=screenOn bzw. /?cmd=stopScreensaver &type=json&password=<irgendwas> → {"status":"OK"}; befehle() listet sie (ohne Passwort).
 const http = require('node:http');
 const net = require('node:net');
 const crypto = require('node:crypto');
@@ -325,13 +325,13 @@ function starteGo2rtc(port = 0) {
   return new Promise((r) => srv.listen(port, '127.0.0.1', () => r(srv)));
 }
 
-// ---------- Fully Kiosk (erdacht): nur screenOn
+// ---------- Fully Kiosk (erdacht): nur screenOn und stopScreensaver
 function starteFully(port = 0) {
   const befehle = [];
   const srv = http.createServer((req, res) => {
-    const m = /^\/\?cmd=screenOn&type=json&password=[^&]+$/.exec(req.url || '');
+    const m = /^\/\?cmd=(screenOn|stopScreensaver)&type=json&password=[^&]+$/.exec(req.url || '');
     if (req.method !== 'GET' || !m) { res.writeHead(404); res.end(); return; }
-    befehle.push('screenOn');
+    befehle.push(m[1]);
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end('{"status":"OK","statustext":"Switching the screen on"}');
   });

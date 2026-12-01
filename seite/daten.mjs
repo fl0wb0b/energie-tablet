@@ -410,8 +410,14 @@ function zeigeWartend() {
   try { bewege(99, 'aus'); } catch (e) { melde(e); } // alle Ringe da, grau, nichts bewegt
 }
 
-// Fully Kiosk führt die übergebene Zeichenkette als JavaScript aus
-window.tabletAn = () => { if (festT !== null) return; if (document.visibilityState === 'visible') aufwachen(true); };
+// Läuft gerade der Bildschirmschoner von Fully (schwarz über der Seite)? Ohne Fully oder bei Fehler: nein.
+function imSchoner() {
+  try { return !!(window.fully && typeof window.fully.isInScreensaver === 'function' && window.fully.isInScreensaver()); } catch { return false; }
+}
+
+// Fully Kiosk führt die übergebene Zeichenkette als JavaScript aus. Bildschirm an oder Schoner vorbei → aufwachen, aber nicht, solange
+// der Schoner noch davor liegt (screenOn beendet ihn nicht); Bildschirm aus oder Schoner beginnt → ruhen (keine Bilder, kein Abruf).
+window.tabletAn = () => { if (festT !== null) return; if (document.visibilityState === 'visible' && !imSchoner()) aufwachen(true); };
 window.tabletAus = () => { if (festT !== null) return; ruhen(); };
 
 if (festT !== null) {
@@ -441,14 +447,16 @@ if (festT !== null) {
     } catch { /* Seite bleibt leer */ }
   }
 } else {
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') aufwachen(true); else ruhen(); });
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (!imSchoner()) aufwachen(true); } else ruhen(); });
   if (window.fully && typeof window.fully.bind === 'function') {
     try {
       window.fully.bind('screenOn', 'window.tabletAn()');
       window.fully.bind('screenOff', 'window.tabletAus()');
+      window.fully.bind('onScreensaverStart', 'window.tabletAus()');
+      window.fully.bind('onScreensaverStop', 'window.tabletAn()');
     } catch { /* ohne Fully weiter */ }
   }
-  if (document.visibilityState === 'visible') aufwachen(); else ruhen();
+  if (document.visibilityState === 'visible' && !imSchoner()) aufwachen(); else ruhen();
 }
 
 // Detailansicht aus der Adresse (?zeige=…), nur zusammen mit einer Vorlage

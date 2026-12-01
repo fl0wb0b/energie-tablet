@@ -318,7 +318,7 @@ function fullyNachbildung() {
   return new Promise((r) => n.srv.listen(0, '127.0.0.1', () => { n.port = n.srv.address().port; r(n); }));
 }
 
-test('Bildschirm an: genau ein GET screenOn mit kodiertem Passwort, höchstens einmal je 10 s; Protokoll ohne Passwort', async () => {
+test('Bildschirm an: GET screenOn, dann stopScreensaver, mit kodiertem Passwort, höchstens einmal je 10 s; Protokoll ohne Passwort', async () => {
   const n = await fullyNachbildung();
   const log = [];
   let jetzt = 0;
@@ -329,7 +329,9 @@ test('Bildschirm an: genau ein GET screenOn mit kodiertem Passwort, höchstens e
     assert.equal(await b.an(), null);
     jetzt += 1000;
     assert.equal(await b.an(), true);
-    assert.deepEqual(n.anfragen, [['GET', '/?cmd=screenOn&type=json&password=a%26b%20c%2F%23%3F'], ['GET', '/?cmd=screenOn&type=json&password=a%26b%20c%2F%23%3F']]);
+    const an = ['GET', '/?cmd=screenOn&type=json&password=a%26b%20c%2F%23%3F'];
+    const schoner = ['GET', '/?cmd=stopScreensaver&type=json&password=a%26b%20c%2F%23%3F'];
+    assert.deepEqual(n.anfragen, [an, schoner, an, schoner]);
     assert.deepEqual(log, ['Tablet: Bildschirm an', 'Tablet: Bildschirm an']);
     // erlaubt: nichts anderes
     const z = { host: '127.0.0.1', port: n.port };
@@ -337,6 +339,8 @@ test('Bildschirm an: genau ein GET screenOn mit kodiertem Passwort, höchstens e
     assert.equal(bildschirm.erlaubt(z, '127.0.0.2', n.port, '/?cmd=screenOn&type=json&password=x', 'x'), false);
     assert.equal(bildschirm.erlaubt(z, '127.0.0.1', n.port, '/?cmd=screenOn&type=json&password=x&cmd=loadURL', 'x'), false);
     assert.equal(bildschirm.erlaubt(z, '127.0.0.1', n.port, '/?cmd=screenOn&type=json&password=', ''), false);
+    assert.equal(bildschirm.erlaubt(z, '127.0.0.1', n.port, '/?cmd=stopScreensaver&type=json&password=x', 'x'), true);
+    assert.equal(bildschirm.erlaubt(z, '127.0.0.1', n.port, '/?cmd=startScreensaver&type=json&password=x', 'x'), false);
   } finally { n.srv.close(); }
 });
 
@@ -393,7 +397,7 @@ test('Nachbildung: Klingeln an der Klingel → Bildschirm an bei Fully, Fenster 
     kn.klingle();
     await k.schritt();
     await new Promise((r) => setTimeout(r, 100));
-    assert.deepEqual(fu.befehle(), ['screenOn']);
+    assert.deepEqual(fu.befehle(), ['screenOn', 'stopScreensaver']);
     assert.equal(k.fenster(Date.now()).offen, true);
     assert.equal(klingel.stand(k.roh(), Date.now()).video, true);
     const empfangen = await new Promise((resolve) => {

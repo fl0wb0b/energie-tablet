@@ -1,26 +1,29 @@
 'use strict';
-// Bildschirm des Tablets einschalten: vierter, eng begrenzter Schreibweg der App. Beim Klingeln genau ein
+// Bildschirm des Tablets einschalten: vierter, eng begrenzter Schreibweg der App. Beim Klingeln genau
 //   GET <tablet>/?cmd=screenOn&type=json&password=<FULLY_PASSWORT, mit encodeURIComponent>
-// an Fully Kiosk, nur an den Rechner aus klingel.tablet, nur dieser eine Befehl, Zeitgrenze 3 s, keine Weiterleitung, Antwort höchstens
+//   GET <tablet>/?cmd=stopScreensaver&type=json&password=<…>   (screenOn allein beendet den Schoner nicht)
+// an Fully Kiosk, nur an den Rechner aus klingel.tablet, nur diese zwei Befehle, je Zeitgrenze 3 s, keine Weiterleitung, Antwort höchstens
 // 4 kB gelesen und verworfen, höchstens einmal je 10 s. Das Passwort kommt nur aus der Umgebung (FULLY_PASSWORT) und erscheint nie im
 // Protokoll, im Stand oder in einer Meldung. Ohne tablet oder ohne FULLY_PASSWORT entfällt das still.
 const http = require('node:http');
 
 const BEFEHL = '/?cmd=screenOn&type=json&password=';
+const SCHONER_AUS = '/?cmd=stopScreensaver&type=json&password=';
+const BEFEHLE = [BEFEHL, SCHONER_AUS];
 const ZEITGRENZE_MS = 3000;
 const ANTWORT_MAX = 4096;
 const SPERRE_MS = 10000;
 
-// erlaubt(ziel, host, port, pfad, passwort) → boolean: genau der eine Befehl an genau diesen Rechner
+// erlaubt(ziel, host, port, pfad, passwort) → boolean: genau einer der zwei Befehle an genau diesen Rechner
 function erlaubt(ziel, host, port, pfad, passwort) {
   if (!ziel || typeof passwort !== 'string' || passwort === '') return false;
-  return host === ziel.host && port === ziel.port && pfad === BEFEHL + encodeURIComponent(passwort);
+  return host === ziel.host && port === ziel.port && BEFEHLE.some((b) => pfad === b + encodeURIComponent(passwort));
 }
 
 // Das einzige HTTP-Senden an das Tablet → Promise<Status> (0: keine Antwort oder abgelehnt); wirft nie
-function sende(ziel, passwort) {
+function sende(ziel, passwort, befehl = BEFEHL) {
   return new Promise((resolve) => {
-    const pfad = BEFEHL + encodeURIComponent(String(passwort));
+    const pfad = (BEFEHLE.includes(befehl) ? befehl : BEFEHL) + encodeURIComponent(String(passwort));
     if (!ziel || !erlaubt(ziel, ziel.host, ziel.port, pfad, passwort)) return resolve(0);
     let fertig = false;
     let req = null;
@@ -52,11 +55,12 @@ function erstelle({ tablet, umgebung = process.env, log, senden = sende, uhr = D
     if (jetzt - zuletzt < SPERRE_MS) return null;
     zuletzt = jetzt;
     let st = 0;
-    try { st = await senden(tablet, passwort); } catch { st = 0; }
+    try { st = await senden(tablet, passwort, BEFEHL); } catch { st = 0; }
+    try { await senden(tablet, passwort, SCHONER_AUS); } catch { /* Schoner bleibt; Bildschirm ist trotzdem an */ }
     melde(st === 200 ? 'Tablet: Bildschirm an' : 'Tablet: Bildschirm an nicht angenommen');
     return st === 200;
   }
   return { an };
 }
 
-module.exports = { erlaubt, sende, erstelle, BEFEHL };
+module.exports = { erlaubt, sende, erstelle, BEFEHL, SCHONER_AUS, BEFEHLE };
