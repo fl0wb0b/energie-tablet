@@ -2,7 +2,7 @@
 // fertigen Texten. Was fehlt, ist „–“ in Grau; der Aufbau einer Ansicht bleibt dabei gleich.
 // Farben: Grün gibt ab, Orange nimmt auf; beim Akku (Wunsch des Nutzers) lädt = Grün mit Pfeil nach oben,
 // entlädt = Orange mit Pfeil nach unten.
-import { FARBE, zahl, baue as baueUebersicht, wetter as wetterKopf, wmo, tempFarbe } from './modell.mjs';
+import { FARBE, zahl, baue as baueUebersicht, wetter as wetterKopf, wmo, tempFarbe, wallboxZustand } from './modell.mjs';
 import { ringWort } from './ringtext.mjs';
 import { steuerung as wallboxSteuerung } from './wallboxmodell.mjs';
 
@@ -257,7 +257,8 @@ const ZUSTAND_FARBE = { lädt: FARBE.gibt, angesteckt: '#fff', frei: '#8e8e8e', 
 const pille = (z) => (typeof z === 'string' && z !== '' ? { text: z, farbe: ZUSTAND_FARBE[z] || '#fff', puls: z === 'lädt' } : { text: STRICH, farbe: '#4a4a4a', puls: false });
 
 function wallbox(stand, d) {
-  const r = ring(stand, 'wall');
+  // Leuchtring des Symbols im großen Ring (lädt | angesteckt | frei), wie in der Übersicht
+  const r = { ...ring(stand, 'wall'), leuchtring: wallboxZustand(stand) };
   const liste = Array.isArray(d && d.wallbox) ? d.wallbox.filter(istObjekt) : [];
   const summe = liste.some((x) => istZahl(x.heute_wh)) ? liste.reduce((s, x) => s + (istZahl(x.heute_wh) ? x.heute_wh : 0), 0) : null;
   return {
@@ -657,7 +658,7 @@ export function form(m) {
     a: m.art, r: m.ring ? [m.ring.zustand, m.ring.richtung] : null, b: m.bogen ? [Math.round(m.bogen.anteil * 100), m.bogen.farbe] : null, v,
     z: m.zustand ? m.zustand.text : null, ba: m.balken || null, s: m.sonne === undefined ? null : m.sonne === null ? null : Math.round(m.sonne * 100),
     p: m.punkte ? m.punkte.map((x) => [x.name, x.zustand.text, x.steuerung ? [x.steuerung.modi.join(), x.steuerung.gesperrt, x.steuerung.ziel !== null] : null]) : null, t: m.teile ? m.teile.map((x) => Math.round(x.anteil * 100)) : null,
-    f: [m.felder ? m.felder.join() : null, m.art === 'netz' ? m.werte.monatKosten !== undefined : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true],
+    f: [m.felder ? m.felder.join() : null, m.art === 'netz' ? m.werte.monatKosten !== undefined : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true, m.ring ? m.ring.leuchtring : null],
     zl: m.zellen === true, wr: m.wortRing ? [m.wortRing.zeilen.length, m.wortRing.schriftPx, m.wortRing.hoch] : null, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => [t.name, t.art, t.regen ? t.regen.text : null]) : null,
     og: m.art === 'optimizer' ? [m.gueltig, m.grund, m.autarkie.anteil === null ? null : Math.round(m.autarkie.anteil * 100), m.autarkie.netz !== null, m.schaubild ? [m.schaubild.hMax, m.schaubild.pv.length, m.schaubild.autos.map((a) => a.name), m.schaubild.guenstig, m.schaubild.nacht] : null, m.naechstes.map((x) => x.zeit + x.satz)] : null,
     vb: m.verlauf && m.verlauf.balken ? m.verlauf.balken.liste.map((b) => [b.von, b.mm, b.p, b.schnee]) : null, vf: m.verlauf ? m.verlauf.farbig === true : null,

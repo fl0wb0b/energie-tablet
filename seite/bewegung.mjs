@@ -131,8 +131,12 @@ export function regenFall(T) {
   return { dy: 3 * r, deckkraft: 1 - 0.65 * r };
 }
 
-// Blitz an der Wallbox, solange geladen wird
+// Blitz an der Wallbox (früheres Symbol mit Auto; in der Seite nicht mehr benutzt)
 export const blitz = (T) => 0.55 + 0.45 * Math.sin(T * 6);
+
+// Wallbox lädt: der helle Bogen läuft im Leuchtring um, eine Umdrehung in WALLBOX_UMLAUF_S; Winkel in Grad (0…360)
+export const WALLBOX_UMLAUF_S = 1.6;
+export const wallboxBogen = (T) => (((T / WALLBOX_UMLAUF_S) % 1 + 1) % 1) * 360;
 
 // Lichtlauf auf dem Ladebalken: x (ab Balkenanfang) und Deckkraft
 export function lichtlauf(T, breite) {

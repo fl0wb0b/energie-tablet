@@ -1,6 +1,6 @@
 // Zeichnung: baut das SVG einmal auf (aufbau) und zeichnet ein Anzeigemodell hinein (zeichne).
 // Kein Abruf, keine Bewegung. Maße, Farben und Symbole wie im Prototyp (entwurf_stern.html).
-import { FARBE, wetterWortPasst } from './modell.mjs';
+import { FARBE, wetterWortPasst, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
 import * as B from './bewegung.mjs';
 import { KNOPF, PREIS_X } from './schaltmodell.mjs';
 import * as AbfallKopf from './abfallkopf.mjs';
@@ -394,13 +394,28 @@ function symbole(K) {
   el('line', { x1: 13, y1: 13, x2: 13, y2: 18 }, b);
 
   b = K.wall.bild;
-  el('path', { d: 'M-16,7 L-12.5,-4 Q-11.5,-8 -7.5,-8 L7.5,-8 Q11.5,-8 12.5,-4 L16,7 L16,14 L-16,14 Z' }, b);
-  el('line', { x1: -12, y1: 1, x2: 12, y2: 1, 'stroke-width': 2.1 }, b);
-  el('circle', { cx: -10, cy: 8, r: 1.9, fill: WEISS, stroke: 'none' }, b);
-  el('circle', { cx: 10, cy: 8, r: 1.9, fill: WEISS, stroke: 'none' }, b);
-  el('rect', { x: -15, y: 14, width: 6, height: 5, rx: 1, fill: WEISS, stroke: 'none' }, b);
-  el('rect', { x: 9, y: 14, width: 6, height: 5, rx: 1, fill: WEISS, stroke: 'none' }, b);
-  K.wall.blitz = el('path', { d: 'M1.5,-21 L-4.5,-13.5 L-0.5,-13.5 L-2.5,-7 L4.5,-15 L0.5,-15 Z', stroke: 'none' }, b);
+  K.wall.leuchtring = wallboxSymbol(b);
+}
+
+// Symbol „Wallbox“: Gehäuse, Blende und Leuchtring um die Steckdose (Zeichnung der Probe, im Ring wie dort mit 1,35 zu r = 54).
+// Rückgabe: Leuchtring (ring) und der helle Bogen (bogen), der beim Laden darüber umläuft (Drehung um LED.cx/LED.cy)
+export const WALLBOX = Object.freeze({
+  gehaeuse: 'M-17.5,-9 C-17.5,-19.5 -10,-21.5 0,-21.5 C10,-21.5 17.5,-19.5 17.5,-9 L16,9 C15.5,18 9,21.5 0,21.5 C-9,21.5 -15.5,18 -16,9 Z',
+  blende: 'M-9.5,-4.5 Q-9.5,-7.5 -6.5,-7.5 L6.5,-7.5 Q9.5,-7.5 9.5,-4.5 L9,9.5 Q8.6,14.5 0,14.5 Q-8.6,14.5 -9,9.5 Z',
+  led: Object.freeze({ cx: 0, cy: 3.5, r: 6.2 }),
+  massstab: 1.35 / 1.12, // die Symbole stehen mit 1,12 im Ring
+  bogenStrich: '9 30', // etwa ein Viertel des Umfangs (2π · 6,2 ≈ 39)
+  bogenStart: -60,
+});
+export function wallboxSymbol(eltern, mk = el) {
+  const g = mk('g', { transform: `scale(${WALLBOX.massstab.toFixed(4)})`, fill: 'none', stroke: WEISS, 'stroke-width': 2.3 }, eltern);
+  mk('path', { d: WALLBOX.gehaeuse }, g);
+  mk('path', { d: WALLBOX.blende, stroke: GRAU, 'stroke-width': 1.5 }, g);
+  const { cx, cy, r: lr } = WALLBOX.led;
+  const ring = mk('circle', { cx, cy, r: lr, stroke: LEUCHTRING.frei.farbe, 'stroke-width': 2.6 }, g);
+  const bogen = mk('circle', { cx, cy, r: lr, stroke: LEUCHT_BOGEN, 'stroke-width': 2.6, 'stroke-dasharray': WALLBOX.bogenStrich,
+    transform: `rotate(${WALLBOX.bogenStart} ${cx} ${cy})`, opacity: 0 }, g);
+  return { g, ring, bogen };
 }
 
 function autoZeile(y) {
@@ -510,6 +525,11 @@ function zeichneKnoten(m) {
     setze(k.linie, 'stroke', an ? '#8a8a8a' : '#333');
     schreibeZeilen(k, ring.zeilen, ring.pfeilFarbe, ring.zustand === 'fehlt');
   }
+  // Leuchtring der Wallbox in der Farbe seines Zustands (der Bogen beim Laden folgt in bewege())
+  const lr = S.knoten.wall.leuchtring;
+  const lz = LEUCHTRING[m.leuchtring] || LEUCHTRING.frei;
+  setze(lr.ring, 'stroke', lz.farbe);
+  setze(lr.ring, 'opacity', lz.deckkraft);
 }
 
 // Gleitende Zahlen: Texte, Ladebalken und Leistungen aus dem Zwischenstand mG; Zustand und Farbe bleiben vom Ziel mZiel
@@ -599,9 +619,11 @@ export function bewege(T, stufe) {
   S.knoten.akku.balken.forEach((b, i) => setze(b, 'opacity', rund(B.akkuBalken(T, akku.soc, voll ? akku.richtung : 0, i))));
   const wp = S.wG.wp || 0;
   setze(S.knoten.wp.rad, 'transform', `rotate(${rund(voll ? B.luefterWinkel(wp, T) : 0)} -5 -0.5)`);
-  const wallAn = S.wG.wall !== null && S.wG.wall > 100;
-  setze(S.knoten.wall.blitz, 'fill', wallAn ? ORANGE : '#555');
-  setze(S.knoten.wall.blitz, 'opacity', wallAn && voll ? rund(B.blitz(T)) : 1);
+  // Wallbox lädt: heller Bogen läuft im Leuchtring um (nur bei voll; sonst steht der Ring still in seiner Farbe, ohne Bogen)
+  const lr = S.knoten.wall.leuchtring;
+  const bogen = m.leuchtring === 'lädt' && voll;
+  setze(lr.bogen, 'opacity', bogen ? 1 : 0);
+  setze(lr.bogen, 'transform', `rotate(${bogen ? rund(WALLBOX.bogenStart + B.wallboxBogen(T)) : WALLBOX.bogenStart} ${WALLBOX.led.cx} ${WALLBOX.led.cy})`);
 
   S.autos.forEach((a, i) => {
     const z = S.autoText[i];

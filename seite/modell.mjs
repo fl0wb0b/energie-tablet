@@ -184,6 +184,7 @@ export function baue(stand) {
   return {
     kopf: kopf(s.t),
     ringe,
+    leuchtring: wallboxZustand(s), // Leuchtring im Symbol „Wallbox“: 'lädt' | 'angesteckt' | 'frei'
     autos: (Array.isArray(s.autos) ? s.autos : []).map((a) => baueAuto(a, s.t)),
     temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).map((t) => {
       const c = t && istZahl(t.c) ? t.c : null;
@@ -217,6 +218,23 @@ function namenWallbox(s) {
   const liste = istObjekt(s.detail) && Array.isArray(s.detail.wallbox) ? s.detail.wallbox : [];
   return liste.filter((x) => istObjekt(x) && typeof x.name === 'string').map((x) => x.name);
 }
+
+// Leuchtring um die Steckdose im Symbol „Wallbox“, über alle Ladepunkte aus detail.wallbox[].zustand: 'lädt', wenn einer lädt;
+// sonst 'angesteckt', wenn einer angesteckt ist; sonst (auch ohne Ladepunkte oder Zustand) 'frei'
+export function wallboxZustand(stand) {
+  const s = istObjekt(stand) ? stand : {};
+  const liste = istObjekt(s.detail) && Array.isArray(s.detail.wallbox) ? s.detail.wallbox.filter(istObjekt) : [];
+  if (liste.some((x) => x.zustand === 'lädt')) return 'lädt';
+  if (liste.some((x) => x.zustand === 'angesteckt')) return 'angesteckt';
+  return 'frei';
+}
+// Farbe und Deckkraft des Leuchtrings je Zustand; beim Laden läuft darüber ein heller Bogen um (LEUCHT_BOGEN)
+export const LEUCHTRING = Object.freeze({
+  frei: Object.freeze({ farbe: '#5a5a5a', deckkraft: 1 }),
+  angesteckt: Object.freeze({ farbe: FARBE.gibt, deckkraft: 0.6 }),
+  lädt: Object.freeze({ farbe: FARBE.gibt, deckkraft: 1 }),
+});
+export const LEUCHT_BOGEN = '#e9ffe2';
 
 function namenRaeume(s) {
   const liste = istObjekt(s.detail) && Array.isArray(s.detail.raeume) ? s.detail.raeume : [];

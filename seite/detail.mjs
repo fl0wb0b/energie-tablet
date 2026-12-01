@@ -6,8 +6,8 @@
 // aus = Ansicht erscheint ohne Bewegung.
 // Für Standbilder (nur zusammen mit ?vorlage=, also nur mit VORLAGEN=1): ?zeige=<art>[,<art>] öffnet beim Laden;
 // mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s.
-import { FARBE, tempFarbe } from './modell.mjs';
-import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf } from './stern.mjs';
+import { FARBE, tempFarbe, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
+import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, WALLBOX, wallboxSymbol } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
 import * as WB from './wallboxmodell.mjs';
 import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE, VERLAUF_KOPF, markenRahmen, markenPlatz } from './detailmodell.mjs';
@@ -443,13 +443,36 @@ function symbol(id, sv, o, ic, IG, ring) {
     s('polyline', { points: '-20,2 0,-17 20,2' }, g);
     s('path', { d: 'M2.5,-5 L-5.5,6 L-0.5,6 L-3,15 L6,3 L1,3 Z', fill: FL, stroke: 'none' }, g);
   } else if (id === 'wall') {
-    s('path', { d: 'M-16,7 L-12.5,-4 Q-11.5,-8 -7.5,-8 L7.5,-8 Q11.5,-8 12.5,-4 L16,7 L16,14 L-16,14 Z' }, g);
-    s('line', { x1: -12, y1: 1, x2: 12, y2: 1, 'stroke-width': 2.1 }, g);
-    s('circle', { cx: -10, cy: 8, r: 1.9, fill: WEISS, stroke: 'none' }, g);
-    s('circle', { cx: 10, cy: 8, r: 1.9, fill: WEISS, stroke: 'none' }, g);
-    s('rect', { x: -15, y: 14, width: 6, height: 5, rx: 1, fill: WEISS, stroke: 'none' }, g);
-    s('rect', { x: 9, y: 14, width: 6, height: 5, rx: 1, fill: WEISS, stroke: 'none' }, g);
-    s('path', { d: 'M1.5,-21 L-4.5,-13.5 L-0.5,-13.5 L-2.5,-7 L4.5,-15 L0.5,-15 Z', stroke: 'none', fill: ring.w !== null && ring.w > 100 ? ORANGE : '#555' }, g);
+    // Wallbox wie in der Übersicht: Leuchtring in der Farbe des Zustands; beim Laden ein weicher grüner Schein, der langsam
+    // atmet, und ein heller Bogen, der im Leuchtring umläuft (beide als eigene Ebene, bewegt nur über opacity bzw. transform)
+    const lz = ring.leuchtring === 'lädt' || ring.leuchtring === 'angesteckt' ? ring.leuchtring : 'frei';
+    sv.setAttribute('overflow', 'visible'); // das Gehäuse reicht etwas über das 48er-Feld hinaus (wie in der Übersicht)
+    const teil = wallboxSymbol(g, s);
+    teil.ring.setAttribute('stroke', LEUCHTRING[lz].farbe);
+    teil.ring.setAttribute('opacity', String(LEUCHTRING[lz].deckkraft));
+    teil.bogen.setAttribute('display', 'none'); // der Bogen der Ansicht dreht in seiner eigenen Ebene
+    if (lz === 'lädt') {
+      const e = IG / 48;
+      const k = WALLBOX.massstab;
+      const mx = IG / 2 + WALLBOX.led.cx * k * e;
+      const my = IG / 2 + WALLBOX.led.cy * k * e;
+      // Schein: Verlauf als Hintergrund (kein Filter), unter dem Symbol
+      const SD = 34 * k * e;
+      const schein = lage(h('div', '', null), mx - SD / 2, my - SD / 2, SD, SD);
+      schein.style.borderRadius = '50%';
+      schein.style.background = 'radial-gradient(circle, rgba(105,195,80,0.6) 0%, rgba(105,195,80,0.42) 32%, rgba(105,195,80,0.16) 56%, rgba(105,195,80,0) 72%)';
+      ic.insertBefore(schein, ic.firstChild);
+      schleife(o, schein, [{ opacity: 0.45 }, { opacity: 1 }, { opacity: 0.45 }], { duration: 2400, easing: 'ease-in-out' }, 'deko',
+        () => { schein.style.opacity = '0.8'; });
+      // Bogen: Kreis um die Mitte der eigenen Ebene, Strich wie in der Übersicht
+      const lr = WALLBOX.led.r;
+      const BD = 2 * (lr + 2) * k * e;
+      const dreh = lage(h('div', '', ic), mx - BD / 2, my - BD / 2, BD, BD);
+      const bs = s('svg', { viewBox: `${-(lr + 2)} ${-(lr + 2)} ${2 * (lr + 2)} ${2 * (lr + 2)}`, width: BD, height: BD }, dreh);
+      s('circle', { r: lr, fill: 'none', stroke: LEUCHT_BOGEN, 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-dasharray': WALLBOX.bogenStrich,
+        transform: `rotate(${WALLBOX.bogenStart})` }, bs);
+      schleife(o, dreh, [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 1600, easing: 'linear' }, 'deko');
+    }
   }
 }
 
