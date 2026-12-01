@@ -141,29 +141,88 @@ function speicher(stand, d) {
   };
 }
 
+// ---------- Wärmepumpe: Anlagenbild (Außengerät, Vorlauf, Rücklauf, Heizkörper) mit Zahlen daran
+// Maße in Pixeln des Bildes (seite/bild/wp, aus anlage.json des Bildpakets; ein Test vergleicht); in der Ansicht liegt das Bild
+// bei x 40, y 172 mit 1200 px Breite (Faktor 1200/1800). Im Vorlauf läuft das Wasser von „von“ (Gerät) nach „bis“ (Heizkörper).
+export const WP_ANLAGE = Object.freeze({
+  bild: { breite: 1800, hoehe: 620 },
+  lage: { x: 40, y: 172, breite: 1200 },
+  luefter: { x: 91, y: 177, breite: 276, hoehe: 244, bilder: 12 },
+  vorlauf: { von: [513, 202], bis: [1335, 212], dicke: 16 },
+  ruecklauf: { von: [517, 390.5], bis: [1332, 402.5], dicke: 16 },
+  geraet: [88, 88, 410, 458], // x, y, Breite, Höhe
+  heizkoerper: [1349, 170, 360, 358],
+});
+export const WP_BLAU = '#4a90d9'; // Rücklauf, Kühlen und Abtauen (wie Regen im Wetter)
+const WP_GRAU = '#8e8e8e';
+// Zustand → Wort (farbig), Bild, Bewegung; Wörter wie in der Übersicht der WP-App (MODUS_TEXT)
+export const WP_ZUSTAENDE = Object.freeze({
+  heizt: { wort: 'Heizt', farbe: FARBE.nimmt, bild: 'laeuft', bewegt: true, hz: true },
+  kuehlt: { wort: 'Kühlt', farbe: WP_BLAU, bild: 'laeuft', bewegt: true, hz: true },
+  warmwasser: { wort: 'Bereitet Warmwasser', farbe: FARBE.nimmt, bild: 'laeuft', bewegt: true, hz: false },
+  abtauen: { wort: 'Taut ab', farbe: WP_BLAU, bild: 'laeuft', bewegt: false, hz: false },
+  steht: { wort: 'Steht', farbe: '#fff', bild: 'steht', bewegt: false, hz: false },
+  aus: { wort: 'Ausgeschaltet', farbe: WP_GRAU, bild: 'steht', bewegt: false, hz: false },
+  unbekannt: { wort: STRICH, farbe: WP_GRAU, bild: 'steht', bewegt: false, hz: false },
+});
+const BETRIEBSART = { Heizen: 'heizt', 'Kühlen': 'kuehlt', Warmwasser: 'warmwasser', Abtauen: 'abtauen', Bereit: 'steht', Aus: 'aus' };
+// Laufzeit in Minuten wie in der WP-App: unter 90 min in Minuten, sonst Stunden und Minuten
+function dauer(min) {
+  const m = Math.max(0, Math.round(min));
+  if (m < 90) return `${m} min`;
+  const h = Math.floor(m / 60); const r = m % 60;
+  return `${h} h${r ? ` ${r} min` : ''}`;
+}
+const gradKurz = (x) => (istZahl(x) ? (Math.abs(x % 1) < 0.05 ? String(Math.round(x)) : zahl(x, 1)) : null);
+
 function wp(stand, d) {
-  const r = ring(stand, 'wp');
   const x = (d && d.wp) || {};
   const alt = x.alt === true;
   const o = { grau: alt };
+  const zk = alt && x.betriebsart == null ? 'unbekannt' : (BETRIEBSART[x.betriebsart] || 'unbekannt');
+  const Z = WP_ZUSTAENDE[zk];
+  const hz = istZahl(x.verdichter_hz) ? x.verdichter_hz : null;
+  const laeuft = hz !== null && hz > 0;
   const waerme = istZahl(x.waerme_w) ? x.waerme_w : null;
+  // Satz oben: Zustandswort farbig, der Rest weiß; alte Werte ganz grau
+  const satz = { wort: Z.wort, farbe: alt ? WP_GRAU : Z.farbe, rest: Z.hz && hz !== null ? ` mit ${Math.round(hz)} Hz` : '', restFarbe: alt ? WP_GRAU : '#fff' };
+  const zeile = [];
+  if (istZahl(x.aussen)) zeile.push(`außen ${Math.round(x.aussen)}°`);
+  if (['heizt', 'kuehlt', 'warmwasser', 'abtauen'].includes(zk) && !alt && istZahl(x.lauf_min) && x.lauf_min > 0) zeile.push(`Lauf seit ${dauer(x.lauf_min)}`);
+  if (istZahl(x.starts_heute)) zeile.push(`${Math.round(x.starts_heute)} ${x.starts_heute === 1 ? 'Start' : 'Starts'} heute`);
+  // Pille nur mit Daten der WP-App: grün „alles in Ordnung“ oder orange mit der Störung
+  const app = ['soll', 'durchfluss', 'leise', 'heizstab', 'stoerung', 'lauf_min', 'starts_heute', 'arbeitszahl_heute'].some((k) => x[k] !== null && x[k] !== undefined);
+  const st = typeof x.stoerung === 'string' && x.stoerung !== '' ? x.stoerung : null;
+  const pille = !app ? null : st ? { text: st, farbe: FARBE.nimmt, puls: false } : { text: 'alles in Ordnung', farbe: FARBE.gibt, puls: false };
+  const leise = x.leise === true ? 'an' : x.leise === false ? 'aus' : null;
+  const vl = istZahl(x.vorlauf) ? x.vorlauf : null;
+  const rl = istZahl(x.ruecklauf) ? x.ruecklauf : null;
+  const soll = gradKurz(x.soll);
   return {
-    art: 'wp', titel: 'Wärmepumpe', ring: r, alt, wortRing: ringWort('wp', 'Arbeitszahl'),
-    betriebsart: typeof x.betriebsart === 'string' ? x.betriebsart : STRICH,
-    // untere Reihe: ohne Warmwasser-Fühler (Wert null) entfällt dieses Feld
-    felder: ['vorlauf', 'ruecklauf', 'aussen', 'verdichter', 'warmwasser', 'abtauen'].filter((k) => k !== 'warmwasser' || istZahl(x.warmwasser)),
-    stromFliesst: istZahl(x.w) && x.w > SCHWELLE_W,
-    waermeFliesst: waerme !== null && waerme > SCHWELLE_W,
+    art: 'wp', titel: 'Wärmepumpe', alt, zustand: zk,
+    bild: alt ? 'steht' : Z.bild,
+    bewegt: !alt && Z.bewegt && laeuft,
+    satz,
+    zeile: zeile.join(' · '),
+    pille,
+    // Zeilen neben den Zahlen am Bild
+    soll: soll === null ? `Soll ${STRICH}` : `Soll ${soll}°`,
+    durchfluss: istZahl(x.durchfluss) ? `${zahl(x.durchfluss, 1)} l/min` : `${STRICH} l/min`,
+    heizstab: { text: `Heizstab ${x.heizstab === true ? 'an' : x.heizstab === false ? 'aus' : STRICH}`, an: x.heizstab === true },
+    // untere Reihe
+    felder: ['arbeitszahlHeute', 'verdichter', 'spreizung', 'leise', 'abtauen'],
     werte: {
-      cop: wert(istZahl(x.cop) ? zahl(x.cop, 1) : null, '', 'Arbeitszahl', o),
-      strom: wert(kw(x.w, 2), 'kW', 'Strom'),
+      vorlauf: wert(grad(vl), '°', 'Vorlauf', o),
+      ruecklauf: wert(grad(rl), '°', 'Rücklauf', o),
+      // Arbeitszahl jetzt nur bei laufendem Verdichter
+      cop: wert(laeuft && istZahl(x.cop) ? zahl(x.cop, 1) : null, '', 'Arbeitszahl', o),
       waerme: wert(kw(waerme), 'kW', 'Wärme', o),
-      vorlauf: wert(grad(x.vorlauf), '°', 'Vorlauf', o),
-      ruecklauf: wert(grad(x.ruecklauf), '°', 'Rücklauf', o),
-      aussen: wert(grad(x.aussen), '°', 'Außen', o),
-      verdichter: wert(ganz(x.verdichter_hz), 'Hz', 'Verdichter', o),
-      warmwasser: wert(grad(x.warmwasser), '°', 'Warmwasser', o),
-      // „nein“ leicht gesetzt (grau, normale Stärke), „ja“ kräftig
+      strom: wert(kw(x.w, 2), 'kW', 'Strom'),
+      arbeitszahlHeute: wert(istZahl(x.arbeitszahl_heute) ? zahl(x.arbeitszahl_heute, 1) : null, '', 'Arbeitszahl heute'),
+      verdichter: wert(ganz(hz), 'Hz', 'Verdichter', o),
+      spreizung: wert(vl !== null && rl !== null ? zahl(vl - rl, 1) : null, 'K', 'Spreizung', o),
+      // „aus“ und „nein“ leicht gesetzt (grau, normale Stärke), „an“ und „ja“ kräftig
+      leise: wert(leise, '', 'Leisebetrieb', { grau: leise === 'aus', leicht: leise === 'aus' }),
       abtauen: wert(x.abtauen === true ? 'ja' : x.abtauen === false ? 'nein' : null, '', 'Abtauen',
         { grau: alt || x.abtauen === false, leicht: x.abtauen === false }),
     },
@@ -661,6 +720,7 @@ export function form(m) {
     f: [m.felder ? m.felder.join() : null, m.art === 'netz' ? m.werte.monatKosten !== undefined : null, m.stromFliesst, m.waermeFliesst, m.betriebsart, m.ladungText, m.angesteckt, m.alt === true, m.dienst === true, m.ring ? m.ring.leuchtring : null],
     zl: m.zellen === true, wr: m.wortRing ? [m.wortRing.zeilen.length, m.wortRing.schriftPx, m.wortRing.hoch] : null, h: m.himmel ? [m.himmel.art, m.himmel.tag] : null, tg: m.tage ? m.tage.map((t) => [t.name, t.art, t.regen ? t.regen.text : null]) : null,
     og: m.art === 'optimizer' ? [m.gueltig, m.grund, m.autarkie.anteil === null ? null : Math.round(m.autarkie.anteil * 100), m.autarkie.netz !== null, m.schaubild ? [m.schaubild.hMax, m.schaubild.pv.length, m.schaubild.autos.map((a) => a.name), m.schaubild.guenstig, m.schaubild.nacht] : null, m.naechstes.map((x) => x.zeit + x.satz)] : null,
+    wp: m.art === 'wp' ? [m.zustand, m.bild, m.bewegt, m.satz.wort, m.satz.farbe, m.pille ? [m.pille.text, m.pille.farbe] : null, m.heizstab.an] : null,
     vb: m.verlauf && m.verlauf.balken ? m.verlauf.balken.liste.map((b) => [b.von, b.mm, b.p, b.schnee]) : null, vf: m.verlauf ? m.verlauf.farbig === true : null,
   });
 }

@@ -60,22 +60,90 @@ test('Fehlende Werte: „–“ in Grau, ohne Einheit und Pfeil; Aufbau bleibt',
   assert.equal(baueDetail(leer, 'wallbox').punkte.length, 0);
 });
 
-test('Wärmepumpe: Texte, „nein“ bei Abtauen leicht und grau, alt grau', async () => {
+// Wärmepumpe mit Werten der WP-App (wie im Probebild)
+const wpStand = (ueber = {}) => {
+  const a = kopie(st);
+  Object.assign(a.detail.wp, { w: 710, waerme_w: 2485, cop: 3.5, vorlauf: 32.5, ruecklauf: 30.2, aussen: 3.4, verdichter_hz: 24, abtauen: false, betriebsart: 'Heizen', alt: false,
+    soll: 32, durchfluss: 15.94, leise: false, heizstab: false, stoerung: null, lauf_min: 127, starts_heute: 22, arbeitszahl_heute: 2.91 }, ueber);
+  return a;
+};
+
+test('Wärmepumpe: Satz, Zeile, Pille und Zahlen wie im Probebild', async () => {
   const { baueDetail } = await M();
-  const m = baueDetail(st, 'wp');
-  assert.equal(m.werte.cop.zahl, '3,8');
-  assert.equal(m.werte.strom.zahl, '1,10');
-  assert.equal(m.werte.waerme.zahl, '4,2');
-  assert.equal(m.werte.vorlauf.zahl, '34,5'); assert.equal(m.werte.vorlauf.einheit, '°');
-  assert.equal(m.werte.verdichter.zahl, '38'); assert.equal(m.werte.verdichter.einheit, 'Hz');
-  assert.deepEqual([m.werte.abtauen.zahl, m.werte.abtauen.grau, m.werte.abtauen.leicht], ['nein', true, true]);
-  assert.equal(m.betriebsart, 'Heizen');
-  assert.ok(m.stromFliesst && m.waermeFliesst);
-  const a = kopie(st); a.detail.wp.abtauen = true; a.detail.wp.alt = true;
-  const n = baueDetail(a, 'wp');
-  assert.deepEqual([n.werte.abtauen.zahl, n.werte.abtauen.leicht], ['ja', false]);
-  assert.equal(n.werte.vorlauf.grau, true, 'alte Werte grau');
-  assert.equal(n.werte.strom.grau, false, 'Strom kommt von evcc, nicht alt');
+  const m = baueDetail(wpStand(), 'wp');
+  assert.deepEqual([m.titel, m.zustand, m.bild, m.bewegt], ['Wärmepumpe', 'heizt', 'laeuft', true]);
+  assert.deepEqual(m.satz, { wort: 'Heizt', farbe: ORANGE, rest: ' mit 24 Hz', restFarbe: '#fff' });
+  assert.equal(m.zeile, 'außen 3° · Lauf seit 2 h 7 min · 22 Starts heute');
+  assert.deepEqual(m.pille, { text: 'alles in Ordnung', farbe: GRUEN, puls: false });
+  assert.deepEqual([m.werte.vorlauf.zahl, m.werte.vorlauf.einheit, m.soll], ['32,5', '°', 'Soll 32°']);
+  assert.deepEqual([m.werte.cop.zahl, m.werte.waerme.zahl, m.werte.waerme.einheit], ['3,5', '2,5', 'kW']);
+  assert.deepEqual([m.werte.ruecklauf.zahl, m.durchfluss], ['30,2', '15,9 l/min']);
+  assert.deepEqual([m.werte.strom.zahl, m.werte.strom.einheit], ['0,71', 'kW']);
+  assert.deepEqual(m.heizstab, { text: 'Heizstab aus', an: false });
+  assert.deepEqual(m.felder, ['arbeitszahlHeute', 'verdichter', 'spreizung', 'leise', 'abtauen']);
+  assert.deepEqual(m.felder.map((k) => m.werte[k].zahl), ['2,9', '24', '2,3', 'aus', 'nein']);
+  assert.deepEqual(m.felder.map((k) => m.werte[k].name), ['Arbeitszahl heute', 'Verdichter', 'Spreizung', 'Leisebetrieb', 'Abtauen']);
+  // „aus“ und „nein“ leicht und grau wie heute „Abtauen nein“; „an“ und „ja“ kräftig
+  for (const k of ['leise', 'abtauen']) assert.deepEqual([m.werte[k].grau, m.werte[k].leicht], [true, true], k);
+  const an = baueDetail(wpStand({ leise: true, heizstab: true, soll: 32.5, lauf_min: 45, starts_heute: 1 }), 'wp');
+  assert.deepEqual([an.werte.leise.zahl, an.werte.leise.leicht, an.werte.leise.grau], ['an', false, false]);
+  assert.deepEqual(an.heizstab, { text: 'Heizstab an', an: true });
+  assert.equal(an.soll, 'Soll 32,5°');
+  assert.equal(an.zeile, 'außen 3° · Lauf seit 45 min · 1 Start heute');
+});
+
+test('Wärmepumpe: Zustand → Satz, Bild und Bewegung', async () => {
+  const { baueDetail, WP_BLAU } = await M();
+  const fall = (ueber) => { const m = baueDetail(wpStand(ueber), 'wp'); return [m.zustand, m.satz.wort + m.satz.rest, m.satz.farbe, m.bild, m.bewegt]; };
+  assert.deepEqual(fall({}), ['heizt', 'Heizt mit 24 Hz', ORANGE, 'laeuft', true]);
+  assert.deepEqual(fall({ betriebsart: 'Kühlen', verdichter_hz: 31 }), ['kuehlt', 'Kühlt mit 31 Hz', WP_BLAU, 'laeuft', true]);
+  assert.deepEqual(fall({ betriebsart: 'Warmwasser', verdichter_hz: 45 }), ['warmwasser', 'Bereitet Warmwasser', ORANGE, 'laeuft', true]);
+  assert.deepEqual(fall({ betriebsart: 'Abtauen', abtauen: true }), ['abtauen', 'Taut ab', WP_BLAU, 'laeuft', false]);
+  assert.deepEqual(fall({ betriebsart: 'Bereit', verdichter_hz: 0 }), ['steht', 'Steht', '#fff', 'steht', false]);
+  assert.deepEqual(fall({ betriebsart: 'Aus', verdichter_hz: 0 }), ['aus', 'Ausgeschaltet', '#8e8e8e', 'steht', false]);
+  assert.deepEqual(fall({ betriebsart: null, verdichter_hz: null }), ['unbekannt', '–', '#8e8e8e', 'steht', false]);
+  // Heizen ohne Frequenz: nur das Wort, keine Bewegung
+  assert.deepEqual(fall({ verdichter_hz: null }), ['heizt', 'Heizt', ORANGE, 'laeuft', false]);
+  // alte Werte: Satz ganz grau, stehendes Bild, keine Bewegung, Werte grau; Strom kommt von evcc und bleibt weiß
+  const a = baueDetail(wpStand({ alt: true }), 'wp');
+  assert.deepEqual([a.satz.farbe, a.satz.restFarbe, a.bild, a.bewegt], ['#8e8e8e', '#8e8e8e', 'steht', false]);
+  assert.equal(a.werte.vorlauf.grau, true); assert.equal(a.werte.verdichter.grau, true);
+  assert.equal(a.werte.strom.grau, false);
+  assert.ok(!a.zeile.includes('Lauf seit'), 'alt: keine Laufzeit');
+  // Steht: Arbeitszahl jetzt „–“, Laufzeit entfällt
+  const b = baueDetail(wpStand({ betriebsart: 'Bereit', verdichter_hz: 0, waerme_w: null }), 'wp');
+  assert.equal(b.werte.cop.zahl, '–'); assert.equal(b.werte.waerme.zahl, '–');
+  assert.equal(b.zeile, 'außen 3° · 22 Starts heute');
+});
+
+test('Wärmepumpe: Pille nur mit Daten der WP-App; Störung orange mit ihrem Text', async () => {
+  const { baueDetail } = await M();
+  const ohne = baueDetail(st, 'wp'); // Vorlage ohne Felder der WP-App
+  assert.equal(ohne.pille, null);
+  const nullen = baueDetail(wpStand({ soll: null, durchfluss: null, leise: null, heizstab: null, stoerung: null, lauf_min: null, starts_heute: null, arbeitszahl_heute: null }), 'wp');
+  assert.equal(nullen.pille, null);
+  assert.deepEqual([nullen.soll, nullen.durchfluss, nullen.heizstab.text], ['Soll –', '– l/min', 'Heizstab –']);
+  assert.equal(nullen.werte.arbeitszahlHeute.zahl, '–');
+  assert.equal(nullen.zeile, 'außen 3°');
+  const s = baueDetail(wpStand({ stoerung: 'Störung H23' }), 'wp');
+  assert.deepEqual(s.pille, { text: 'Störung H23', farbe: ORANGE, puls: false });
+  assert.equal(s.zustand, 'heizt', 'der Rest der Ansicht bleibt');
+});
+
+test('Wärmepumpe: fehlende Werte „–“ in Grau, der Aufbau bleibt gleich', async () => {
+  const { baueDetail, form } = await M();
+  const leer = baueDetail({ t: st.t, detail: null, ringe: {}, meldungen: [] }, 'wp');
+  assert.deepEqual(leer.felder, ['arbeitszahlHeute', 'verdichter', 'spreizung', 'leise', 'abtauen']);
+  for (const k of ['vorlauf', 'ruecklauf', 'cop', 'waerme', 'strom', ...leer.felder]) {
+    assert.deepEqual([leer.werte[k].zahl, leer.werte[k].grau, leer.werte[k].einheit], ['–', true, ''], k);
+  }
+  assert.deepEqual([leer.satz.wort, leer.zeile, leer.pille, leer.bild, leer.bewegt], ['–', '', null, 'steht', false]);
+  // form: Zahlen ändern sie nicht, Zustand, Pille, Heizstab und Bewegung schon
+  const f0 = form(baueDetail(wpStand(), 'wp'));
+  assert.equal(form(baueDetail(wpStand({ vorlauf: 40, verdichter_hz: 50, soll: 35, starts_heute: 30 }), 'wp')), f0);
+  for (const u of [{ betriebsart: 'Abtauen' }, { stoerung: 'Störung H23' }, { heizstab: true }, { verdichter_hz: 0 }, { alt: true }, { soll: null, durchfluss: null, leise: null, heizstab: null, lauf_min: null, starts_heute: null, arbeitszahl_heute: null }]) {
+    assert.notEqual(form(baueDetail(wpStand(u), 'wp')), f0, JSON.stringify(u));
+  }
 });
 
 test('PV und Netz: Verläufe mit Achse, Beschriftungen; Netz Bezug orange ↓, Einspeisung grün ↑', async () => {
@@ -152,12 +220,6 @@ test('achse und marken', async () => {
   assert.deepEqual(marken(t, 24).map((m) => m[1]), ['18', 'Mo', '6', '12']);
 });
 
-test('Wärmepumpe: alt wechselt die Form (Pille und Fluss werden neu gebaut), Wärme bei alten Werten null', async () => {
-  const { baueDetail, form } = await M();
-  const a = kopie(st); a.detail.wp.alt = true;
-  assert.notEqual(form(baueDetail(a, 'wp')), form(baueDetail(st, 'wp')));
-});
-
 test('Wallbox ohne Verbindung: Ladepunkte bleiben stehen (Namen vom letzten Stand), Werte „–“', async () => {
   const { baueDetail } = await M();
   const { ohneVerbindung, wartend } = await import('../seite/modell.mjs');
@@ -189,17 +251,6 @@ test('fenstermass: kleinste brauchbare Angabe je Richtung, unbrauchbare zählen 
   assert.equal(u.k, 0.5);
   assert.deepEqual(fenstermass([], null), { k: 1, x: 0, y: 0, b: 1280, h: 800 });
   assert.deepEqual(fenstermass([0, NaN], [0]), { k: 1, x: 0, y: 0, b: 1280, h: 800 });
-});
-
-test('Wärmepumpe ohne Warmwasser-Fühler (null): Feld entfällt, die übrigen verteilen sich; andere null zeigen „–“', async () => {
-  const { baueDetail, form } = await M();
-  const m = baueDetail(st, 'wp');
-  assert.deepEqual(m.felder, ['vorlauf', 'ruecklauf', 'aussen', 'verdichter', 'warmwasser', 'abtauen']);
-  const a = kopie(st); a.detail.wp.warmwasser = null; a.detail.wp.aussen = null;
-  const n = baueDetail(a, 'wp');
-  assert.deepEqual(n.felder, ['vorlauf', 'ruecklauf', 'aussen', 'verdichter', 'abtauen']);
-  assert.equal(n.werte.aussen.zahl, '–');
-  assert.notEqual(form(n), form(m), 'der Aufbau ändert sich, die Ansicht wird neu gebaut');
 });
 
 test('Haus: der Anteil heißt „Eigenstrom“', async () => {
@@ -634,7 +685,7 @@ test('Form ändert sich, wenn sich Zeilen oder Größe des Worts im Ring ändern
   assert.equal(f(61), f(63), 'gleiches Wort, gleiche Form');
 });
 
-test('Netz und Wärmepumpe: Wort im Ring mit Zeilen (Bezug, Einspeisung, ruht, Arbeitszahl) innerhalb des Rings', async () => {
+test('Netz: Wort im Ring mit Zeilen (Bezug, Einspeisung, ruht) innerhalb des Rings', async () => {
   const { baueDetail } = await M();
   for (const w of [3000, -3000, 0]) {
     const s = kopie(st); s.detail.netz.w = w; s.ringe.netz.w = w;
@@ -642,8 +693,6 @@ test('Netz und Wärmepumpe: Wort im Ring mit Zeilen (Bezug, Einspeisung, ruht, A
     assert.equal(m.wortRing.zeilen.length, 1);
     assert.equal(m.wortRing.zeilen[0], m.werte.haupt.name);
   }
-  const wp = baueDetail(st, 'wp');
-  assert.deepEqual(wp.wortRing.zeilen, ['Arbeitszahl']);
 });
 
 // ---------- Überschrift und Marken des Verlaufs (Zweig klein2): die Marke des höchsten Werts darf die Überschrift nie berühren

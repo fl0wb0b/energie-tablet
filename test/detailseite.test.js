@@ -62,7 +62,7 @@ test('Aufrufe an die Detailansicht stehen nur in geschützten Hüllen (try/catch
 test('Zahl im Ring: jede Leistung im Ring wird auf die Breite des Rings angepasst (Luft links und rechts), auch beim Auffrischen', () => {
   const js = ohneKommentare(lies('detail.mjs'));
   const ringZahlen = js.match(/wert\(o, ebene, [^\n]*schluessel: '(haupt|cop)'[^\n]*\)\);/g) || [];
-  assert.equal(ringZahlen.length, 7, 'Speicher, PV, Netz, Wallbox, Haus, Wärmepumpe, Wetter');
+  assert.equal(ringZahlen.length, 6, 'Speicher, PV, Netz, Wallbox, Haus, Wetter (die Wärmepumpe hat keinen großen Ring mehr)');
   for (const z of ringZahlen) assert.match(z, /passe: \d/, z);
   assert.match(js, /function passeZahl\(/);
   assert.match(js, /function setzeWert\(f, w, wortRing\) \{[^}]*passeZahl\(/);
@@ -127,4 +127,33 @@ test('Bühne: touch-action none, damit das Wischen im Bereich „Schalten“ nic
   for (const n of fs.readdirSync(path.join(__dirname, '..', 'seite')).filter((x) => /\.(mjs|html)$/.test(x))) {
     assert.doesNotMatch(ohneKommentare(lies(n)), /scrollTo|scrollBy|scrollIntoView|scrollTop|addEventListener\(\s*['"](wheel|scroll|touch[a-z]*|gesture[a-z]*)['"]/, n);
   }
+});
+
+test('Wärmepumpe: Anlagenbild statt Ring; bewegt nur transform und opacity (Lüfter in zwölf Stufen, Lichtpunkte), Schleifen nur über schleife(…, \'deko\', ruhend), keine Filter, keine Zeitgeber', () => {
+  const js = ohneKommentare(lies('detail.mjs'));
+  const von = js.indexOf('const WA = WP_ANLAGE;');
+  const bis = js.indexOf('BAU.auto = ');
+  assert.ok(von > 0 && bis > von, 'Abschnitt Wärmepumpe gefunden');
+  const teil = js.slice(von, bis);
+  assert.doesNotMatch(teil, /heldRing\(/, 'kein großer Ring mehr');
+  for (const [, frames] of teil.matchAll(/(?:anim|schleife|umkehrbar)\(o, [^,]+, (\[[\s\S]*?\])\s*,\s*\{/g)) {
+    for (const [, k] of frames.matchAll(/[{,]\s*([A-Za-z]+)\s*:/g)) assert.ok(['transform', 'opacity', 'offset'].includes(k), `${k} in ${frames}`);
+  }
+  for (const verboten of [/filter/, /blur/, /stroke-dashoffset/, /requestAnimationFrame/, /setInterval/, /setTimeout/, /innerHTML/, /\.animate\(/]) assert.doesNotMatch(teil, verboten);
+  // endlose Bewegungen nur über schleife mit „deko“ und einem Ruhezustand: Lüfter und Lichtpunkte
+  const schleifen = teil.match(/schleife\(o, [\s\S]*?\);/g) || [];
+  assert.equal(schleifen.length, 2, 'Lüfter und Lichtpunkte');
+  for (const z of schleifen) assert.match(z, /'deko',\s*\(\) => \{ [a-z]+\.style\.opacity = '0'; \}\);$/, z);
+  // Lüfter: Bildblatt per translateX in zwölf Stufen, eine Flügelteilung in 0,5 s, im Fenster mit overflow hidden
+  assert.match(teil, /easing: `steps\(\$\{L\.bilder\}\)`/);
+  assert.match(js, /const WP_LUEFTER_MS = 500;/);
+  assert.match(js, /const WP_PUNKT_MS = 2600;/);
+  assert.match(js, /const WP_PUNKTE = 4;/);
+  assert.match(lies('stil.css'), /\.d-luefter \{ overflow: hidden; \}/);
+  // Bilder nur über die festen Wege; Öffnen aus dem Ring der Übersicht (umkehrbar), der Ring wird verborgen
+  for (const b of ['anlage', 'anlage_aus', 'luefter']) assert.match(teil, new RegExp(`'/bild/wp/${b}\\.webp'`));
+  assert.match(teil, /umkehrbar\(o, box, /);
+  assert.match(teil, /o\.verbergen\.push\(\.\.\.K\.ring\)/);
+  // Texte nur über textContent
+  assert.match(teil, /\.textContent = x\.t;/);
 });

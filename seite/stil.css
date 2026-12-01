@@ -52,6 +52,14 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 .d-held { transform-origin: 50% 50%; }
 .d-held.auto { transform-origin: 0 0; object-fit: contain; }
 .d-schatten { border-radius: 50%; background: radial-gradient(closest-side, rgba(255,255,255,0.10), rgba(255,255,255,0.035) 55%, rgba(255,255,255,0) 100%); }
+/* Wärmepumpe: Anlagenbild (Ursprung oben links), Fenster des Lüfters, Lichtpunkte in Vorlauf (orange) und Rücklauf (blau), Texte */
+.d-anlage { transform-origin: 0 0; }
+.d-luefter { overflow: hidden; }
+.d-lp { border-radius: 50%; pointer-events: none; }
+.d-lp.vl { background: radial-gradient(closest-side, #fff 0%, rgba(255,217,160,0.85) 35%, rgba(245,169,59,0) 100%); }
+.d-lp.rl { background: radial-gradient(closest-side, #fff 0%, rgba(191,224,255,0.85) 35%, rgba(74,144,217,0) 100%); }
+.d-wptext { pointer-events: none; }
+.d-wptext .inhalt { pointer-events: visiblePainted; }
 
 .d-pille { height: 44px; border-radius: 22px; background: #1c1c1c; padding: 0 20px 0 44px; font-size: 21px; line-height: 44px;
   font-weight: 600; color: #fff; white-space: nowrap; }
@@ -79,8 +87,6 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 .d-achse { color: #6e6e6e; font-size: 17px; line-height: 1; white-space: nowrap; }
 .d-achse.mitte { text-align: center; width: 60px; margin-left: -30px; }
 .d-achse.rechts { text-align: right; }
-.d-speiche { height: 3px; border-radius: 2px; background: #8a8a8a; }
-.d-fp { width: 11px; height: 11px; margin: -4px 0 0 -5.5px; border-radius: 50%; }
 .d-etikett { background: #000; border-radius: 8px; padding: 2px 4px 4px; }
 
 /* ---------- Schalten: große Ringe, Name und Zustand darunter, „−“/„+“ bei der Solltemperatur */

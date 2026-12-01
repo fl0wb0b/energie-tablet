@@ -10,7 +10,7 @@ import { FARBE, tempFarbe, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
 import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, WALLBOX, wallboxSymbol } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
 import * as WB from './wallboxmodell.mjs';
-import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE, VERLAUF_KOPF, markenRahmen, markenPlatz } from './detailmodell.mjs';
+import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE, VERLAUF_KOPF, markenRahmen, markenPlatz, WP_ANLAGE } from './detailmodell.mjs';
 import * as Z from './detailzusatz.mjs'; // Ansichten „Räume“ und „Abfall“ (eigene Datei)
 import * as PM from './pvmodell.mjs'; // Ansicht „PV“, Seite „Felder“ (Rechnen, Texte, Farben)
 import { RINGLAGE, ZEILENABSTAND, wortImRing } from './ringtext.mjs';
@@ -378,25 +378,6 @@ function pille(o, x, y, z, delay, { rechts, schein } = {}) {
   return p;
 }
 
-// Laufende Punkte auf einer waagrechten Speiche (wie in der Übersicht); stufe aus: gleichmäßig verteilt, still
-function fluss(o, x0, x1, y, farbe, n, dauer, delay) {
-  const sp = lage(h('div', 'd-speiche', ebene), x0, y - 1.5, x1 - x0);
-  blendeEin(o, sp, delay - 200, 300);
-  const L = x1 - x0 - 12;
-  for (let i = 0; i < n; i++) {
-    const d = lage(h('div', 'd-fp', ebene), x0 + 6, y);
-    d.style.background = farbe;
-    schleife(o, d, [
-      { transform: 'translateX(0px)', opacity: 0 },
-      { transform: `translateX(${(L * 0.12).toFixed(1)}px)`, opacity: 1, offset: 0.12 },
-      { transform: `translateX(${(L * 0.88).toFixed(1)}px)`, opacity: 1, offset: 0.88 },
-      { transform: `translateX(${L}px)`, opacity: 0 },
-    ], { duration: dauer, delay: delay + i * dauer / n, easing: 'linear' }, 'fluss',
-    () => { d.style.transform = `translateX(${(L * (i + 0.5) / n).toFixed(1)}px)`; d.style.opacity = '1'; });
-    o.aus.push(d);
-  }
-}
-
 // ---------- Symbole (Zeichnung wie in der Übersicht, im 48er-Feld um 0/0)
 function symbol(id, sv, o, ic, IG, ring, q = 1) {
   const g = s('g', { fill: 'none', stroke: WEISS, 'stroke-width': 2.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, sv);
@@ -414,19 +395,6 @@ function symbol(id, sv, o, ic, IG, ring, q = 1) {
           { duration: 1150, delay: 700 + nr * 383, easing: 'linear' }, 'deko', () => {});
       }
     });
-  } else if (id === 'wp') {
-    s('rect', { x: -19, y: -14, width: 38, height: 27, rx: 4 }, g);
-    s('circle', { cx: -5, cy: -0.5, r: 9, 'stroke-width': 2.1 }, g);
-    [-7, -1, 5].forEach((y) => s('line', { x1: 10, y1: y, x2: 14, y2: y, 'stroke-width': 2.1 }, g));
-    s('line', { x1: -13, y1: 13, x2: -13, y2: 18 }, g);
-    s('line', { x1: 13, y1: 13, x2: 13, y2: 18 }, g);
-    // Lüfterrad als eigene Ebene, damit es sich per transform dreht
-    const e = IG / 48;
-    const RS = 22 * e;
-    const rad = lage(h('div', '', ic), IG / 2 - 5 * e - RS / 2, IG / 2 - 0.5 * e - RS / 2, RS, RS);
-    const rs = s('svg', { viewBox: '-11 -11 22 22', width: RS, height: RS }, rad);
-    for (let i = 0; i < 3; i++) s('ellipse', { cx: 0, cy: -4.5, rx: 2.3, ry: 4.6, fill: WEISS, transform: `rotate(${i * 120})` }, rs);
-    if (ring.w !== null && ring.w > 100) schleife(o, rad, [{ transform: 'rotate(0deg)' }, { transform: 'rotate(360deg)' }], { duration: 1100, easing: 'linear' }, 'deko', () => {});
   } else if (id === 'pv') {
     s('polygon', { points: '-15,3 15,3 19,17 -19,17' }, g);
     s('line', { x1: -5, y1: 3, x2: -6.4, y2: 17 }, g);
@@ -1185,31 +1153,147 @@ BAU.haus = (o, m, T) => {
   return { ursprung: K };
 };
 
+// ---------- Wärmepumpe: gerendertes Anlagenbild (Außengerät, Vorlauf, Rücklauf, Heizkörper) mit den Zahlen daran.
+// Das Bild wächst aus dem Ring der Übersicht (das Außengerät beginnt genau dort, wo der Ring stand) und läuft beim Schließen
+// zurück; der Ring der Übersicht ist so lange verborgen. Läuft der Verdichter, dreht der Lüfter (Bildblatt aus zwölf Bildern,
+// per translateX in zwölf Stufen) und laufen Lichtpunkte durch die Rohre; steht er oder ruht die Bewegung, zeigt das Bild
+// darunter den stehenden Lüfter. Alle Texte stehen in einer SVG-Ebene in den Maßen der Entwurfsfläche (wie im Probebild).
+const WA = WP_ANLAGE;
+const WF = WA.lage.breite / WA.bild.breite; // Bildpixel → Bühne
+const WP_LEICHT = '#6e6e6e';
+const WP_PUNKT_MS = 2600; // je Durchlauf eines Lichtpunkts
+const WP_PUNKTE = 4; // je Rohr
+const WP_LUEFTER_MS = 500; // eine Flügelteilung (12 Bilder)
+// Zahl kräftig; Grad klein hochgestellt, andere Einheit klein und grau daneben
+function wpZahl(w, gr, eGr) {
+  const farbe = w.leicht ? WP_LEICHT : w.grau ? GRAU : WEISS;
+  const t = [{ t: w.zahl, gr, fett: w.leicht ? 400 : 800, farbe }];
+  if (w.einheit === '°') t.push({ t: '°', gr: Math.round(gr * 0.56), fett: 800, farbe, dy: -Math.round(gr * 0.3) });
+  else if (w.einheit) t.push({ t: w.einheit, gr: eGr, fett: 400, farbe: GRAU, dx: 5 });
+  return t;
+}
+const wpName = (t, gr) => [{ t, gr, fett: 400, farbe: GRAU }];
+// Zahl mit Einheit und Namen in einer Zeile („2,5 kW Wärme“; ohne Wert „– Wärme“)
+const wpZeile = (w, gr, nGr) => [{ t: w.zahl, gr, fett: 800, farbe: w.grau ? GRAU : WEISS }, { t: w.einheit ? `${w.einheit} ${w.name}` : w.name, gr: nGr, fett: 400, farbe: GRAU, dx: 5 }];
+// Texte der Ansicht: Schlüssel → [x, y, Anker, Teile]; Lage aus dem Probebild (probe3d.html)
+function wpTexte(m) {
+  const W = m.werte;
+  const t = {
+    satz: [60, 150, 'start', [{ t: m.satz.wort, gr: 46, fett: 800, farbe: m.satz.farbe }, { t: m.satz.rest, gr: 46, fett: 800, farbe: m.satz.restFarbe }]],
+    zeile: [60, 186, 'start', wpName(m.zeile, 21)],
+    vorlauf: [420, 292, 'start', wpZahl(W.vorlauf, 54)],
+    vorlaufName: [560, 276, 'start', wpName('Vorlauf', 21)],
+    soll: [560, 298, 'start', wpName(m.soll, 18)],
+    cop: [420, 398, 'start', [...wpZahl(W.cop, 58), { t: 'Arbeitszahl', gr: 21, fett: 400, farbe: GRAU, dx: 8 }]],
+    waerme: [680, 398, 'start', wpZeile(W.waerme, 40, 20)],
+    ruecklauf: [420, 504, 'start', wpZahl(W.ruecklauf, 54)],
+    ruecklaufName: [560, 488, 'start', wpName('Rücklauf', 21)],
+    durchfluss: [560, 510, 'start', wpName(m.durchfluss, 18)],
+    strom: [110, 578, 'start', wpZeile(W.strom, 34, 20)],
+    heizstab: [1060, 578, 'middle', [{ t: m.heizstab.text, gr: m.heizstab.an ? 20 : 18, fett: m.heizstab.an ? 700 : 400, farbe: m.heizstab.an ? ORANGE : GRAU }]],
+  };
+  m.felder.forEach((k, i) => {
+    t[`u${i}`] = [160 + i * 240, 690, 'middle', wpZahl(W[k], 46, 22)];
+    t[`u${i}name`] = [160 + i * 240, 728, 'middle', wpName(W[k].name, 20)];
+  });
+  return t;
+}
+// Teile eines Textes setzen (nur textContent und Attribute); unverändert: nichts tun
+function wpSetze(el, teile) {
+  const k = JSON.stringify(teile);
+  if (el.wpTeile === k) return;
+  el.wpTeile = k;
+  while (el.firstChild) el.removeChild(el.firstChild);
+  for (const x of teile) {
+    if (x.t === '') continue;
+    const a = { 'font-size': x.gr, 'font-weight': x.fett, fill: x.farbe };
+    if (x.dx) a.dx = x.dx;
+    if (x.dy) a.dy = x.dy;
+    s('tspan', a, el).textContent = x.t;
+  }
+}
+function wpAuffrischen(o, m) {
+  const t = wpTexte(m);
+  for (const k in o.wpTexte) if (t[k]) wpSetze(o.wpTexte[k], t[k][3]);
+}
+// Lichtpunkte eines Rohrs (Bildpixel von → bis), im Anlagenbild; an den Enden ein- und ausgeblendet
+function wpPunkte(o, box, von, bis, art, delay) {
+  const x0 = von[0] * WF; const y0 = von[1] * WF;
+  const dx = (bis[0] - von[0]) * WF; const dy = (bis[1] - von[1]) * WF;
+  const zu = (u) => `translate(${(dx * u).toFixed(1)}px, ${(dy * u).toFixed(1)}px)`;
+  for (let k = 0; k < WP_PUNKTE; k++) {
+    const d = lage(h('div', `d-lp ${art}`, box), x0 - 22, y0 - 9, 44, 18);
+    schleife(o, d, [{ transform: zu(0), opacity: 0 }, { transform: zu(0.08), opacity: 1, offset: 0.08 }, { transform: zu(0.92), opacity: 1, offset: 0.92 },
+      { transform: zu(1), opacity: 0 }], { duration: WP_PUNKT_MS, delay: delay + (k * WP_PUNKT_MS) / WP_PUNKTE, easing: 'linear' }, 'deko',
+    () => { d.style.opacity = '0'; });
+  }
+}
 BAU.wp = (o, m, T) => {
   const K = T.knoten.wp;
-  const cx = 640; const cy = 318; const R = 142;
-  const hoch = m.wortRing ? m.wortRing.hoch : 0;
-  heldRing(o, 'wp', K, cx, cy, R, m.ring, { dy: -72, f: 0.66 }, false, hoch);
-  const n = o.reihe;
-  n.push(wert(o, ebene, cx, cy + RINGLAGE.wp.top - hoch, m.werte.cop, { gr: RINGLAGE.wp.gr, ausr: 'mitte', breite: 240, fett: 800, schluessel: 'cop', passe: 193, wortRing: m.wortRing }));
-  n.push(wert(o, ebene, 200, cy - 46, m.werte.strom, { gr: 60, ausr: 'mitte', breite: 260, schluessel: 'strom' }));
-  n.push(wert(o, ebene, 1080, cy - 46, m.werte.waerme, { gr: 60, ausr: 'mitte', breite: 260, schluessel: 'waerme' }));
-  if (m.stromFliesst) fluss(o, 336, cx - R - 18, cy, ORANGE, 3, 1500, 760);
-  if (m.waermeFliesst) fluss(o, cx + R + 18, 944, cy, m.alt ? GRAU : WEISS, 3, 1500, 900);
-  const pl = lage(h('div', 'd-pille ohne inhalt', ebene, m.betriebsart), cx - 90, cy + R + 34, 180);
-  pl.style.textAlign = 'center';
-  if (m.alt || m.betriebsart === STRICH) pl.style.color = GRAU;
-  o.felder.betriebsart = { text: pl };
-  n.push(pl);
-  const strich = lage(h('div', 'd-strich', ebene), 40, 590, 1200);
+  const BH = WA.bild.hoehe * WF;
+  // weicher heller Bodenschein unter Gerät und Heizkörper
+  for (const [cx, cy, rx, ry] of [[225, 528, 200, 34], [1060, 524, 170, 26]]) {
+    const sch = lage(h('div', 'd-schatten', ebene), cx - rx, cy - ry, 2 * rx, 2 * ry);
+    blendeEin(o, sch, 380, 500);
+  }
+  const box = lage(h('div', 'd-held d-anlage inhalt', ebene), WA.lage.x, WA.lage.y, WA.lage.breite, BH);
+  const img = lage(h('img', '', box), 0, 0, WA.lage.breite, BH);
+  img.alt = '';
+  img.draggable = false;
+  img.src = m.bild === 'laeuft' ? '/bild/wp/anlage.webp' : '/bild/wp/anlage_aus.webp';
+  if (m.bewegt) {
+    // Lüfter: Fenster über dem Lüfterfeld, darin das Bildblatt; steht er, ist das Fenster unsichtbar (darunter Bild 0)
+    const L = WA.luefter;
+    const fw = L.breite * WF;
+    const fenster = lage(h('div', 'd-luefter', box), L.x * WF, L.y * WF, fw, L.hoehe * WF);
+    const blatt = lage(h('img', '', fenster), 0, 0, fw * L.bilder, L.hoehe * WF);
+    blatt.alt = '';
+    blatt.draggable = false;
+    blatt.src = '/bild/wp/luefter.webp';
+    schleife(o, blatt, [{ transform: 'translateX(0px)' }, { transform: `translateX(${(-fw * L.bilder).toFixed(1)}px)` }],
+      { duration: WP_LUEFTER_MS, easing: `steps(${L.bilder})` }, 'deko', () => { fenster.style.opacity = '0'; });
+    // Lichtpunkte: Vorlauf vom Gerät zum Heizkörper, Rücklauf zurück
+    wpPunkte(o, box, WA.vorlauf.von, WA.vorlauf.bis, 'vl', 800);
+    wpPunkte(o, box, WA.ruecklauf.bis, WA.ruecklauf.von, 'rl', 800);
+  }
+  // aus dem Ring der Übersicht: das Außengerät beginnt in dessen Mitte und in etwa dessen Größe
+  const [gx, gy, gw, gh] = WA.geraet;
+  const mx = (gx + gw / 2) * WF; const my = (gy + gh / 2) * WF;
+  const s0 = (1.3 * ORT.r) / (gh * WF);
+  const tx = K.x - WA.lage.x - mx * s0; const ty = K.y - WA.lage.y - my * s0;
+  umkehrbar(o, box, [{ transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${s0.toFixed(4)})`, opacity: 0.4 }, { opacity: 1, offset: 0.3 },
+    { transform: 'translate(0px, 0px) scale(1)', opacity: 1 }], { duration: 740, easing: RAUS });
+  o.verbergen.push(...K.ring);
+
+  if (m.pille) pille(o, 1240, 116, m.pille, 300, { rechts: true });
+  const strich = lage(h('div', 'd-strich', ebene), 40, 607, 1200);
   o.aus.push(strich);
   blendeEin(o, strich, 420, 400);
-  // gleichmäßig verteilt: erste Mitte bei 140, letzte bei 1140 (sechs Felder: Abstand 200)
-  m.felder.forEach((k, i, alle) => {
-    const x = alle.length > 1 ? 140 + i * (1000 / (alle.length - 1)) : 640;
-    n.push(wert(o, ebene, x, 634, m.werte[k], { gr: 48, ausr: 'mitte', breite: 190, schluessel: k }));
-  });
-  return { ursprung: K };
+  // Texte: eine SVG-Ebene über der ganzen Fläche; nur die Texte nehmen Berührung an (wie die Werte anderer Ansichten)
+  const sv = s('svg', { viewBox: '0 0 1280 800', width: 1280, height: 800, class: 'd-wptext' }, ebene);
+  lage(sv, 0, 0);
+  const t = wpTexte(m);
+  o.wpTexte = {};
+  const gruppe = (schl) => {
+    const g = s('g', { class: 'inhalt' }, sv);
+    for (const k of schl) {
+      const [x, y, anker, teile] = t[k];
+      const el = s('text', { x, y, 'text-anchor': anker }, g);
+      wpSetze(el, teile);
+      o.wpTexte[k] = el;
+    }
+    o.reihe.push(g);
+    return g;
+  };
+  gruppe(['satz', 'zeile']);
+  gruppe(['vorlauf', 'vorlaufName', 'soll']);
+  gruppe(['cop', 'waerme']);
+  gruppe(['ruecklauf', 'ruecklaufName', 'durchfluss']);
+  const gs = gruppe(['strom']);
+  s('path', { d: 'M92,552 L82,567 L90,567 L86,581 L100,564 L92,564 Z', fill: ORANGE }, gs);
+  gruppe(['heizstab']);
+  m.felder.forEach((k, i) => gruppe([`u${i}`, `u${i}name`]));
+  return { ursprung: { x: K.x, y: K.y } };
 };
 
 BAU.auto = (o, m, T) => {
@@ -2060,7 +2144,7 @@ function auffrischen() {
   if (o.felder.meldung && o.felder.meldung.text.textContent !== m.meldung) o.felder.meldung.text.textContent = m.meldung;
   if (o.felder.zeile && o.felder.zeile.text.textContent !== m.zeile) o.felder.zeile.text.textContent = m.zeile;
   if (o.felder.netzMonat && m.autarkie && o.felder.netzMonat.text.textContent !== (m.autarkie.netz || '')) o.felder.netzMonat.text.textContent = m.autarkie.netz || '';
-  if (o.felder.betriebsart) o.felder.betriebsart.text.firstChild.textContent = m.betriebsart;
+  if (o.art === 'wp' && o.wpTexte) wpAuffrischen(o, m);
 }
 
 function schliesse(gefroren) {

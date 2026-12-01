@@ -1,0 +1,57 @@
+{
+ "bild": {
+  "breite": 1800,
+  "hoehe": 620,
+  "dateien": {
+   "laeuft": "anlage.webp",
+   "steht": "anlage_aus.webp"
+  }
+ },
+ "luefter": {
+  "datei": "luefter.webp",
+  "x": 91,
+  "y": 177,
+  "breite": 276,
+  "hoehe": 244,
+  "spalten": 12,
+  "zeilen": 1,
+  "bilder": 12,
+  "grad_je_bild": 10,
+  "richtung": "Uhrzeigersinn von vorn; Bild 0 (ganz links) entspricht dem Lüfter in anlage.webp; zwölf Bilder nebeneinander, zusammen eine Flügelteilung (120°)"
+ },
+ "vorlauf": {
+  "von": [
+   513,
+   202.0
+  ],
+  "bis": [
+   1335,
+   212.0
+  ],
+  "dicke": 16
+ },
+ "ruecklauf": {
+  "von": [
+   517,
+   390.5
+  ],
+  "bis": [
+   1332,
+   402.5
+  ],
+  "dicke": 16
+ },
+ "geraet": [
+  88,
+  88,
+  410,
+  458
+ ],
+ "heizkoerper": [
+  1349,
+  170,
+  360,
+  358
+ ],
+ "hinweis": "Alle Maße in Pixeln des Bildes (1800 × 620). Im Vorlauf läuft das Wasser von „von“ (am Gerät) nach „bis“ (am Heizkörper), im Rücklauf umgekehrt."
+}

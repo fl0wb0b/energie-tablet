@@ -10,7 +10,9 @@
 #         zs: zusammengeführter Stand, zs_*.png; wr: Wort im Ring der Wetter-Ansicht, wr_*.png; wb: Wallbox steuern, wb_*.png; li: Lichter und Geräte im Bereich „Schalten“, li_*.png;
 #         pf: PV nach Modulfeldern, pf_*.png; nm: Netz mit den Kosten des laufenden Monats, nm_*.png;
 #         kg: Türklingel (Überlagerung mit Musterbild, ohne Bild, 768 × 480, Übersicht ohne Klingel), kg_*.png;
-#         ka: Symbol „Klingel aus“ in der Kopfleiste, ka_*.png)
+#         ka: Symbol „Klingel aus“ in der Kopfleiste, ka_*.png;
+#         wp: Ansicht „Wärmepumpe“ mit Anlagenbild (Vorlagen stand_wp_*: läuft, steht, taut ab, Störung, Heizstab an, Werte alt,
+#         WP-App fehlt; läuft auch mit 768 × 480, zu zwei Zeiten und beim Öffnen), wp_*.png; wpfilm: wp_laeuft.mp4, 5 s laufend)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -118,6 +120,45 @@ ka() {
   bild "$AUS/ka_schalten.png" "/?vorlage=stand_ka_detail&zeige=schalten#t=4" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
   ls -l "$AUS"/ka_*.png
+}
+
+# Ansicht „Wärmepumpe“ (Vorlagen stand_wp_*), wp_*.png
+wp() {
+  local W="/?vorlage=stand_wp"
+  bild "$AUS/wp_laeuft.png" "${W}_laeuft&zeige=wp#t=4" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/wp_laeuft_768.png" "${W}_laeuft&zeige=wp#t=4" 1 & b1=$!
+  bild "$AUS/wp_laeuft_t2.png" "${W}_laeuft&zeige=wp#t=5.37" 2 & b2=$!
+  bild "$AUS/wp_steht.png" "${W}_steht&zeige=wp#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/wp_abtauen.png" "${W}_abtauen&zeige=wp#t=4" 0 & b0=$!
+  bild "$AUS/wp_stoerung.png" "${W}_stoerung&zeige=wp#t=4" 1 & b1=$!
+  bild "$AUS/wp_heizstab.png" "${W}_heizstab&zeige=wp#t=4" 2 & b2=$!
+  bild "$AUS/wp_alt.png" "${W}_alt&zeige=wp#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/wp_ohne_app.png" "${W}_ohne_app&zeige=wp#t=4" 0 & b0=$!
+  bild "$AUS/wp_oeffnen_1.png" "${W}_laeuft&zeige=wp&ablauf=1#t=0.68" 1 & b1=$!
+  bild "$AUS/wp_oeffnen_2.png" "${W}_laeuft&zeige=wp&ablauf=1#t=0.95" 2 & b2=$!
+  bild "$AUS/wp_schliessen.png" "${W}_laeuft&zeige=wp&ablauf=1#t=3.25" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  ls -l "$AUS"/wp_*.png
+}
+
+# Film der Ansicht „Wärmepumpe“, laufend (Lüfter und Lichtpunkte), 5 s ab 4 s nach dem Öffnen, wp_laeuft.mp4
+wpfilm() {
+  local FPS=30 N=150 D="$TMP/wpfilm"
+  mkdir -p "$D"
+  arbeiter() {
+    local n="$1" i t
+    for ((i=n; i<N; i+=4)); do
+      t=$(awk -v i="$i" -v f="$FPS" 'BEGIN{printf "%.4f", 4 + i/f}')
+      bild "$D/f_$(printf %03d "$i").png" "/?vorlage=stand_wp_laeuft&zeige=wp#t=$t" "$n"
+    done
+  }
+  arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
+  wait $a0 $a1 $a2 $a3
+  echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/wp_laeuft.mp4" && ls -l "$AUS/wp_laeuft.mp4"
 }
 
 V="vorlage=stand_detail"
@@ -318,6 +359,8 @@ case "${1:-alles}" in
   nm) sleep 4; nm ;;
   kg) sleep 4; kg ;;
   ka) sleep 4; ka ;;
+  wp) sleep 4; wp ;;
+  wpfilm) sleep 4; wpfilm ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;
@@ -326,6 +369,6 @@ case "${1:-alles}" in
   schfilm) schfilm ;;
   bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2
