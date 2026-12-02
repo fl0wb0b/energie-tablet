@@ -31,6 +31,8 @@
 #         von rechts, links, oben und hinten, zu zwei Zeiten, Öffnen und Schließen, die Aufbauten ohne Zellen, ohne Verlauf und ohne
 #         beides, doppelt groß, Rückfall mit abgeschaltetem WebGL in allen Aufbauten), sp3_*.png; sp3dfilm: sp3_flug.mp4, Kameraflug 8 s
 #         mit 30 Bildern je Sekunde, lädt
+#         st3d: Übersicht als 3D-Bühne (Tag, Bezug, Einspeisung, Nacht, ohne Werte, Aufbau, Öffnen und Schließen, Rückfall), st3_*.png;
+#         st3dfilm: st3_film.mp4, 8 s mit 30 Bildern je Sekunde
 #         (Ausgabe mit AUSGABE=<Ordner>)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
@@ -491,6 +493,56 @@ sp3dfilm() {
     -c:v libx264 -crf 18 -movflags +faststart "$AUS/sp3_flug.mp4" && ls -l "$AUS/sp3_flug.mp4"
 }
 
+# Übersicht als 3D-Bühne (Variante B), st3_*.png: Tag (1280 × 800 und 768 × 480), Netz-Bezug mit entladendem Speicher und ladender
+# Wallbox (stand_laden), Einspeisung (stand_nz_einspeisung), Nacht ohne PV (stand_nacht), ohne Werte (stand_fehlt), Aufbau beim Laden,
+# Öffnen und Schließen der Ansichten „Speicher“ (2D) und „Wallbox“ (3D) mit &ablauf=1, Rückfall mit abgeschaltetem WebGL
+st3d() {
+  bild "$AUS/st3_tag.png" "/?vorlage=stand_tag#t=2.6" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/st3_tag_768.png" "/?vorlage=stand_tag#t=2.6" 1 & b1=$!
+  bild "$AUS/st3_bezug.png" "/?vorlage=stand_laden#t=2.6" 2 & b2=$!
+  bild "$AUS/st3_einspeisung.png" "/?vorlage=stand_nz_einspeisung#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/st3_nacht.png" "/?vorlage=stand_nacht#t=2.6" 0 & b0=$!
+  bild "$AUS/st3_fehlt.png" "/?vorlage=stand_fehlt#t=2.6" 1 & b1=$!
+  bild "$AUS/st3_aufbau.png" "/?vorlage=stand_tag#t=0.55" 2 & b2=$!
+  bild "$AUS/st3_tag_t2.png" "/?vorlage=stand_tag#t=5.37" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  local i=0 t
+  for t in 0.5 0.53 0.58 0.7 3.3 3.55 3.64 3.7; do
+    bild "$AUS/st3_speicher_$t.png" "/?vorlage=stand_detail&zeige=speicher&ablauf=1#t=$t" $((i % 4)) & eval "b$((i % 4))=\$!"
+    i=$((i + 1)); [ $((i % 4)) = 0 ] && wait $b0 $b1 $b2 $b3
+  done
+  for t in 0.5 0.58 3.3 3.64; do
+    bild "$AUS/st3_wallbox_$t.png" "/?vorlage=stand_laden&zeige=wallbox&ablauf=1#t=$t" $((i % 4)) & eval "b$((i % 4))=\$!"
+    i=$((i + 1)); [ $((i % 4)) = 0 ] && wait $b0 $b1 $b2 $b3
+  done
+  # Rückfall: eigenes Profil mit abgeschaltetem WebGL (genau die 2D-Übersicht)
+  for n in 8 9; do mkdir -p "$TMP/ffprofil$n"; echo 'user_pref("webgl.disabled", true);' > "$TMP/ffprofil$n/user.js"; done
+  bild "$AUS/st3_rueckfall.png" "/?vorlage=stand_tag#t=2.6" 9 & b0=$!
+  FENSTER=768,480 bild "$AUS/st3_rueckfall_768.png" "/?vorlage=stand_tag#t=2.6" 8 & b1=$!
+  wait $b0 $b1
+  bild "$AUS/st3_rueckfall_speicher.png" "/?vorlage=stand_detail&zeige=speicher&ablauf=1#t=0.58" 9
+  ls -l "$AUS"/st3_*.png
+}
+
+# Film der Übersicht als 3D-Bühne (stand_tag): 8 s ab 4 s nach dem Laden (Aufbau fertig), laufende Perlen und atmende Ringe; st3_film.mp4
+st3dfilm() {
+  local FPS=30 N=240 D="$TMP/st3dfilm"
+  mkdir -p "$D"
+  arbeiter() {
+    local n="$1" i t
+    for ((i=n; i<N; i+=4)); do
+      t=$(awk -v i="$i" -v f="$FPS" 'BEGIN{printf "%.4f", 4 + i/f}')
+      bild "$D/f_$(printf %03d "$i").png" "/?vorlage=stand_tag#t=$t" "$n"
+    done
+  }
+  arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
+  wait $a0 $a1 $a2 $a3
+  echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/st3_film.mp4" && ls -l "$AUS/st3_film.mp4"
+}
+
 V="vorlage=stand_detail"
 bilder() {
   bild "$AUS/detail_uebersicht.png" "/?$V#t=2.6" 0 & b0=$!
@@ -703,6 +755,8 @@ case "${1:-alles}" in
   hs3dfilm) sleep 4; hs3dfilm ;;
   sp3d) sleep 4; sp3d ;;
   sp3dfilm) sleep 4; sp3dfilm ;;
+  st3d) sleep 4; st3d ;;
+  st3dfilm) sleep 4; st3dfilm ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;
@@ -711,6 +765,6 @@ case "${1:-alles}" in
   schfilm) schfilm ;;
   bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|sp3d|sp3dfilm|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|sp3d|sp3dfilm|st3d|st3dfilm|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2

@@ -95,7 +95,7 @@ void main(){
     vec4 r = uRing[i];
     if (r.w > 0.0) { float e = length(vP.xy - r.xy) / r.z; float g = max(e - 0.9, 0.0) / 0.6; c += uRingFarbe[i] * r.w * exp(-g * g); }
   }
-  float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+  float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); // ohne sin(): auf jedem Grafikchip gleich
   gl_FragColor = vec4(max(pow(c, vec3(1.0 / 2.2)) * m + (n - 0.5) / 255.0 * step(0.004, m), 0.0), 0.0);
 }`;
 // Behaltenes Bild der seltenen Teile, ganz über die Fläche gelegt
@@ -153,6 +153,7 @@ export function erzeuge(a) {
   let tot = false; let kopie = null;
   let mass = { b: 0, h: 0, f: 1 }; let messe = true;
   let letzterS = null; const letzterD = new Float64Array(8 + PERLEN_MAX * 4); let dGueltig = false;
+  let behalten = true; let geprueft = false; // gelingt das Kopieren nicht (Fehler beim ersten Mal), zeichnet die Bühne alles je Bild
   const perlDaten = new Float32Array(PERLEN_MAX * 6 * 9);
 
   // ---------- Aufbau
@@ -329,8 +330,10 @@ export function erzeuge(a) {
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
   function behalte() {
+    if (!behalten) return;
     gl.bindTexture(gl.TEXTURE_2D, st.tex);
     gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, 0, 0, mass.b, mass.h, 0);
+    if (!geprueft) { geprueft = true; if (gl.getError() !== gl.NO_ERROR) behalten = false; } // einmal nachsehen (hält kurz an)
   }
   function zeigeBehalten() {
     gl.viewport(0, 0, mass.b, mass.h);
@@ -458,7 +461,7 @@ export function erzeuge(a) {
         const s = schluessel(z);
         const d = geaendert(z);
         if (s === letzterS && !d) return true;
-        if (s !== letzterS) { zeichneStatisch(z); behalte(); letzterS = s; } else zeigeBehalten();
+        if (s !== letzterS || !behalten) { zeichneStatisch(z); behalte(); letzterS = s; } else zeigeBehalten();
         zeichneDynamisch(z);
         if (a.standbild) kopiere2d();
         return true;

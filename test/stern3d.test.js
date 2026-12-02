@@ -191,6 +191,7 @@ function wegwerfDom({ mitWebgl = true, getContext = null } = {}) {
     drawArrays: () => { z.zeichnungen++; },
     copyTexImage2D: () => { z.behalten++; },
     bufferSubData: (t, o, d) => { z.puffer.push(Float32Array.from(d)); },
+    getError: () => (z.kopierFehler ? 'INVALID_OPERATION' : 'NO_ERROR'),
   }, { get: (t, n) => (n in t ? t[n] : typeof n === 'string' && /^[A-Z][A-Z0-9_]*$/.test(n) ? n : () => ({})) });
   const svg = new El('svg'); const huelle = new El('div'); const buehne = new El('div');
   huelle.appendChild(svg);
@@ -260,6 +261,14 @@ test('stern.mjs mit 3D-Bühne: im SVG nur Ring-Kreis, Speichen, Punkte und Nabe 
   stern.bewege(20, 'aus'); assert.equal(z.behalten, c + 1, 'sofort ganz da');
   // 2D-Punkte werden im 3D-Zustand nicht angefasst
   assert.ok(punkte.kinder.every((c) => c.attr.transform === undefined), 'keine 2D-Punkte');
+  // Kopieren misslingt (Treiber): dann alles je Bild, nie ein leeres behaltenes Bild
+  {
+    const d2 = wegwerfDom(); d2.z.kopierFehler = true; d2.installieren();
+    stern.aufbau(d2.svg); stern.zeichne(baue(vorlage('stand_tag')));
+    const s0 = d2.z.zeichnungen; stern.bewege(10, 'voll'); const je = d2.z.zeichnungen - s0;
+    stern.bewege(10.016, 'voll'); assert.equal(d2.z.zeichnungen - s0 - je, je, 'jedes Bild ganz');
+    assert.ok(je > 20, `${je} Aufrufe je Bild`);
+  }
 });
 
 test('Perlen der Bühne liegen genau auf den 2D-Punkten (gleiche Zeit, gleicher Verlauf); Nabe auf M', async () => {
@@ -404,7 +413,8 @@ test('Quelltext: WebGL von Hand; keine eigene Bildschleife (gezeichnet aus beweg
   assert.equal((w.match(/precision highp float;/g) || []).length, 4);
   assert.equal((w.match(/exp\(-gz \* \(1\.0 - max\(dot\(N, H\), 0\.0\)\)\)/g) || []).length, 2);
   // seltene Teile behalten, je Takt nur Band, Schein, Perlen, Nabe
-  assert.match(w, /if \(s !== letzterS\) \{ zeichneStatisch\(z\); behalte\(\); letzterS = s; \} else zeigeBehalten\(\);/);
+  assert.match(w, /if \(s !== letzterS \|\| !behalten\) \{ zeichneStatisch\(z\); behalte\(\); letzterS = s; \} else zeigeBehalten\(\);/);
+  assert.match(w, /if \(!geprueft\) \{ geprueft = true; if \(gl\.getError\(\) !== gl\.NO_ERROR\) behalten = false; \}/);
   assert.match(w, /if \(s === letzterS && !d\) return true;/);
   // stern.mjs: Bühne nur aus bewege(), am Ende; Rückfall und Ruhen
   assert.equal((s.match(/S\.d3\.zeichne\(/g) || []).length, 1);
