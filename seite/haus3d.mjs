@@ -89,14 +89,14 @@ void main(){
   vec3 alb = vec3(0.05); float sp = 0.2; float gz = 20.0; float emA = 0.0; float rand = 1.0; float spiegel = 0.0; vec3 em = gruen;
   if (s == 0) { alb = vec3(0.013, 0.0135, 0.015); sp = 0.008; gz = 5.0; rand = 0.3; }
   else if (s == 1) { alb = vec3(0.02, 0.15, 0.46); sp = 0.35; gz = 40.0; spiegel = 0.35; }
-  else if (s == 2) { alb = vec3(0.008, 0.018, 0.075); sp = 0.25; gz = 120.0; spiegel = 1.0; }
+  else if (s == 2) { alb = vec3(0.004, 0.009, 0.036); sp = 0.06; gz = 120.0; spiegel = 1.0; }
   else if (s == 3) { alb = vec3(0.42, 0.42, 0.41); sp = 0.02; gz = 6.0; }
   else if (s == 4) { alb = vec3(0.022, 0.023, 0.026); sp = 0.08; gz = 24.0; }
   else if (s == 5) { alb = vec3(0.16, 0.17, 0.18); sp = 0.35; gz = 36.0; }
   else if (s == 6) { emA = 1.0; em = warm * uFenster; }
   else if (s == 7) { alb = vec3(0.020, 0.021, 0.024); sp = 0.06; gz = 16.0; }
   else if (s == 8) { alb = vec3(0.028, 0.029, 0.032); sp = 0.02; gz = 8.0; }
-  else if (s == 9) { alb = vec3(0.008, 0.30, 0.62); sp = 0.40; gz = 60.0; }
+  else if (s == 9) { alb = vec3(0.006, 0.17, 0.40); sp = 0.30; gz = 60.0; }
   else if (s == 10) { alb = vec3(0.035, 0.036, 0.040); sp = 0.10; gz = 22.0; }
   else if (s == 11) { alb = vec3(0.008, 0.008, 0.010); sp = 0.45; gz = 90.0; }
   else if (s == 12) { alb = vec3(0.42, 0.43, 0.45); sp = 0.7; gz = 44.0; }
@@ -109,10 +109,12 @@ void main(){
   c += licht(N, V, normalize(vec3(1.2, 2.4, 3.25)), vec3(0.36), alb, sp, gz);
   c += vec3(0.5, 0.56, 0.65) * pow(1.0 - nv, 4.0) * (0.04 + sp * 0.25) * rand;
   if (spiegel > 0.0) {
-    // Spiegelbild des großen Hauptlichts (Fläche 3 m, links vorn oben): weiche Scheibe um seine Richtung, dazu ein schwacher Himmel
-    vec3 r = reflect(-V, N); vec3 zuL = normalize(vec3(-2.6, -3.6, 3.4) - vP);
-    vec3 d = r - zuL; float e = 0.5 * dot(d, d);
-    float g = exp(-60.0 * e) * 0.9 + exp(-14.0 * e) * 0.12;
+    // Spiegelbild der beiden Kantenlichter hinten (Flächen 2,5 m, links und rechts oben) wie im Probebild: weiche Scheiben um ihre
+    // Richtungen (1 − cos als halbes Abstandsquadrat), dazu ein schwacher Himmel
+    vec3 r = reflect(-V, N);
+    vec3 d1 = r - normalize(vec3(-3.0, 2.6, 2.2) - vP); float e1 = 0.5 * dot(d1, d1);
+    vec3 d2 = r - normalize(vec3(1.2, 2.4, 3.6) - vP); float e2 = 0.5 * dot(d2, d2);
+    float g = smoothstep(0.055, 0.012, e1) * 0.85 + exp(-18.0 * e1) * 0.12 + smoothstep(0.05, 0.012, e2) * 0.22 + exp(-18.0 * e2) * 0.05;
     float f = 0.05 + 0.6 * pow(1.0 - nv, 5.0);
     c += (vec3(0.86, 0.88, 0.92) * g + vec3(0.04, 0.05, 0.07) * f) * spiegel;
   }

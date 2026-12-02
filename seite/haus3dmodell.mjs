@@ -137,7 +137,7 @@ export function zustand(szene) {
 export const FLAECHE = Object.freeze({ x: 0, y: 96, b: 540, h: 504 });
 // Hauptpunkt und Brennweite in Entwurfspixeln (das Probebild hat 1200 px je 36 mm bei 70 mm Brennweite: 2333 px; hier auf die Breite
 // der Fläche, damit die Scheibe die Breite füllt)
-export const HAUPT = Object.freeze({ x: 270, y: 352 });
+export const HAUPT = Object.freeze({ x: 268, y: 374 });
 export const F_PX = 938;
 // Ziehen in der ganzen Fläche (die rechte Spalte beginnt bei x 572)
 export const ZIEHFLAECHE = Object.freeze({ x0: FLAECHE.x, x1: FLAECHE.x + FLAECHE.b, y0: FLAECHE.y, y1: FLAECHE.y + FLAECHE.h });
