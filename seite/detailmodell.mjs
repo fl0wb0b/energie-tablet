@@ -621,12 +621,16 @@ function wetter(stand, d) {
     };
   }) : [];
   const rh = istObjekt(x.regen_heute) ? x.regen_heute : null;
+  // Tag oder Nacht wie im Kopf (gleiche Quelle), sonst aus detail.wetter
+  const himmel = { art: kopf ? kopf.art : null, tag: istObjekt(stand.wetter) && typeof stand.wetter.tag === 'boolean' ? stand.wetter.tag : x.tag !== false };
   return {
     art: 'wetter', titel: 'Wetter', alt, dienst,
     // Wort im Ring: bei Bedarf zwei Zeilen oder kleiner (die Gruppe rückt dann hoch)
     wortRing: ringWort(v ? 'wetter' : 'wetterGross', kopf ? kopf.wort : ''),
-    // Tag oder Nacht wie im Kopf (gleiche Quelle), sonst aus detail.wetter
-    himmel: { art: kopf ? kopf.art : null, tag: istObjekt(stand.wetter) && typeof stand.wetter.tag === 'boolean' ? stand.wetter.tag : x.tag !== false },
+    himmel,
+    // Himmel in 3D (wetter3dmodell.mjs): Lage und Tag/Nacht wie das Symbol, dazu Bewölkung (%) und Wind (m/s) für Zahl der Wolken und
+    // ihren Zug; nicht in der Form (neue Werte ändern nur die Szene, Lage und Tag/Nacht stehen schon über himmel darin)
+    szene: { art: himmel.art, tag: himmel.tag, wolken: istZahl(x.wolken) ? x.wolken : null, wind: istZahl(x.wind) ? x.wind : null, alt },
     // Rand des Rings in der Farbe der aktuellen Temperatur (ohne Wert oder alt ruhiges Grau)
     ringFarbe: !alt && istZahl(x.temp) ? tempFarbe(x.temp) : WETTER.ring,
     werte: {

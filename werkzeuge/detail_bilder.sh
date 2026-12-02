@@ -493,6 +493,70 @@ sp3dfilm() {
     -c:v libx264 -crf 18 -movflags +faststart "$AUS/sp3_flug.mp4" && ls -l "$AUS/sp3_flug.mp4"
 }
 
+# Ansicht „Wetter“ mit Himmel in 3D, we3_*.png (Vorlagen stand_we_*: Abwandlungen von stand_wd je Wetterlage, Tag/Nacht, Wind;
+# dazu stand_wd = Regen nachts, stand_wd_trocken = bedeckt nachts, stand_wd_schnee, stand_wd_eisregen, stand_wd_schneeschauer (nachts),
+# stand_detail = wolkig ohne Wetterdienst, stand_wetter_ohne_evcc = ohne Verlauf ohne Dienst, stand_we_ohne_dienst = ohne Verlauf
+# mit Dienst). Blitz: der zweite kommt 5,95 s nach dem Öffnen (#t=5.98 trifft ihn). Rückfall mit abgeschaltetem WebGL.
+we3d() {
+  local W="&zeige=wetter"
+  local -a L=(
+    "klar_tag stand_we_klar_tag 4" "klar_nacht stand_we_klar_nacht 4" "heiter stand_we_heiter 4" "heiter_nacht stand_we_heiter_nacht 4"
+    "wolkig stand_detail 4" "wolkig_sturm stand_we_wolkig_sturm 4" "bedeckt stand_we_bedeckt 4" "bedeckt_nacht stand_wd_trocken 4"
+    "nebel stand_we_nebel 4" "niesel stand_we_niesel 4" "regen_nacht stand_wd 4" "regen_sturm stand_we_regen_sturm 4"
+    "eisregen stand_we_eisregen 4" "eisregen_nacht stand_wd_eisregen 4" "schnee stand_we_schnee 4" "schnee_nacht stand_wd_schnee 4"
+    "schauer stand_we_schauer 4" "schneeschauer stand_we_schneeschauer 4" "schneeschauer_nacht stand_wd_schneeschauer 4" "gewitter stand_we_gewitter 4"
+    "gewitter_blitz stand_we_gewitter 5.98" "gewitter_nacht_blitz stand_we_gewitter_nacht 5.98" "ohne stand_wetter_ohne_evcc 4" "ohne_dienst stand_we_ohne_dienst 4"
+    "regen_sturm_t2 stand_we_regen_sturm 5.3" "wolkig_t2 stand_detail 5.3" "heiter_t2 stand_we_heiter 5.3" "schnee_t2 stand_we_schnee 5.3"
+  )
+  local i=0 e n v t
+  for e in "${L[@]}"; do
+    read -r n v t <<<"$e"
+    bild "$AUS/we3_$n.png" "/?vorlage=$v$W#t=$t" $((i % 4)) & PIDS_B[i % 4]=$!
+    i=$((i + 1))
+    if ((i % 4 == 0)); then wait "${PIDS_B[@]}"; fi
+  done
+  wait "${PIDS_B[@]}" 2>/dev/null
+  FENSTER=768,480 bild "$AUS/we3_regen_sturm_768.png" "/?vorlage=stand_we_regen_sturm$W#t=4" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/we3_heiter_768.png" "/?vorlage=stand_we_heiter$W#t=4" 1 & b1=$!
+  FENSTER=768,480 bild "$AUS/we3_ohne_dienst_768.png" "/?vorlage=stand_we_ohne_dienst$W#t=4" 2 & b2=$!
+  FENSTER=2560,1600 bild "$AUS/we3_heiter_2x.png" "/?vorlage=stand_we_heiter$W#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/we3_oeffnen.png" "/?vorlage=stand_wd$W&ablauf=1#t=0.8" 0 & b0=$!
+  bild "$AUS/we3_oeffnen2.png" "/?vorlage=stand_wd$W&ablauf=1#t=1.0" 1 & b1=$!
+  bild "$AUS/we3_schliessen.png" "/?vorlage=stand_wd$W&ablauf=1#t=3.25" 2 & b2=$!
+  bild "$AUS/we3_schliessen2.png" "/?vorlage=stand_wd$W&ablauf=1#t=3.45" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  # Rückfall: eigene Profile mit abgeschaltetem WebGL (der Ring mit Symbol wie bisher), in beiden Aufbauten, mit und ohne Dienst
+  for n in 6 7 8 9; do mkdir -p "$TMP/ffprofil$n"; echo 'user_pref("webgl.disabled", true);' > "$TMP/ffprofil$n/user.js"; done
+  bild "$AUS/we3_rueckfall.png" "/?vorlage=stand_detail$W#t=4" 9 & b0=$!
+  bild "$AUS/we3_rueckfall_dienst.png" "/?vorlage=stand_wd$W#t=4" 8 & b1=$!
+  bild "$AUS/we3_rueckfall_ohne.png" "/?vorlage=stand_wetter_ohne_evcc$W#t=4" 7 & b2=$!
+  bild "$AUS/we3_rueckfall_ohne_dienst.png" "/?vorlage=stand_we_ohne_dienst$W#t=4" 6 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  ls -l "$AUS"/we3_*.png
+}
+
+# Film der Wetter-Ansicht: 8 s mit 30 Bildern je Sekunde ab 4 s nach dem Öffnen; Vorlage als erstes Argument, Name als zweites
+we3dfilm() {
+  local V="${1:-stand_we_regen_sturm}" NAME="${2:-we3_regen_sturm}" FPS=30 N=240 D="$TMP/we3dfilm_$2"
+  mkdir -p "$D"
+  arbeiter() {
+    local n="$1" i t
+    for ((i=n; i<N; i+=4)); do
+      t=$(awk -v i="$i" -v f="$FPS" 'BEGIN{printf "%.4f", 4 + i / f}')
+      bild "$D/f_$(printf %03d "$i").png" "/?vorlage=$V&zeige=wetter#t=$t" "$n"
+    done
+  }
+  arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
+  wait $a0 $a1 $a2 $a3
+  echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/$NAME.mp4" && ls -l "$AUS/$NAME.mp4"
+  # dazu die Szene allein, doppelt groß (ohne Rand der Seite)
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "crop=344:260:16:84,scale=688:520:flags=lanczos,format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/${NAME}_nah.mp4" && ls -l "$AUS/${NAME}_nah.mp4"
+}
+
 # Übersicht als 3D-Bühne (Variante B), st3_*.png: Tag (1280 × 800 und 768 × 480), Netz-Bezug mit entladendem Speicher und ladender
 # Wallbox (stand_laden), Einspeisung (stand_nz_einspeisung), Nacht ohne PV (stand_nacht), ohne Werte (stand_fehlt), Aufbau beim Laden, Tag doppelt groß,
 # Öffnen und Schließen der Ansichten „Speicher“ (2D) und „Wallbox“ (3D) mit &ablauf=1, Rückfall mit abgeschaltetem WebGL
@@ -756,6 +820,8 @@ case "${1:-alles}" in
   hs3dfilm) sleep 4; hs3dfilm ;;
   sp3d) sleep 4; sp3d ;;
   sp3dfilm) sleep 4; sp3dfilm ;;
+  we3d) sleep 4; we3d ;;
+  we3dfilm) sleep 4; we3dfilm stand_we_regen_sturm we3_regen_sturm; we3dfilm stand_we_heiter we3_heiter ;;
   st3d) sleep 4; st3d ;;
   st3dfilm) sleep 4; st3dfilm ;;
   wd) wd ;;

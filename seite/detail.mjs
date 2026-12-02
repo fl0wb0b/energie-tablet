@@ -28,6 +28,8 @@ import * as HS3D from './haus3d.mjs'; // Ansicht „Haus“ in echtem 3D (eigene
 import * as HSM from './haus3dmodell.mjs';
 import * as SP3D from './speicher3d.mjs'; // Ansicht „Speicher“ in echtem 3D (eigene Bildschleife dort)
 import * as SPM from './speicher3dmodell.mjs';
+import * as WE3D from './wetter3d.mjs'; // Ansicht „Wetter“: Himmel in 3D (eigene Bildschleife dort)
+import * as WEM from './wetter3dmodell.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -153,6 +155,7 @@ export function setzeStufe(st) {
   if (offen.pv3d) offen.pv3d.stufe();
   if (offen.hs3d) offen.hs3d.stufe();
   if (offen.sp3d) offen.sp3d.stufe();
+  if (offen.we3d) offen.we3d.stufe();
 }
 
 // Ohne Bewegung zurück zur Übersicht (Bildschirm aus)
@@ -213,6 +216,7 @@ function standbild(liste, t) {
   if (o.pv3d) o.pv3d.stelle(lokal - auf);
   if (o.hs3d) o.hs3d.stelle(lokal - auf);
   if (o.sp3d) o.sp3d.stelle(lokal - auf);
+  if (o.we3d) o.we3d.stelle(lokal - auf);
   if (ablauf && lokal >= ZU_S) {
     const zuA = schliesse(true);
     const ms = (lokal - ZU_S) * 1000;
@@ -2229,23 +2233,98 @@ function heldWetter(o, m, cx, cy, R, kw, hoch = 0) {
   // beim Schließen: der Held blendet am Ziel aus, das Wetter im Kopf ein
   o.zuletzt.push({ el: box, frames: [{ opacity: 1 }, { opacity: 0 }] });
   for (const e of o.ausKopf) o.zuletzt.push({ el: e, frames: [{ opacity: 0 }, { opacity: 1 }] });
-  return { ursprung: K };
+  return { ursprung: K, box };
 }
 
-// Lage der Wetter-Ansicht: Ring links oben, Verlauf (Temperatur, darunter Niederschlag) rechts, die Tage über die ganze Breite
+// Lage der Wetter-Ansicht: Himmel in 3D (Rückfall: Ring) links oben, Verlauf (Temperatur, darunter Niederschlag) rechts, die Tage
+// über die ganze Breite
 const WL = { cx: 196, cy: 232, R: 100 };
 // Y: unter der Überschrift (Zeile bis VERLAUF_KOPF) ist Platz für die Marke des höchsten Werts über der Kurve
 const WV = { X: 440, Y: 190, W: 782, H: 186, unten: 70 };
 const TAGE = { X: 40, B: 1200, Y: 534, MIN: 5 };
+
+// Himmel in 3D (wetter3d.mjs) statt des Rings: mit Verlauf ein breiter Streifen links oben (WEM.FLAECHE.mit), darunter in einer Zeile
+// die Temperatur groß und das Wort daneben (zu lang: es bricht um), die Werte darunter an ihren bisherigen Plätzen; ohne Verlauf
+// groß in der Mitte (WEM.FLAECHE.ohne), Temperatur und Wort mittig darunter, die Werte wie bisher. Nichts davon liegt über der
+// bewegten Szene. Die Szene wächst aus dem Wettersymbol im Kopf (wie bisher der Ring). Rückfall ohne WebGL, ohne bekannte Lage, bis
+// die Bilder da sind, bei einem Ladefehler oder bei verlorenem Kontext: der Ring mit Symbol und Temperatur genau wie bisher.
+const WE_ZAHL = { mit: { cx: 192, y: 280, gr: 58, breite: 336, passe: 200, wort: 24 }, ohne: { cx: 640, y: 426, gr: 84, breite: 600, passe: 300, wort: 30 } };
+const WE_START = 58; // Breite der Szene beim Start (etwa das Symbol im Kopf)
+// Grundlinie der Schrift (Outfit) über der Unterkante der Zeile, je Schriftgröße: Zahl (Zeilenhöhe 1) und Wort (Zeilenhöhe 1,1)
+const WE_GRUND = { zahl: 0.138, wort: 0.18 };
+function wetterSzene(o, m, kw, L, RL, hoch, mit) {
+  const art = mit ? 'mit' : 'ohne';
+  const F = WEM.FLAECHE[art];
+  const box = lage(h('div', 'd-held d-anlage inhalt', ebene), F.x, F.y, F.b, F.h);
+  ebene.insertBefore(box, ebene.firstChild); // unter den Zahlen
+  const s0 = WE_START / F.b;
+  const tx = WETTER_SYMBOL.x - F.x - (F.b * s0) / 2; const ty = WETTER_SYMBOL.y - F.y - (F.h * s0) / 2;
+  umkehrbar(o, box, [{ transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${s0.toFixed(4)})`, opacity: 0.4 }, { opacity: 1, offset: 0.3 },
+    { transform: 'translate(0px, 0px) scale(1)', opacity: 1 }], { duration: 740, easing: RAUS });
+  if (kw && !o.ausKopf.includes(kw.g)) o.ausKopf.push(kw.g);
+  // beim Schließen: die Szene blendet am Ziel aus, das Wetter im Kopf ein
+  o.zuletzt.push({ el: box, frames: [{ opacity: 1 }, { opacity: 0 }] });
+  for (const e of o.ausKopf) o.zuletzt.push({ el: e, frames: [{ opacity: 0 }, { opacity: 1 }] });
+  // Temperatur mit Wort: unter der Szene in einer Zeile, im Ring wie bisher; eigener Kasten, damit der Rückfall den Block tauschen kann
+  const hk = lage(h('div', '', ebene), 0, 0);
+  o.reihe.push(hk);
+  const haupt = (imRing) => {
+    while (hk.firstChild) hk.removeChild(hk.firstChild);
+    if (imRing) {
+      wert(o, hk, L.cx, L.cy + RL.top - hoch, m.werte.haupt, { gr: RL.gr, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 * L.R / 150, wortRing: m.wortRing });
+      return;
+    }
+    const Z = WE_ZAHL[art];
+    const b = wert(o, hk, Z.cx, Z.y, m.werte.haupt, { gr: Z.gr, ausr: 'mitte', breite: Z.breite, fett: 800, schluessel: 'haupt', passe: Z.passe });
+    b.classList.add('d-zeile', mit ? 'links' : 'mittig');
+    const name = o.felder.haupt.name;
+    if (name) { name.style.fontSize = `${Z.wort}px`; name.style.marginBottom = `${(WE_GRUND.zahl * Z.gr - WE_GRUND.wort * Z.wort).toFixed(1)}px`; }
+    o.felder.haupt.ohneRing = true;
+  };
+  haupt(false);
+  // Rückfall: der Ring wie bisher (vor der Szene eingefügt); kommt er nach dem Öffnen, steht er ohne Flug
+  let ring = null; let ringSchleifen = [];
+  const rueckfall = () => {
+    if (ring) return;
+    const vorher = o.schleifen.length; const still = o.still;
+    if (o.bereit) o.still = true;
+    try { ring = heldWetter(o, m, L.cx, L.cy, L.R, kw, hoch).box; } finally { o.still = still; }
+    ebene.insertBefore(ring, box);
+    ringSchleifen = o.schleifen.slice(vorher);
+    box.style.visibility = 'hidden';
+    haupt(true);
+  };
+  const rueckfallWeg = () => {
+    for (const x of ringSchleifen) if (x.a) { x.a.cancel(); x.a = null; }
+    ringSchleifen = [];
+    if (ring) { ring.remove(); ring = null; }
+    box.style.visibility = '';
+    haupt(false);
+  };
+  let w = null;
+  const leer = !m.szene || !WETTER_LAGE[m.szene.art];
+  try {
+    if (!leer) {
+      w = WE3D.erzeuge({
+        doc: document, win: window, box, flaeche: F, szene: m.szene,
+        stufe: () => stufe, massstab: () => mass.k, standbild: !!o.gefroren,
+        rueckfall, rueckfallWeg,
+      });
+    }
+  } catch (e) { console.error('Wetter 3D:', e); w = null; }
+  o.we3d = w;
+  if (!w) rueckfall();
+}
+
 BAU.wetter = (o, m) => {
   const kw = kopfWetter();
   const mit = !!m.verlauf;
   const L = mit ? WL : OHNE;
   const hoch = m.wortRing ? m.wortRing.hoch : 0;
-  const bau = heldWetter(o, m, L.cx, L.cy, L.R, kw, hoch);
-  const n = o.reihe;
   const RL = mit ? RINGLAGE.wetter : RINGLAGE.wetterGross;
-  n.push(wert(o, ebene, L.cx, L.cy + RL.top - hoch, m.werte.haupt, { gr: RL.gr, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 * L.R / 150, wortRing: m.wortRing }));
+  const n = o.reihe;
+  wetterSzene(o, m, kw, L, RL, hoch, mit); // Szene (Rückfall: der Ring) und Temperatur
+  const bau = { ursprung: { x: WETTER_SYMBOL.x, y: WETTER_SYMBOL.y } };
   // „Regen heute“ nur mit Wetterdienst
   const JETZT = m.dienst ? ['rh', 'wind', 'taupunkt', 'wolken', 'regen'] : ['rh', 'wind', 'taupunkt', 'wolken'];
   if (mit) {
@@ -2507,6 +2586,7 @@ function baueAnsicht(o, m, T) {
   if (o.pv3d) { o.pv3dLage = o.pv3d.lage(); o.pv3d.ende(); o.pv3d = null; } // auch beim Wechsel zur Seite „Felder“
   if (o.hs3d) { o.hs3dLage = o.hs3d.lage(); o.hs3d.ende(); o.hs3d = null; }
   if (o.sp3d) { o.sp3dLage = o.sp3d.lage(); o.sp3d.ende(); o.sp3d = null; }
+  if (o.we3d) { o.we3d.ende(); o.we3d = null; } // der Himmel hat keinen Blickwinkel
   ebene.textContent = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   Object.assign(o, { anims: [], umkehr: [], aus: [], verbergen: [], ausKopf: [], zuletzt: [], reihe: [], spaeter: [], felder: {}, schleifen: [] });
@@ -2585,6 +2665,7 @@ function auffrischen() {
   if (o.art === 'pv' && o.pv3d) o.pv3d.setze(m.szene); // neue Werte: Zellen, Glanz, Lampe und Lichtstücke
   if (o.art === 'haus' && o.hs3d) o.hs3d.setze(m.szene); // neue Werte: Fenster, Lampen und Lichtstücke
   if (o.art === 'speicher' && o.sp3d) o.sp3d.setze(m.szene); // neue Werte: Stärke der Lichtstücke (Stand und Fluss ändern die Form)
+  if (o.art === 'wetter' && o.we3d) o.we3d.setze(m.szene); // neue Werte: Bewölkung und Wind (Lage und Tag/Nacht ändern die Form)
   if (o.art === 'schalten') {
     o.m = m;
     pruefeAusstehend();
@@ -2642,6 +2723,7 @@ function aufraeumen() {
   if (o.pv3d) { o.pv3d.ende(); o.pv3d = null; }
   if (o.hs3d) { o.hs3d.ende(); o.hs3d = null; }
   if (o.sp3d) { o.sp3d.ende(); o.sp3d = null; }
+  if (o.we3d) { o.we3d.ende(); o.we3d = null; }
   for (const e of o.verbergen) e.style.visibility = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   uebersicht.style.visibility = '';

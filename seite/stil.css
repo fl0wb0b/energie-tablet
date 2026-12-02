@@ -46,6 +46,11 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 .d-zahl.grau { color: #8e8e8e; }
 .d-zahl.leicht { font-weight: 400; color: #6e6e6e; }
 .d-name { color: #8e8e8e; font-size: 20px; margin-top: 12px; line-height: 1; }
+/* Wetter in 3D: Temperatur und Wort in einer Zeile unter der Szene, unten bündig (der Abstand unten stellt das Wort auf die Grundlinie
+   der Zahl, detail.mjs); ein zu langes Wort bricht um, die erste Zeile steht dann darüber, nie darunter */
+.d-wert.d-zeile { display: flex; align-items: flex-end; }
+.d-wert.d-zeile.mittig { justify-content: center; }
+.d-wert.d-zeile .d-name { margin: 0 0 0 0.7em; white-space: normal; line-height: 1.1; min-width: 0; text-align: left; }
 .d-klein { color: #8e8e8e; font-size: 20px; line-height: 1; white-space: nowrap; }
 .d-zeilenname { color: #fff; font-size: 22px; font-weight: 600; line-height: 1; white-space: nowrap; }
 .d-meldung { color: #8e8e8e; font-size: 15px; line-height: 1; white-space: nowrap; }

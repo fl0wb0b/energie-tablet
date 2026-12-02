@@ -32,7 +32,8 @@ const TYPEN = {
 const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'daten.mjs', 'detail.mjs', 'detailmodell.mjs', 'schaltmodell.mjs',
   'detailzusatz.mjs', 'raeumemodell.mjs', 'abfallmodell.mjs', 'abfallkopf.mjs', 'ringtext.mjs', 'wallboxmodell.mjs', 'pvmodell.mjs', 'folge.mjs',
   'klingel.mjs', 'klingelmodell.mjs', 'wp3d.mjs', 'wp3dmodell.mjs', 'wb3d.mjs', 'wb3dmodell.mjs', 'netz3d.mjs', 'netz3dmodell.mjs', 'pv3d.mjs', 'pv3dmodell.mjs',
-  'haus3d.mjs', 'haus3dmodell.mjs', 'speicher3d.mjs', 'speicher3dmodell.mjs', 'stern3d.mjs', 'stern3dmodell.mjs', 'wetter3d.mjs', 'wetter3dmodell.mjs']);
+  'haus3d.mjs', 'haus3dmodell.mjs', 'speicher3d.mjs', 'speicher3dmodell.mjs', 'wetter3d.mjs',
+  'wetter3dmodell.mjs', 'stern3d.mjs', 'stern3dmodell.mjs']);
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
 const BILDER = new Set(['model3', 'modely']); // mitgelieferte Bilder in seite/bild
