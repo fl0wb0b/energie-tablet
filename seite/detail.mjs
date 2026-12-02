@@ -83,6 +83,10 @@ if (typeof ResizeObserver === 'function' && sonde) new ResizeObserver(richte).ob
 const P = new URLSearchParams(location.search);
 const tm = /[#&]t=([0-9.]+)/.exec(location.hash);
 const festT = tm ? parseFloat(tm[1]) : null;
+// Prüfschalter nur mit ?diagnose (02.12.2026, Kalender am Fire-Tablet verzerrt gezeichnet, Anordnung laut Gerät richtig):
+// &still öffnet ohne jede Bewegung; &fest nimmt die fertigen Öffnen-Bewegungen nach 1,5 s ab (Endzustand bleibt als Stil stehen)
+const PRUEF_STILL = P.has('diagnose') && P.has('still');
+const PRUEF_FEST = P.has('diagnose') && P.has('fest');
 const ablauf = P.has('ablauf');
 
 // ---------- Zustand
@@ -2657,8 +2661,17 @@ function oeffne(art, arg, gefroren) {
   const m = modellFuer(art, arg);
   if (!m) return null;
   ebene.hidden = false;
-  const still = !gefroren && stufe === 'aus';
+  const still = !gefroren && (stufe === 'aus' || PRUEF_STILL);
   const o = { art, arg, gefroren, still, bereit: false, verdeckt: false, zu: false };
+  if (PRUEF_FEST && !gefroren) {
+    setTimeout(() => {
+      if (offen !== o || o.zu) return;
+      o.anims = o.anims.filter((a) => {
+        if (a.playState !== 'finished') return true;
+        try { if (typeof a.commitStyles === 'function') a.commitStyles(); a.cancel(); return false; } catch { return true; }
+      });
+    }, 1500);
+  }
   offen = o;
   let bau = null;
   try { bau = baueAnsicht(o, m, T); } catch (e) { console.error('Detailansicht:', e); }
