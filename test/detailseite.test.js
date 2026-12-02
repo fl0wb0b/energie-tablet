@@ -159,3 +159,17 @@ test('Wärmepumpe: Anlagenbild statt Ring; bewegt nur transform und opacity (Lü
   // Texte nur über textContent
   assert.match(teil, /\.textContent = x\.t;/);
 });
+
+test('Fertige Öffnen-Bewegungen werden abgenommen (Endzustand als Stil), Standbilder behalten ihre Bewegungen (Fire-Tablet, 02.12.2026)', () => {
+  const js = ohneKommentare(lies('detail.mjs'));
+  const anim = js.slice(js.indexOf('function anim('), js.indexOf('function schleife('));
+  assert.match(anim, /if \(!o\.gefroren && a && typeof a\.addEventListener === 'function'\) a\.addEventListener\('finish', \(\) => abnehmen\(a\)\);/);
+  const ab = js.slice(js.indexOf('function abnehmen('), js.indexOf('function schleife('));
+  assert.match(ab, /a\.commitStyles\(\);/);
+  assert.match(ab, /a\.cancel\(\);/);
+  assert.ok(ab.indexOf('commitStyles') < ab.indexOf('cancel'), 'erst Endzustand festschreiben, dann abnehmen');
+  assert.match(ab, /catch/);
+  // Endlose Schleifen (schleife) bleiben unberührt
+  const sch = js.slice(js.indexOf('function schleife('), js.indexOf('function schleife(') + 900);
+  assert.doesNotMatch(sch, /abnehmen/);
+});

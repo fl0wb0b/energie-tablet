@@ -84,9 +84,8 @@ const P = new URLSearchParams(location.search);
 const tm = /[#&]t=([0-9.]+)/.exec(location.hash);
 const festT = tm ? parseFloat(tm[1]) : null;
 // Prüfschalter nur mit ?diagnose (02.12.2026, Kalender am Fire-Tablet verzerrt gezeichnet, Anordnung laut Gerät richtig):
-// &still öffnet ohne jede Bewegung; &fest nimmt die fertigen Öffnen-Bewegungen nach 1,5 s ab (Endzustand bleibt als Stil stehen)
+// &still öffnet ohne jede Bewegung (zum Vergleich mit dem normalen Öffnen)
 const PRUEF_STILL = P.has('diagnose') && P.has('still');
-const PRUEF_FEST = P.has('diagnose') && P.has('fest');
 const ablauf = P.has('ablauf');
 
 // ---------- Zustand
@@ -284,7 +283,18 @@ function anim(o, el, frames, opt) {
   if (o.still) { endzustand(el, frames); return null; }
   const a = el.animate(frames, { fill: 'both', ...opt });
   o.anims.push(a);
+  // Fertige Bewegung abnehmen, ihr Endzustand bleibt als Stil stehen: Am Fire-Tablet (Fully, Android-WebView, Schriftgröße 90 %)
+  // wurden Kästen, an denen eine fertige, aber über „fill“ weiter wirkende Bewegung hing, um ihre Mitte gestaucht gezeichnet
+  // (Kalender 0,88 × 0,79; Lage laut Gerät richtig). Ohne die Bewegung (&still, &fest) stimmte es (02.12.2026). Standbilder (gefroren)
+  // stellen ihre Bewegungen selbst und behalten sie.
+  if (!o.gefroren && a && typeof a.addEventListener === 'function') a.addEventListener('finish', () => abnehmen(a));
   return a;
+}
+function abnehmen(a) {
+  try {
+    if (typeof a.commitStyles === 'function') a.commitStyles();
+    a.cancel();
+  } catch { /* nicht darstellbar (z. B. schon entfernt): Bewegung bleibt stehen */ }
 }
 // Endlose Schleife: art 'fluss' läuft in voll und ruhig, 'deko' nur in voll; sonst unsichtbar (ruhend)
 function schleife(o, el, frames, opt, art, ruhend) {
@@ -2663,15 +2673,6 @@ function oeffne(art, arg, gefroren) {
   ebene.hidden = false;
   const still = !gefroren && (stufe === 'aus' || PRUEF_STILL);
   const o = { art, arg, gefroren, still, bereit: false, verdeckt: false, zu: false };
-  if (PRUEF_FEST && !gefroren) {
-    setTimeout(() => {
-      if (offen !== o || o.zu) return;
-      o.anims = o.anims.filter((a) => {
-        if (a.playState !== 'finished') return true;
-        try { if (typeof a.commitStyles === 'function') a.commitStyles(); a.cancel(); return false; } catch { return true; }
-      });
-    }, 1500);
-  }
   offen = o;
   let bau = null;
   try { bau = baueAnsicht(o, m, T); } catch (e) { console.error('Detailansicht:', e); }
