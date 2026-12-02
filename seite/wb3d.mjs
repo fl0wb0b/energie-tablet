@@ -8,7 +8,7 @@
 import * as R from './wb3dmodell.mjs';
 import { programm } from './wp3d.mjs';
 
-// ---------- Modell: einmal je Seite geladen und behalten (625 170 Bytes)
+// ---------- Modell: einmal je Seite geladen und behalten (912 660 Bytes)
 let modell = null;
 let laden = null;
 function ladeModell() {
@@ -103,8 +103,7 @@ void main(){
     a *= rand; gl_FragColor = vec4(pow(em, vec3(1.0 / 2.2)) * a, a); return;
   }
   vec3 alb = vec3(0.028); float sp = 0.035; float gz = 6.0; vec3 em = vec3(0.0); float emA = 0.0;
-  // blaue Abdeckung; ihr hinterer Rand (ab y −30 mm) ist im Modell sägezahnartig und wird wie die Dichtung dunkel gezeichnet
-  if (s == 0) { float r = smoothstep(-0.0318, -0.0302, vP.y); alb = mix(vec3(0.025, 0.27, 0.72), vec3(0.012), r); sp = mix(0.6, 0.06, r); gz = mix(60.0, 8.0, r); }
+  if (s == 0) { alb = vec3(0.025, 0.27, 0.72); sp = 0.6; gz = 60.0; }   // blaue Abdeckung
   else if (s == 1) { alb = vec3(0.014); sp = 0.1; gz = 14.0; }
   else if (s == 2) { alb = vec3(0.32, 0.33, 0.34); sp = 0.7; gz = 50.0; em = mix(gruen, hell, b); emA = uLeucht; }
   else if (s == 3) { alb = vec3(0.022); sp = 0.3; gz = 30.0; }

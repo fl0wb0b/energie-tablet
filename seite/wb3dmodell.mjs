@@ -13,8 +13,8 @@ const P3 = (a) => Object.freeze(a);
 export const MODELL = Object.freeze({
   weg: '/bild/wallbox/modell.bin',
   bytesJeEcke: 10,
-  ecken: Object.freeze({ fest: 52029, stecker: 10488 }),
-  bytes: 625170,
+  ecken: Object.freeze({ fest: 80778, stecker: 10488 }),
+  bytes: 912660,
   stoffe: Object.freeze(['blau', 'dunkel', 'ring', 'dose', 'gummi', 'stecker', 'kabel', 'wand']),
   ring: Object.freeze({ mitte: P3([0.0, -0.0475, 0.1783]), radius: 0.0652, achse: P3([0, -1, 0]) }),
   // Mittellinie des Kabels vom Stecker nach unten (zum Auto)
@@ -68,7 +68,7 @@ export const ZIEHFLAECHE = Object.freeze({ x0: FLAECHE.x, x1: FLAECHE.x + FLAECH
 // über den Rahmen hinausreichte, wird das Bild verschoben und nötigenfalls verkleinert statt abgeschnitten.
 export const UMRISS = Object.freeze([
   Object.freeze({ min: P3([-0.43, 0.061, -0.233]), max: P3([0.43, 0.121, 0.587]) }),
-  Object.freeze({ min: P3([-0.146, -0.061, 0.001]), max: P3([0.146, 0.059, 0.394]) }),
+  Object.freeze({ min: P3([-0.146, -0.061, 0.0]), max: P3([0.146, 0.061, 0.394]) }),
   Object.freeze({ min: P3([-0.038, -0.262, 0.131]), max: P3([0.038, -0.051, 0.214]) }),
 ]);
 export const RAHMEN = Object.freeze({ x0: 8, x1: 532, y0: 104, y1: 592 });

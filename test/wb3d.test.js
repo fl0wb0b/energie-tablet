@@ -36,10 +36,10 @@ test('Modell: Zahlen im Code gleich modell.json (Stoffe, Ring, Kabel, Wallbox, W
 
 test('Modell: Binärdatei passt zur Beschreibung (Länge, Dreiecke, Stoffe je Teil, Normalen, Lage von Wand, Wallbox, Ring und Kabel)', async () => {
   const { MODELL: M, teileDesModells, ecke } = await R();
-  assert.equal(BIN.length, 625170);
+  assert.equal(BIN.length, 912660);
   assert.equal(BIN.length, (M.ecken.fest + M.ecken.stecker) * M.bytesJeEcke);
   assert.equal(M.ecken.fest % 3, 0); assert.equal(M.ecken.stecker % 3, 0);
-  assert.deepEqual(teileDesModells(BIN.length), { fest: { erste: 0, anzahl: 52029 }, stecker: { erste: 52029, anzahl: 10488 } });
+  assert.deepEqual(teileDesModells(BIN.length), { fest: { erste: 0, anzahl: 80778 }, stecker: { erste: 80778, anzahl: 10488 } });
   assert.throws(() => teileDesModells(BIN.length - 10), /Modell/);
   const stoffe = { fest: new Set(), stecker: new Set() };
   const box = {}; let normFehler = 0;
