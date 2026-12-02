@@ -644,6 +644,7 @@ export function zeigeZahlen(mZiel, mG) {
 export function setzePunkte(zustaende) {
   if (!S) return;
   for (const id in S.knoten) S.knoten[id].pz = (zustaende && zustaende[id]) || null;
+  Haus.setzePunkte(S.haus, zustaende); // dieselben Zustände für die Perlen der Hausansicht
 }
 
 // Bewegung für die Zeit T (Sekunden seit Aufbau) und die Stufe 'voll' | 'ruhig' | 'aus'. Setzt nur Attribute vorhandener Elemente.

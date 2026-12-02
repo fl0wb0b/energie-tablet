@@ -658,6 +658,33 @@ test('Stufen und Bewegung: Perlen in voll und ruhig, ruhend in aus; Lüfter und 
   }
 });
 
+test('Lastfolge (Film): die Zustände der Punkte aus folge.mjs (setzePunkte) gelten auch für die Perlen der Hausansicht', async () => {
+  const M = await H();
+  const Bw = await import('../seite/bewegung.mjs');
+  const dom = wegwerfDom({ suche: '?vorlage=folge_last', hash: '#t=9' });
+  const { stern, baue } = await laden(dom, 'stand_laden', 7209, 'voll');
+  const m = baue(vorlage('stand_laden'));
+  const S = szene();
+  const zustaende = {};
+  for (const id of M.IDS) zustaende[M.DINGE[id]] = { T: 7209, phase: 50 + 13 * M.NR[id], richtung: id === 'pv' || id === 'netz' ? 1 : -1, deck: Bw.PLAETZE.map(() => 1) };
+  stern.setzePunkte(zustaende);
+  stern.bewege(7209, 'voll');
+  const grund = hausGrund(dom.svg);
+  const kreise = grund.alleKinder().filter((e) => e.name === 'circle' && e.attr.r === String(M.MASS.perleR));
+  M.IDS.forEach((id, n) => {
+    const b = M.bahn(S.bahnen[id]);
+    const ring = m.ringe[M.DINGE[id]];
+    const w = Math.abs(ring.w || 0);
+    const an = ring.zustand === 'gibt' || ring.zustand === 'nimmt';
+    const soll = an ? M.perlen(b, Bw.punkteAus(Bw.schritt(zustaende[M.DINGE[id]], { T: 7209, w, richtung: ring.richtung }), w, b.laenge)) : Bw.PLAETZE.map(() => null);
+    const ist = kreise.slice(n * 12, n * 12 + 12);
+    soll.forEach((q, j) => {
+      if (!q) { assert.equal(ist[j].attr.opacity, '0', `${id} ${j} verborgen`); return; }
+      assert.match(ist[j].attr.transform, new RegExp(`^translate\\(${Math.round(q.x * 100) / 100} ${Math.round(q.y * 100) / 100}\\)`), `${id} ${j}`);
+    });
+  });
+});
+
 // ---------- Quelltext
 
 test('Quelltext: keine Animationen (nichts bleibt über „fill“ an einem Element hängen), keine eigene Bildschleife, keine Zeitgeber, keine Filter; Rechnung ohne DOM', () => {

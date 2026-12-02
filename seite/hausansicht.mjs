@@ -256,6 +256,13 @@ export function zeigeZahlen(Z, mZiel, mG) {
   }
 }
 
+// Zustände der Perlen je Ring von außen (nur Film mit Lastfolge, folge.mjs; wie stern.mjs setzePunkte). Der Zustand einer Speiche
+// hängt nicht an ihrer Länge, er gilt für die Bahn des Dings genauso.
+export function setzePunkte(Z, zustaende) {
+  if (!Z || !Z.gebaut) return;
+  for (const id of H.IDS) Z.dinge[id].pz = (zustaende && zustaende[H.DINGE[id]]) || null;
+}
+
 // Bewegung für die Zeit T und die Stufe (wie die Speichen der Übersicht): Perlen in voll und ruhig, ruhend in „aus“; Lüfter und
 // Lauflicht der Segmente nur in voll; Tag/Nacht weich, ohne Bilderschleife sofort. wG: gleitende Leistungen je Ring (stern.mjs).
 export function bewege(Z, T, stufe, dt, wG) {
