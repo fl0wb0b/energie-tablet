@@ -170,7 +170,7 @@ export const SONNE_LICHT = [1.0, 0.78, 0.42]; // Gegenlicht der Sonne an dünnen
 export const MOND_LICHT = [0.45, 0.5, 0.62];
 export const KANTE = 0.06; // weicher Rand der Wolkentafel (Anteil)
 export const SICHEL = [0.59, 0.46, 0.36]; // helle Sichel im Mondbild: Mitte (Bildanteile) und Halbmesser
-export const RAND = Object.freeze({ seite: 0.12, unten: 0.12, oben: 0.06 }); // weicher Rand der Szene (Anteil der Fläche)
+export const RAND = Object.freeze({ seite: 0.18, unten: 0.14, oben: 0.08 }); // weicher Rand der Szene (Anteil der Fläche)
 
 // Erzeugt die 3D-Ansicht in box (Kasten der Fläche F = FLAECHE.mit bzw. .ohne; detail.mjs setzt Lage und Flug des Kastens). Gibt null
 // zurück, wenn es kein WebGL gibt (dann zeigt der Aufrufer den Ring). a: {doc, win, box, flaeche, szene, stufe(), massstab(),
