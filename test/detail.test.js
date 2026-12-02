@@ -578,3 +578,52 @@ test('Netz: monat mit Kosten, Bezug, Schnitt, Einspeisung und Erlös aus dem Mon
 test('Netz: leer() hat monat als null', () => {
   assert.equal(detail.leer({ autos: [], E }).netz.monat, null);
 });
+
+// ---------- Ladeplan am Fahrzeug (evcc: vehicles[<id>].plan und .repeatingPlans), wenn der Ladepunkt keinen laufenden Plan meldet
+test('Auto: nächster aktiver Plan des Fahrzeugs, auch wenn es nicht steckt oder das Ziel erreicht ist', () => {
+  const e = eingabe();
+  const l = lp(e.roh.evcc, 'EV Charger');
+  delete l.planProjectedStart; delete l.planProjectedEnd; l.effectivePlanTime = null; l.vehicleName = 'db:1';
+  const alle = [1, 2, 3, 4, 5, 6, 0];
+  e.roh.evcc.vehicles['db:1'].repeatingPlans = [{ weekdays: alle, time: '05:00', tz: 'Europe/Berlin', soc: 45, active: true }];
+  e.roh.evcc.vehicles['db:2'].repeatingPlans = [{ weekdays: alle, time: '07:00', tz: 'Europe/Berlin', soc: 45, active: true }];
+  const s = stand.baue(e);
+  const a = s.detail.autos['Model 3']; const y = s.detail.autos['Model Y'];
+  const tag = (uhrzeit) => { // nächstes Vorkommen der Uhrzeit nach JETZT in Europe/Berlin
+    const d = new Date(JETZT); const [h, m] = uhrzeit.split(':').map(Number);
+    const z = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, m).getTime();
+    return z > JETZT ? z : new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, h, m).getTime();
+  };
+  assert.equal(a.plan_start, null); assert.equal(a.plan_ende, null);
+  assert.equal(a.plan_bis, tag('05:00')); assert.equal(a.plan_ziel, 45);
+  assert.equal(y.angesteckt, false);
+  assert.equal(y.plan_bis, tag('07:00')); assert.equal(y.plan_ziel, 45);
+  assert.ok(!/db:\d|repeatingPlans|weekdays|Europe/.test(JSON.stringify(s.detail)), 'keine Kennung und keine Rohdaten im Stand');
+});
+
+test('Auto: Plan des Fahrzeugs – inaktiv, falscher Wochentag, einmaliger Plan, kaputte Angaben', () => {
+  const baue = (fz) => {
+    const e = eingabe(); Object.assign(e.roh.evcc.vehicles['db:2'], fz);
+    return stand.baue(e).detail.autos['Model Y'];
+  };
+  const heute = new Date(JETZT).getDay();
+  // inaktiv: kein Plan
+  assert.equal(baue({ repeatingPlans: [{ weekdays: [0, 1, 2, 3, 4, 5, 6], time: '07:00', tz: 'Europe/Berlin', soc: 45, active: false }] }).plan_bis, null);
+  // nur an einem anderen Wochentag: frühestens morgen, spätestens in sieben Tagen
+  const anderer = (heute + 3) % 7;
+  const p = baue({ repeatingPlans: [{ weekdays: [anderer], time: '07:00', tz: 'Europe/Berlin', soc: 60, active: true }] });
+  assert.equal(new Date(p.plan_bis).getDay(), anderer); assert.equal(new Date(p.plan_bis).getHours(), 7);
+  assert.ok(p.plan_bis > JETZT && p.plan_bis - JETZT < 7 * 86400e3); assert.equal(p.plan_ziel, 60);
+  // einmaliger Plan vor dem wiederholenden: der frühere gilt; ein vergangener einmaliger zählt nicht
+  const bald = new Date(JETZT + 3600e3).toISOString();
+  const q = baue({ plan: { soc: 100, time: bald }, repeatingPlans: [{ weekdays: [0, 1, 2, 3, 4, 5, 6], time: '07:00', tz: 'Europe/Berlin', soc: 45, active: true }] });
+  assert.equal(q.plan_bis, Date.parse(bald)); assert.equal(q.plan_ziel, 100);
+  assert.equal(baue({ plan: { soc: 100, time: new Date(JETZT - 3600e3).toISOString() } }).plan_bis, null);
+  // kaputte Angaben: kein Wurf, kein Plan
+  for (const kaputt of [{ repeatingPlans: 'x' }, { repeatingPlans: [null, 5, { active: true }] }, { repeatingPlans: [{ weekdays: [9], time: '07:00', soc: 45, active: true }] },
+    { repeatingPlans: [{ weekdays: [1], time: '25:00', soc: 45, active: true }] }, { repeatingPlans: [{ weekdays: [1], time: '07:00', soc: 0, active: true }] },
+    { repeatingPlans: [{ weekdays: [0, 1, 2, 3, 4, 5, 6], time: '07:00', tz: 'Nirgendwo/Stadt', soc: 45, active: true }] }, { plan: 'x' }, { plan: { soc: 'a', time: 5 } }]) {
+    const k = baue(kaputt);
+    assert.equal(k.plan_bis, null, JSON.stringify(kaputt)); assert.equal(k.plan_ziel, null);
+  }
+});

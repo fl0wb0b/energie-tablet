@@ -44,7 +44,58 @@ function ladepunkte(a) {
 }
 
 // ---------- Autos
-function baueAuto(eintrag, standT, a, tbAuto, mitEvcc) {
+// Nächster fälliger aktiver Ladeplan eines Fahrzeugs aus evcc (vehicles[<id>]): der einmalige Plan (plan: {soc, time}) oder die
+// wiederholenden (repeatingPlans: [{weekdays (0 = Sonntag), time "HH:MM", tz, soc, active}]). Rückgabe {zeit (ms), soc} oder null.
+// evcc meldet am Ladepunkt nur einen Plan, solange er noch zu laden hat; ist das Ziel erreicht oder steckt das Auto nicht,
+// steht der Plan nur hier am Fahrzeug.
+const WOCHENTAG = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+function wandzeit(ms, tz) {
+  try {
+    const teile = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', weekday: 'short' }).formatToParts(new Date(ms));
+    const p = {};
+    for (const x of teile) p[x.type] = x.value;
+    const w = { j: Number(p.year), m: Number(p.month), t: Number(p.day), h: Number(p.hour), min: Number(p.minute), wt: WOCHENTAG[p.weekday] };
+    return Object.values(w).every((x) => Number.isInteger(x)) ? w : null;
+  } catch { return null; }
+}
+// Wandzeit in der Zeitzone → ms (zwei Schritte gleichen den Abstand zur Weltzeit aus, auch am Tag der Zeitumstellung)
+function wandZuMs(j, m, t, h, min, tz) {
+  const soll = Date.UTC(j, m - 1, t, h, min);
+  let ms = soll;
+  for (let i = 0; i < 2; i++) {
+    const w = wandzeit(ms, tz);
+    if (!w) return null;
+    ms -= Date.UTC(w.j, w.m - 1, w.t, w.h, w.min) - soll;
+  }
+  return ms;
+}
+function naechsterPlan(fz, jetzt) {
+  if (!istObjekt(fz) || typeof jetzt !== 'number') return null;
+  const kandidaten = [];
+  if (istObjekt(fz.plan)) {
+    const z = zeitMs(fz.plan.time); const s = zahl(fz.plan.soc);
+    if (z !== null && z > jetzt && s !== null && s > 0 && s <= 100) kandidaten.push({ zeit: z, soc: s });
+  }
+  for (const r of (Array.isArray(fz.repeatingPlans) ? fz.repeatingPlans.slice(0, 20) : [])) {
+    if (!istObjekt(r) || r.active !== true) continue;
+    const s = zahl(r.soc); const u = /^(\d{1,2}):(\d{2})$/.exec(typeof r.time === 'string' ? r.time : '');
+    const tage = Array.isArray(r.weekdays) ? r.weekdays.filter((x) => Number.isInteger(x) && x >= 0 && x <= 6) : [];
+    if (s === null || s <= 0 || s > 100 || !u || Number(u[1]) > 23 || Number(u[2]) > 59 || !tage.length) continue;
+    const tz = typeof r.tz === 'string' && r.tz !== '' ? r.tz : undefined;
+    for (let d = 0; d <= 7; d++) {
+      const w = wandzeit(jetzt + d * 86400000, tz);
+      if (!w) break;
+      if (!tage.includes(w.wt)) continue;
+      const z = wandZuMs(w.j, w.m, w.t, Number(u[1]), Number(u[2]), tz);
+      if (z !== null && z > jetzt) { kandidaten.push({ zeit: z, soc: s }); break; }
+    }
+  }
+  kandidaten.sort((x, y) => x.zeit - y.zeit);
+  return kandidaten[0] || null;
+}
+
+function baueAuto(eintrag, standT, a, tbAuto, mitEvcc, jetzt) {
   const name = norm(eintrag.name);
   const lp = mitEvcc ? ladepunkte(a).find((l) => name !== '' && norm(l.vehicleTitle) === name && l.connected === true) : null;
   const angesteckt = mitEvcc ? !!lp : null;
@@ -54,12 +105,16 @@ function baueAuto(eintrag, standT, a, tbAuto, mitEvcc) {
   else if (tbAuto && tbAuto.schlaeft === true) zustand = 'schläft';
   else if (tbAuto && tbAuto.schlaeft === false) zustand = 'wach';
 
+  // das Fahrzeug in evcc: am Ladepunkt über dessen vehicleName, sonst über den Titel
+  let fz = null;
+  if (mitEvcc && istObjekt(a.vehicles)) {
+    if (lp && typeof lp.vehicleName === 'string' && Object.prototype.hasOwnProperty.call(a.vehicles, lp.vehicleName) && istObjekt(a.vehicles[lp.vehicleName])) fz = a.vehicles[lp.vehicleName];
+    else fz = Object.values(a.vehicles).find((v) => istObjekt(v) && norm(v.title) === name && name !== '') || null;
+  }
   let ziel = null;
   if (lp) ziel = zahl(lp.effectiveLimitSoc);
-  else if (mitEvcc && istObjekt(a.vehicles)) {
-    const fz = Object.values(a.vehicles).find((v) => istObjekt(v) && norm(v.title) === name && name !== '');
-    if (fz) ziel = zahl(fz.limitSoc);
-  }
+  else if (fz) ziel = zahl(fz.limitSoc);
+  const np = naechsterPlan(fz, jetzt);
 
   let planStart = null;
   let planEnde = null;
@@ -81,6 +136,9 @@ function baueAuto(eintrag, standT, a, tbAuto, mitEvcc) {
     ziel: runde(ziel),
     plan_start: planStart,
     plan_ende: planEnde,
+    // nächster aktiver Plan des Fahrzeugs (auch ohne Ladepunkt oder mit erreichtem Ziel): fällig um plan_bis, Ziel plan_ziel in Prozent
+    plan_bis: np ? np.zeit : null,
+    plan_ziel: np ? runde(np.soc) : null,
     ladung: lp ? { wh: runde(zahl(lp.sessionEnergy)), eur: runde(zahl(lp.sessionPrice), 2), sonne: runde(zahl(lp.sessionSolarPercentage)) } : null,
     km_stand: lp ? runde(zahl(lp.vehicleOdometer)) : null,
   };
@@ -373,7 +431,7 @@ function baue({ a, ev, tb, autos, autoZeiten, ringe, plan: p, wp, wpZeit, wpapp,
   // Autos
   const detailAutos = {};
   (autos || []).forEach((eintrag, i) => {
-    detailAutos[eintrag.name] = baueAuto(eintrag, autoZeiten && autoZeiten[i], a, tb && tb[eintrag.name], mitEvcc);
+    detailAutos[eintrag.name] = baueAuto(eintrag, autoZeiten && autoZeiten[i], a, tb && tb[eintrag.name], mitEvcc, jetzt);
   });
 
   // Speicher
@@ -527,7 +585,7 @@ function leer({ autos, E } = {}) {
   const detailAutos = {};
   for (const eintrag of Array.isArray(autos) ? autos : []) {
     if (eintrag && typeof eintrag.name === 'string') {
-      detailAutos[eintrag.name] = nur(['soc', 'km', 'laedt', 'alt', 'stand_t', 'zustand', 'angesteckt', 'leistung_w', 'ziel', 'plan_start', 'plan_ende', 'ladung', 'km_stand']);
+      detailAutos[eintrag.name] = nur(['soc', 'km', 'laedt', 'alt', 'stand_t', 'zustand', 'angesteckt', 'leistung_w', 'ziel', 'plan_start', 'plan_ende', 'plan_bis', 'plan_ziel', 'ladung', 'km_stand']);
     }
   }
   const namen = E && E.ladepunkte && Array.isArray(E.ladepunkte.wallbox) ? E.ladepunkte.wallbox : [];

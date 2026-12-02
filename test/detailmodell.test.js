@@ -804,3 +804,25 @@ test('Netz: Monatsname über den Jahreswechsel und Form mit und ohne Monat', asy
   a.t = null;
   assert.equal(baueDetail(a, 'netz').werte.monatKosten.name, 'Kosten im Monat');
 });
+
+test('Auto: ohne laufenden Plan am Ladepunkt zeigt die Ansicht den nächsten Plan des Fahrzeugs oder „erreicht“', async () => {
+  const { baueDetail } = await M();
+  const s = JSON.parse(JSON.stringify(st));
+  const bis = Date.parse('2026-12-03T07:00:00+01:00');
+  // nicht angesteckt, Ladestand unter dem Ziel: Zeit und Ziel
+  Object.assign(s.detail.autos['Model Y'], { plan_start: null, plan_ende: null, plan_bis: bis, plan_ziel: 90 });
+  let y = baueDetail(s, 'auto', 'Model Y');
+  assert.match(y.werte.plan.zahl, /^bis .*07:00 · 90 %$/);
+  assert.equal(y.werte.plan.grau, false);
+  // Ziel erreicht (Ladestand ≥ Ziel): „erreicht“, zurückgenommen
+  s.detail.autos['Model Y'].plan_ziel = 20;
+  y = baueDetail(s, 'auto', 'Model Y');
+  assert.equal(y.werte.plan.zahl, '20 % erreicht');
+  assert.equal(y.werte.plan.grau, true);
+  // ein laufender Plan am Ladepunkt hat Vorrang
+  Object.assign(s.detail.autos['Model 3'], { plan_bis: bis, plan_ziel: 45 });
+  assert.equal(baueDetail(s, 'auto', 'Model 3').werte.plan.zahl, 'Mo 04:15 bis 04:30');
+  // ohne beides bleibt „kein Plan“
+  Object.assign(s.detail.autos['Model Y'], { plan_bis: null, plan_ziel: null });
+  assert.equal(baueDetail(s, 'auto', 'Model Y').werte.plan.zahl, 'kein Plan');
+});

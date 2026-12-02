@@ -382,6 +382,12 @@ function auto(stand, d, name) {
   if (istZahl(x.plan_start) && istZahl(x.plan_ende)) plan = `${uhr(x.plan_start, stand.t)} bis ${uhr(x.plan_ende, x.plan_start)}`;
   else if (istZahl(x.plan_ende)) plan = `bis ${uhr(x.plan_ende, stand.t)}`;
   else if (istZahl(x.plan_start)) plan = `ab ${uhr(x.plan_start, stand.t)}`;
+  // ohne laufenden Plan am Ladepunkt: der nächste aktive Plan des Fahrzeugs aus evcc – erreicht oder mit Zeit und Ziel
+  let planErreicht = false;
+  if (!plan && istZahl(x.plan_bis) && istZahl(x.plan_ziel)) {
+    planErreicht = soc !== null && soc >= x.plan_ziel;
+    plan = planErreicht ? `${Math.round(x.plan_ziel)} % erreicht` : `bis ${uhr(x.plan_bis, stand.t)} · ${Math.round(x.plan_ziel)} %`;
+  }
   const l = istObjekt(x.ladung) ? x.ladung : null;
   const angesteckt = x.angesteckt === true ? true : x.angesteckt === false ? false : null;
   return {
@@ -395,7 +401,7 @@ function auto(stand, d, name) {
       km: wert(ganz(a.km), 'km', 'Reichweite', { grau: alt }),
       leistung: wert(istZahl(x.leistung_w) ? zahl(x.leistung_w / 1000, 1) : null, 'kW', 'Ladeleistung', { grau: !laedt }),
       ziel: wert(ganz(x.ziel), '%', 'Ladeziel'),
-      plan: wert(plan || (angesteckt === null ? null : 'kein Plan'), '', 'Ladeplan', { grau: !plan }),
+      plan: wert(plan || (angesteckt === null ? null : 'kein Plan'), '', 'Ladeplan', { grau: !plan || planErreicht }),
       kmstand: wert(istZahl(x.km_stand) ? tausend(x.km_stand) : null, 'km', 'Kilometerstand'),
       stand: wert(uhr(x.stand_t, stand.t), '', 'letzter Stand', { grau: alt }),
       ladungWh: wert(l ? kwh(l.wh) : null, 'kWh', 'geladen'),
