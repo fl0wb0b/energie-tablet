@@ -11,6 +11,7 @@
 #         pf: PV nach Modulfeldern, pf_*.png; nm: Netz mit den Kosten des laufenden Monats, nm_*.png;
 #         kg: Türklingel (Überlagerung mit Musterbild, ohne Bild, 768 × 480, Übersicht ohne Klingel), kg_*.png;
 #         ka: Symbol „Klingel aus“ in der Kopfleiste, ka_*.png;
+#         kal: Kalender (Tonnen im Kopf, Monatsblatt Dezember/Januar, Öffnen und Schließen aus Datum und Tonnen), kal_*.png;
 #         wp: Ansicht „Wärmepumpe“ mit Anlagenbild (Vorlagen stand_wp_*: läuft, steht, taut ab, Störung, Heizstab an, Werte alt,
 #         WP-App fehlt; läuft auch mit 768 × 480, zu zwei Zeiten und beim Öffnen), wp_*.png; wpfilm: wp_laeuft.mp4, 5 s laufend)
 #         wp3d: Ansicht „Wärmepumpe“ in 3D (Ausgangslage 1280 × 800 und 768 × 480, vier gedrehte Ansichten über &dreh=<gier>,<nick>,
@@ -139,12 +140,54 @@ ka() {
   bild "$AUS/ka_pv_verlauf.png" "/?vorlage=stand_ka_detail&zeige=pv:verlauf#t=4" 2 & b2=$!
   bild "$AUS/ka_netz.png" "/?vorlage=stand_ka_detail&zeige=netz#t=4" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
-  bild "$AUS/ka_abfall.png" "/?vorlage=stand_ka_detail&zeige=abfall#t=4" 0 & b0=$!
+  bild "$AUS/ka_kalender.png" "/?vorlage=stand_ka_detail&zeige=kalender:tonnen#t=4" 0 & b0=$!
   bild "$AUS/ka_speicher.png" "/?vorlage=stand_ka_detail&zeige=speicher#t=4" 1 & b1=$!
   bild "$AUS/ka_wetter.png" "/?vorlage=stand_ka_detail&zeige=wetter#t=4" 2 & b2=$!
   bild "$AUS/ka_schalten.png" "/?vorlage=stand_ka_detail&zeige=schalten#t=4" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
   ls -l "$AUS"/ka_*.png
+}
+
+# Kalender (Vorlagen stand_kal*, stand_abfall*, stand_ka): Kopf der Übersicht mit den Tonnen des nächsten Abholtags (heute, morgen,
+# in 2 und 5 Tagen, zwei Arten hell und gedämpft, drei Arten, alter Kalender, ohne Termine, ohne Kalender, mit „Klingel aus“,
+# 768 × 480), die Ansicht „Kalender“ (Dezember, Januar, November, alt, ohne Termine, drei Arten, 768 × 480) und Öffnen/Schließen
+# aus der Datumsfläche und aus den Tonnen; kal_*.png
+kal() {
+  bild "$AUS/kal_kopf_heute.png" "/?vorlage=stand_kal_heute#t=2.6" 0 & b0=$!
+  bild "$AUS/kal_kopf_morgen.png" "/?vorlage=stand_abfall#t=2.6" 1 & b1=$!
+  bild "$AUS/kal_kopf_2tage.png" "/?vorlage=stand_kal_zwei#t=2.6" 2 & b2=$!
+  bild "$AUS/kal_kopf_5tage.png" "/?vorlage=stand_kal_fuenf#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/kal_kopf_zwei_arten.png" "/?vorlage=stand_kal#t=2.6" 0 & b0=$!
+  bild "$AUS/kal_kopf_zwei_arten_spaeter.png" "/?vorlage=stand_abfall_spaeter#t=2.6" 1 & b1=$!
+  bild "$AUS/kal_kopf_drei.png" "/?vorlage=stand_kal_drei#t=2.6" 2 & b2=$!
+  bild "$AUS/kal_kopf_alt.png" "/?vorlage=stand_kal_alt#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/kal_kopf_leer.png" "/?vorlage=stand_kal_leer#t=2.6" 0 & b0=$!
+  bild "$AUS/kal_kopf_ohne.png" "/?vorlage=stand_tag#t=2.6" 1 & b1=$!
+  bild "$AUS/kal_kopf_klingel.png" "/?vorlage=stand_ka#t=2.6" 2 & b2=$!
+  FENSTER=768,480 bild "$AUS/kal_kopf_zwei_arten_768.png" "/?vorlage=stand_kal#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/kal_dezember.png" "/?vorlage=stand_kal&zeige=kalender#t=4" 0 & b0=$!
+  bild "$AUS/kal_januar.png" "/?vorlage=stand_kal&zeige=kalender:weiter#t=4" 1 & b1=$!
+  bild "$AUS/kal_november.png" "/?vorlage=stand_abfall&zeige=kalender#t=4" 2 & b2=$!
+  bild "$AUS/kal_alt.png" "/?vorlage=stand_kal_alt&zeige=kalender#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/kal_leer.png" "/?vorlage=stand_kal_leer&zeige=kalender#t=4" 0 & b0=$!
+  bild "$AUS/kal_drei.png" "/?vorlage=stand_kal_drei&zeige=kalender#t=4" 1 & b1=$!
+  FENSTER=768,480 bild "$AUS/kal_dezember_768.png" "/?vorlage=stand_kal&zeige=kalender#t=4" 2 & b2=$!
+  FENSTER=768,480 bild "$AUS/kal_januar_768.png" "/?vorlage=stand_kal&zeige=kalender:weiter#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/kal_oeffnen_datum_1.png" "/?vorlage=stand_kal&zeige=kalender&ablauf=1#t=0.68" 0 & b0=$!
+  bild "$AUS/kal_oeffnen_datum_2.png" "/?vorlage=stand_kal&zeige=kalender&ablauf=1#t=0.95" 1 & b1=$!
+  bild "$AUS/kal_oeffnen_tonnen_1.png" "/?vorlage=stand_kal&zeige=kalender:tonnen&ablauf=1#t=0.68" 2 & b2=$!
+  bild "$AUS/kal_oeffnen_tonnen_2.png" "/?vorlage=stand_kal&zeige=kalender:tonnen&ablauf=1#t=0.95" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/kal_schliessen_datum.png" "/?vorlage=stand_kal&zeige=kalender&ablauf=1#t=3.25" 0 & b0=$!
+  bild "$AUS/kal_schliessen_tonnen.png" "/?vorlage=stand_kal&zeige=kalender:tonnen&ablauf=1#t=3.25" 1 & b1=$!
+  bild "$AUS/kal_geschlossen.png" "/?vorlage=stand_kal&zeige=kalender&ablauf=1#t=3.8" 2 & b2=$!
+  wait $b0 $b1 $b2
+  ls -l "$AUS"/kal_*.png
 }
 
 # Ansicht „Wärmepumpe“ (Vorlagen stand_wp_*), wp_*.png
@@ -677,7 +720,7 @@ op() {
 }
 
 # Zusammengeführter Stand: Übersicht aus dem laufenden Dienst mit der Nachbildung (Abfall-Hinweis, Wetter in Farbe, Schalt-Knopf,
-# Autarkie in der Fußzeile), dazu die Ansichten Wetter, Optimizer, Räume, Abfall und Schalten aus ihren Vorlagen und der engste Kopf
+# Autarkie in der Fußzeile), dazu die Ansichten Wetter, Optimizer, Räume, Kalender und Schalten aus ihren Vorlagen und der engste Kopf
 # (stand_kopf_eng: langer Abfall-Hinweis, „−12,5° gefrierender Regen“, Schalt-Knopf); zs_*.png
 zs() {
   bild "$AUS/zs_uebersicht.png" "/#t=2.6" 0 & b0=$!
@@ -686,7 +729,7 @@ zs() {
   bild "$AUS/zs_optimizer.png" "/?vorlage=stand_op&zeige=optimizer#t=4" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
   bild "$AUS/zs_raeume.png" "/?vorlage=stand_raeume&zeige=raeume#t=4" 0 & b0=$!
-  bild "$AUS/zs_abfall.png" "/?vorlage=stand_abfall&zeige=abfall#t=4" 1 & b1=$!
+  bild "$AUS/zs_kalender.png" "/?vorlage=stand_abfall&zeige=kalender:tonnen#t=4" 1 & b1=$!
   bild "$AUS/zs_schalten.png" "/?vorlage=stand_schalten&zeige=schalten#t=4" 2 & b2=$!
   bild "$AUS/zs_kopf_eng.png" "/?vorlage=stand_kopf_eng#t=2.6" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
@@ -809,6 +852,7 @@ case "${1:-alles}" in
   nm) sleep 4; nm ;;
   kg) sleep 4; kg ;;
   ka) sleep 4; ka ;;
+  kal) sleep 4; kal ;;
   wp) sleep 4; wp ;;
   wpfilm) sleep 4; wpfilm ;;
   wp3d) sleep 4; wp3d ;;
@@ -835,6 +879,6 @@ case "${1:-alles}" in
   schfilm) schfilm ;;
   bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|sp3d|sp3dfilm|we3d|we3dfilm|st3d|st3dfilm|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|kg|ka|kal|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|sp3d|sp3dfilm|we3d|we3dfilm|st3d|st3dfilm|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2
