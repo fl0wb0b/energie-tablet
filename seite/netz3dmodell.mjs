@@ -262,7 +262,7 @@ export const stueckRand = (u) => glatt(0, 0.05, u) * glatt(0, 0.05, 1 - u);
 // Je Quelle eine Reihe von Wolken, jede steigt in LEBEN s auf, wird größer und dünner und treibt leicht nach rechts hinten (wie im
 // Probebild). Die Wolken einer Quelle sind gleichmäßig über ihr Leben verteilt: zu jeder Zeit steht eine ganze Schwade.
 export const DAMPF = Object.freeze({
-  kuehlzelle: Object.freeze({ wolken: 7, leben: 4.2, steigen: 0.46, treiben: P3([0.09, 0.05]), r0: 0.05, r1: 0.17, dichte: 1.1 }),
+  kuehlzelle: Object.freeze({ wolken: 7, leben: 4.2, steigen: 0.46, treiben: P3([0.06, 0.04]), r0: 0.045, r1: 0.15, dichte: 1.5 }),
   schornstein: Object.freeze({ wolken: 9, leben: 5.2, steigen: 0.46, treiben: P3([0.15, 0.05]), r0: 0.045, r1: 0.18, dichte: 1.0 }),
 });
 // Wolken zur Zeit T (s) bei Stärke k, von hinten nach vorn (gesehen von auge) sortiert: {p, r, a (Deckkraft), saat, alter, quelle, nr}
@@ -278,7 +278,7 @@ export function dampfWolken(T, k, auge) {
       const wackel = 0.012 * Math.sin(saat * 1.7 + alter * 5.0);
       const p = [q.ort[0] + D.treiben[0] * alter + wackel, q.ort[1] + D.treiben[1] * alter, q.ort[2] + h];
       const r = (D.r0 + (D.r1 - D.r0) * Math.pow(alter, 0.8)) * (0.75 + 0.25 * k);
-      const a = D.dichte * k * glatt(0, 0.12, alter) * Math.pow(1 - alter, 1.4);
+      const a = D.dichte * k * glatt(0, 0.08, alter) * Math.pow(1 - alter, 1.25);
       aus.push({ p, r, a, saat, alter, quelle: qi, nr: i });
     }
   });

@@ -250,7 +250,7 @@ test('Dampf: bei k = 0 keiner; über den vier Kühlzellen und dem Schornstein st
   for (let i = 1; i < w.length; i++) assert.ok(abstand(w[i - 1].p, K.auge) >= abstand(w[i].p, K.auge), 'von hinten nach vorn');
   for (const x of w) {
     const q = MODELL.dampf[x.quelle];
-    assert.ok(x.p[2] > q.ort[2] + 0.05 && Math.hypot(x.p[0] - q.ort[0], x.p[1] - q.ort[1]) < 0.2, 'über der Quelle'); assert.ok(x.a >= 0 && x.a <= 1.2); assert.ok(x.r > 0.02 && x.r < 0.2);
+    assert.ok(x.p[2] > q.ort[2] + 0.05 && Math.hypot(x.p[0] - q.ort[0], x.p[1] - q.ort[1]) < 0.2, 'über der Quelle'); assert.ok(x.a >= 0 && x.a <= 1.5); assert.ok(x.r > 0.02 && x.r < 0.2);
   }
   // eine Wolke über ihr Leben: steigt, wird größer, nach dem Einblenden dünner; weniger Stärke = weniger Dampf
   const D = DAMPF.schornstein; const eine = (T) => dampfWolken(T, 1, null).find((x) => x.quelle === 4 && x.nr === 0);
