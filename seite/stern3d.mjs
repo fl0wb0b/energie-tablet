@@ -52,7 +52,8 @@ void main(){
     float pu = dot(p, u); float sw = -pu + sqrt(max(0.0, pu * pu - dot(p, p) + ri * ri));
     float hell = smoothstep(-0.05 * uRr, 0.07 * uRr, (sw + 0.12 * uRr) * Lk.z / length(Lk.xy) - 0.24 * uRr);
     c = vec3(0.0008) + vec3(0.10, 0.105, 0.11) * hell * glanz(N, V, Lk, 5.0);
-    c += ringlicht(N, V, vec3(0.05), vec3(1.25), 4.0);
+    // farbiges Licht des Rings nur am Rand der Scheibe: in der Mitte bliebe sonst ein Farbfleck über dem Symbol (Wallbox kaum lesbar)
+    c += ringlicht(N, V, vec3(0.05), vec3(1.25), 4.0) * smoothstep(0.42, 0.76, length(vP.xy - uLichtOrt.xy) / uRr);
     c *= 0.15; // Draufsicht: die Scheibe innen schaut zur Kamera und spiegelt mehr – auf die Helligkeit der Probe (NEIG=8) gedämpft
   } else if (s == 2) {
     vec3 f = uFarbe * uStaerke;
