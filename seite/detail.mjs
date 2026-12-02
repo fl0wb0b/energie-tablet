@@ -112,6 +112,8 @@ const wbTimer = new Map();
 
 export const verdeckt = () => !!(offen && offen.verdeckt);
 export const istOffen = () => !!offen;
+// Nur für die Diagnosezeile: Art der offenen Ansicht (oder leer)
+export const offeneArt = () => (offen && offen.art) || '';
 
 // Neuer Stand: offene Ansicht läuft mit
 export function setzeStand(s) {
@@ -164,7 +166,7 @@ export function zu() { aufraeumen(); }
 // Sender für „Schalten“ und die Wallbox: fn(rumpf) → Promise<boolean> (angenommen); rumpf {name, wert} bzw. {ladepunkt, modus|ziel}
 export function setzeSender(fn) { sender = typeof fn === 'function' ? fn : null; }
 
-// ?zeige= nur, wenn die Seite eine Vorlage zeigt (die es nur mit VORLAGEN=1 gibt)
+// ?zeige= nur, wenn die Seite eine Vorlage zeigt (die es nur mit VORLAGEN=1 gibt) – oder mit ?diagnose (Messung am Tablet, echte Werte)
 export function start(erlaubt) {
   if (!erlaubt) return;
   const liste = wunschLesen(P.get('zeige'));

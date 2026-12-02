@@ -296,6 +296,7 @@ function bild() {
       if (aufwachen()) { weiter = false; return; } // die Schleife startet erst wieder mit dem ersten frischen Stand
       taktStart = jetzt; // Aufwachen war schon (Zeichen von Fully): diese Schleife läuft weiter
     }
+    if (letztesBild && jetzt - letztesBild > luecke) luecke = jetzt - letztesBild; // längstes Bild der Sekunde (nur Diagnose)
     letztesBild = jetzt;
     zaehler++;
     if (gleitVon) gleitSchritt(jetzt);
@@ -325,7 +326,10 @@ const kennung = () => {
   return i < 0 ? '?' : ua.slice(i).split(' ')[0].slice(0, 24);
 };
 let zeile = null;
+let luecke = 0; let lueckeZeige = 0; let feld = null;
 if (diagnose) {
+  // auch über den Detailansichten sichtbar: eigenes Feld ganz oben (stil.css #diagnose)
+  if (typeof document.createElement === 'function' && document.body) { feld = document.createElement('div'); feld.id = 'diagnose'; document.body.appendChild(feld); }
   zeile = document.createElementNS('http://www.w3.org/2000/svg', 'text');
   for (const [k, v] of Object.entries({ x: 1240, y: 784, 'text-anchor': 'end', 'font-size': 13, fill: '#8e8e8e' })) zeile.setAttribute(k, v);
   svg.appendChild(zeile);
@@ -335,6 +339,7 @@ function zeigeDiagnose() {
   const dpr = String(Math.round((window.devicePixelRatio || 1) * 100) / 100).replace('.', ',');
   const bps = aktuell === null ? '–' : Math.round(aktuell);
   zeile.textContent = `${window.innerWidth}×${window.innerHeight} · ${dpr} · ${kennung()} · ${bps} B/s · ${stufeJetzt()}`;
+  if (feld) feld.textContent = `${bps} B/s · längstes ${Math.round(lueckeZeige)} ms · ${stufeJetzt()}${drossel ? ' (gedrosselt)' : ''} · ${Detail.offeneArt() || 'Übersicht'}`;
 }
 
 function messung() {
@@ -343,6 +348,7 @@ function messung() {
   messStart = jetzt;
   const bps = dauer > 0 ? zaehler * 1000 / dauer : 0;
   zaehler = 0;
+  lueckeZeige = luecke; luecke = 0;
   const st = stufeJetzt();
   if (st !== 'aus') {
     aktuell = bps;
@@ -462,4 +468,4 @@ if (festT !== null) {
 }
 
 // Detailansicht aus der Adresse (?zeige=…), nur zusammen mit einer Vorlage
-Detail.start(mitVorlage);
+Detail.start(mitVorlage || diagnose); // ?diagnose&zeige=<Ansicht>: Ansicht am Tablet zum Messen öffnen (02.12.2026)

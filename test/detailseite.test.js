@@ -23,10 +23,11 @@ test('Bewegung nur über transform und opacity (Schlüsselbilder), keine Filter,
   assert.doesNotMatch(css, /transition|animation|filter/);
 });
 
-test('?zeige= gilt nur zusammen mit einer Vorlage (die es nur mit VORLAGEN=1 gibt)', () => {
+test('?zeige= gilt nur zusammen mit einer Vorlage (die es nur mit VORLAGEN=1 gibt) oder mit ?diagnose (Messung am Tablet)', () => {
   const d = ohneKommentare(lies('daten.mjs'));
   assert.match(d, /const mitVorlage = vorlage !== null && VORLAGE\.test\(vorlage\);/);
-  assert.match(d, /Detail\.start\(mitVorlage\);/);
+  assert.match(d, /Detail\.start\(mitVorlage \|\| diagnose\);/);
+  assert.match(d, /const diagnose = parameter\.has\('diagnose'\);/);
   assert.equal((d.match(/Detail\.start\(/g) || []).length, 1);
   const det = ohneKommentare(lies('detail.mjs'));
   assert.match(det, /export function start\(erlaubt\) \{\s*if \(!erlaubt\) return;/);

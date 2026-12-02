@@ -148,3 +148,6 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 #klingel .k-knopf { left: 22px; top: 22px; width: 96px; height: 96px; border-radius: 50%; background: #1c1c1c; border: 2px solid #3a3a3a; }
 #klingel .k-knopf svg { left: 30px; top: 30px; width: 32px; height: 32px; }
 #klingel .k-rest { left: 1040px; top: 584px; font-size: 20px; line-height: 24px; color: #8e8e8e; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* Diagnose (?diagnose): Bildrate, längstes Bild, Stufe und offene Ansicht über allem, unten links */
+#diagnose { position: fixed; left: 8px; bottom: 4px; z-index: 9999; font-size: 13px; color: #8e8e8e; background: rgba(0, 0, 0, 0.6); padding: 2px 6px; pointer-events: none; }
