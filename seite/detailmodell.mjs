@@ -398,8 +398,22 @@ function haus(stand, d) {
       sonne: wert(anteil === null ? null : String(Math.round(anteil * 100)), '%', 'Eigenstrom'),
       heute: wert(kwh(h.heute_wh), 'kWh', `${heuteWort(h.seit, stand.t)} gesamt`),
     },
+    // 3D-Szene (seite/haus3d.mjs): Stärke des Verbrauchs 0–1 und der Speicher wie sein Ring in der Übersicht; gehört nicht zur Form
+    szene: { staerke: hausStaerke(h), speicher: HAUS_SPEICHER[ring(stand, 'akku').zustand] || null },
   };
 }
+
+// Stärke des Verbrauchs für die 3D-Szene: Verbrauch jetzt je 15 kW (drei MultiPlus-II zu 5 kVA), begrenzt auf 0–1; bis zur Schwelle,
+// ab der die Übersicht „ruht“ zeigt (60 W), 0; ohne Wert null
+export const HAUS_SPITZE_W = 15000;
+export function hausStaerke(h) {
+  const w = h && istZahl(h.w) ? h.w : null;
+  if (w === null) return null;
+  if (w <= SCHWELLE_W) return 0;
+  return Math.max(0, Math.min(1, w / HAUS_SPITZE_W));
+}
+// Speicher-Ring der Übersicht → Zustand der Szene: „nimmt“ (orange) heißt entlädt, „gibt“ (grün) lädt; fehlt → null
+export const HAUS_SPEICHER = Object.freeze({ nimmt: 'entlaedt', gibt: 'laedt', ruht: 'ruht' });
 
 function auto(stand, d, name) {
   const autos = Array.isArray(stand.autos) ? stand.autos : [];

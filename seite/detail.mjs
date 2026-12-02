@@ -23,6 +23,8 @@ import * as NZ3D from './netz3d.mjs'; // Ansicht „Netz“ in echtem 3D (eigene
 import * as NZM from './netz3dmodell.mjs';
 import * as PV3D from './pv3d.mjs'; // Ansicht „PV“, Seite „Verlauf“, in echtem 3D (eigene Bildschleife dort)
 import * as PVM from './pv3dmodell.mjs';
+import * as HS3D from './haus3d.mjs'; // Ansicht „Haus“ in echtem 3D (eigene Bildschleife dort)
+import * as HSM from './haus3dmodell.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -96,6 +98,7 @@ let dreh = null; // nur Standbilder: Blickwinkel der Ansicht „Wärmepumpe“ [
 let drehWb = null; // nur Standbilder: &dreh= für die Ansicht „Wallbox“ (eigene Grenzen, gelesen in wb3dmodell.mjs)
 let drehNz = null; // nur Standbilder: &dreh= für die Ansicht „Netz“ (eigene Grenzen, gelesen in netz3dmodell.mjs)
 let drehPv = null; // nur Standbilder: &dreh= für die Ansicht „PV“ (eigene Grenzen, gelesen in pv3dmodell.mjs)
+let drehHaus = null; // nur Standbilder: &dreh= für die Ansicht „Haus“ (eigene Grenzen, gelesen in haus3dmodell.mjs)
 // Wallbox: gewünschter Modus bzw. Ladeziel je „<Ladepunkt>|modus“ / „…|ziel“ {ziel, seit}, „nicht geschaltet“ bis, Zeitgeber für das Ladeziel
 const wbWunsch = new Map();
 const wbFehl = new Map();
@@ -144,6 +147,7 @@ export function setzeStufe(st) {
   if (offen.wb3d) offen.wb3d.stufe();
   if (offen.nz3d) offen.nz3d.stufe();
   if (offen.pv3d) offen.pv3d.stufe();
+  if (offen.hs3d) offen.hs3d.stufe();
 }
 
 // Ohne Bewegung zurück zur Übersicht (Bildschirm aus)
@@ -165,6 +169,7 @@ export function start(erlaubt) {
     drehWb = P.get('dreh');
     drehNz = P.get('dreh');
     drehPv = P.get('dreh');
+    drehHaus = P.get('dreh');
     if (stand) standbild(liste, festT);
     return;
   }
@@ -200,6 +205,7 @@ function standbild(liste, t) {
   if (o.wb3d) o.wb3d.stelle(lokal - auf);
   if (o.nz3d) o.nz3d.stelle(lokal - auf);
   if (o.pv3d) o.pv3d.stelle(lokal - auf);
+  if (o.hs3d) o.hs3d.stelle(lokal - auf);
   if (ablauf && lokal >= ZU_S) {
     const zuA = schliesse(true);
     const ms = (lokal - ZU_S) * 1000;
@@ -1348,12 +1354,80 @@ function wbTipp(tat, nr, modus) {
   }
 }
 
+// Haus links: das Haus mit Dach und Modulfeldern und drei Victron MultiPlus-II an einer Wandscheibe in 3D (haus3d.mjs), mit dem
+// Finger frei drehbar; Fenster, Lampen und Lichtstücke aus m.szene (Stärke des Verbrauchs, Speicher). Die Szene wächst aus dem Ring
+// der Übersicht. Leistung und „heute gesamt“ stehen nebeneinander unter der Szene (wie in den Ansichten „Wallbox“ und „PV“).
+// Rückfall ohne WebGL, ohne Modell oder bei verlorenem Kontext (auch, bis das Modell geladen ist): der große Ring wie bisher, die
+// Zahlen dann an ihren bisherigen Plätzen.
+const HAUS_ZAHLEN = { haupt: [150, 612], heute: [404, 626] };
+function hausLinks(o, m, K) {
+  const F = HSM.FLAECHE;
+  const box = lage(h('div', 'd-held d-anlage inhalt', ebene), F.x, F.y, F.b, F.h);
+  // aus dem Ring der Übersicht: die Szene beginnt in dessen Mitte und in etwa dessen Größe
+  const s0 = (1.3 * ORT.r) / HSM.HEIM.hoehe;
+  const mx = HSM.HEIM.mitte[0] - F.x; const my = HSM.HEIM.mitte[1] - F.y;
+  const tx = K.x - F.x - mx * s0; const ty = K.y - F.y - my * s0;
+  umkehrbar(o, box, [{ transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${s0.toFixed(4)})`, opacity: 0.4 }, { opacity: 1, offset: 0.3 },
+    { transform: 'translate(0px, 0px) scale(1)', opacity: 1 }], { duration: 740, easing: RAUS });
+  o.verbergen.push(...K.ring);
+  const n = o.reihe;
+  // Leistung: unter der Szene kleiner, im Ring wie bisher; eigener Kasten, damit der Rückfall den Block tauschen kann
+  const hk = lage(h('div', '', ebene), 0, 0);
+  n.push(hk);
+  const haupt = (imRing) => {
+    while (hk.firstChild) hk.removeChild(hk.firstChild);
+    if (imRing) wert(o, hk, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 300, fett: 800, schluessel: 'haupt', passe: 204 });
+    else {
+      const [x, y] = HAUS_ZAHLEN.haupt;
+      wert(o, hk, x, y, m.werte.haupt, { gr: 62, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 250 });
+    }
+  };
+  // „heute gesamt“: unter der Szene rechts neben der Leistung, im Ring darunter wie bisher
+  const heute = wert(o, ebene, 0, 0, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' });
+  n.push(heute);
+  const zahlen = (imRing) => {
+    haupt(imRing);
+    const [x, y] = imRing ? [MIT.cx, 636] : HAUS_ZAHLEN.heute;
+    heute.style.left = `${x - 130}px`; heute.style.top = `${y}px`;
+  };
+  zahlen(false);
+  // Rückfall: der Ring wie bisher (vor den Zahlen eingefügt); kommt er nach dem Öffnen, steht er ohne Flug
+  let ring = null; let ringSchleifen = [];
+  const rueckfall = () => {
+    if (ring) return;
+    const vorher = o.schleifen.length; const still = o.still;
+    if (o.bereit) o.still = true;
+    try { ring = heldRing(o, 'haus', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -82, f: 0.62 }, false); } finally { o.still = still; }
+    ebene.insertBefore(ring, box);
+    ringSchleifen = o.schleifen.slice(vorher);
+    box.style.visibility = 'hidden';
+    zahlen(true);
+  };
+  const rueckfallWeg = () => {
+    for (const x of ringSchleifen) if (x.a) { x.a.cancel(); x.a = null; }
+    ringSchleifen = [];
+    if (ring) { ring.remove(); ring = null; }
+    box.style.visibility = '';
+    zahlen(false);
+  };
+  let w = null;
+  try {
+    w = HS3D.erzeuge({
+      doc: document, win: window, box, ebene, szene: m.szene,
+      stufe: () => stufe, darf: () => offen === o && o.bereit && !o.zu, massstab: () => mass.k,
+      punkt: (e) => ({ x: (e.clientX - mass.x) / mass.k, y: (e.clientY - mass.y) / mass.k }),
+      lage: o.hs3dLage || null, standbild: o.gefroren ? HSM.blickAus(drehHaus) : null,
+      rueckfall, rueckfallWeg,
+    });
+  } catch (e) { console.error('Haus 3D:', e); w = null; }
+  o.hs3d = w;
+  if (!w) rueckfall();
+}
+
 BAU.haus = (o, m, T) => {
   const K = T.knoten.haus;
-  heldRing(o, 'haus', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -82, f: 0.62 }, false);
+  hausLinks(o, m, K); // Szene (Rückfall: der große Ring), Leistung und „heute gesamt“
   const n = o.reihe;
-  n.push(wert(o, ebene, MIT.cx, MIT.cy - 30, m.werte.haupt, { gr: 92, ausr: 'mitte', breite: 300, fett: 800, schluessel: 'haupt', passe: 204 }));
-  n.push(wert(o, ebene, MIT.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
   // Aufteilung des ganzen Verbrauchs: groß die Summe, darunter ein Balken aus vier Teilen und die Teile mit Farbmarke
   const X = 572; const BW = 650; const BY = 236; const BH = 20;
   n.push(wert(o, ebene, X, 112, m.werte.gesamt, { gr: 60, schluessel: 'gesamt' }));
@@ -2330,6 +2404,7 @@ function baueAnsicht(o, m, T) {
   if (o.wb3d) { o.wb3dLage = o.wb3d.lage(); o.wb3d.ende(); o.wb3d = null; }
   if (o.nz3d) { o.nz3dLage = o.nz3d.lage(); o.nz3d.ende(); o.nz3d = null; }
   if (o.pv3d) { o.pv3dLage = o.pv3d.lage(); o.pv3d.ende(); o.pv3d = null; } // auch beim Wechsel zur Seite „Felder“
+  if (o.hs3d) { o.hs3dLage = o.hs3d.lage(); o.hs3d.ende(); o.hs3d = null; }
   ebene.textContent = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   Object.assign(o, { anims: [], umkehr: [], aus: [], verbergen: [], ausKopf: [], zuletzt: [], reihe: [], spaeter: [], felder: {}, schleifen: [] });
@@ -2406,6 +2481,7 @@ function auffrischen() {
   if (o.art === 'wallbox') { o.m = m; wbPruefe(); }
   if (o.art === 'netz' && o.nz3d) o.nz3d.setze(m.szene); // neue Werte: Rotor, Dampf, Leuchten und Lichtstücke
   if (o.art === 'pv' && o.pv3d) o.pv3d.setze(m.szene); // neue Werte: Zellen, Glanz, Lampe und Lichtstücke
+  if (o.art === 'haus' && o.hs3d) o.hs3d.setze(m.szene); // neue Werte: Fenster, Lampen und Lichtstücke
   if (o.art === 'schalten') {
     o.m = m;
     pruefeAusstehend();
@@ -2461,6 +2537,7 @@ function aufraeumen() {
   if (o.wb3d) { o.wb3d.ende(); o.wb3d = null; }
   if (o.nz3d) { o.nz3d.ende(); o.nz3d = null; }
   if (o.pv3d) { o.pv3d.ende(); o.pv3d = null; }
+  if (o.hs3d) { o.hs3d.ende(); o.hs3d = null; }
   for (const e of o.verbergen) e.style.visibility = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   uebersicht.style.visibility = '';
