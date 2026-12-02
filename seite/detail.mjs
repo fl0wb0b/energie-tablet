@@ -1,4 +1,4 @@
-// Detailansichten: Tippen auf einen Ring oder ein Auto öffnet dessen Ansicht (Aussehen und Bewegung nach dem
+// Detailansichten: Tippen auf einen Ring (in der Hausansicht: ein Ding) oder ein Auto öffnet dessen Ansicht (Aussehen und Bewegung nach dem
 // freigegebenen Entwurf). Das angetippte Element wächst an seinen Platz, die Übersicht tritt zurück, die Werte bauen
 // sich gestaffelt auf. Bewegt wird ausschließlich transform und opacity (Web Animations), keine Filter.
 // Eine offene Ansicht läuft mit: neue Stände ändern nur die Texte; ändert sich der Aufbau (Verlauf, Zustand …),
