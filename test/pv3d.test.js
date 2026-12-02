@@ -10,6 +10,7 @@ const path = require('node:path');
 const J = JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', 'pv_modell.json'), 'utf8')); // unverändert aus paket3d/modell.json
 const BIN = fs.readFileSync(path.join(__dirname, '..', 'seite', 'bild', 'pv', 'modell.bin'));
 const R = () => import('../seite/pv3dmodell.mjs');
+const { pruefeGebacken, pruefeDaten } = require('./hilfen_3d.js');
 const lies = (n) => fs.readFileSync(path.join(__dirname, '..', 'seite', n), 'utf8');
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', `${n}.json`), 'utf8'));
 const ohneKommentare = (t) => t.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -467,4 +468,48 @@ test('Lage: Szene und Zahlen der linken Spalte überdecken sich nicht; ohne Verl
   nah(K.ohne.x + FLAECHE.b * K.ohne.q / 2, 640, 1, 'mittig');
   assert.ok(Z.ohne.haupt[0] + 140 <= links, 'Leistung links der Szene');
   assert.equal(K.mit.x, FLAECHE.x); assert.equal(K.mit.q, 1);
+});
+
+// ---------- Gebackenes Licht (ao.bin je Ecke, Schattenbild der Scheibe)
+test('Gebackenes Licht: ao.bin hat je Ecke der modell.bin ein Byte (Scheibe und Wand frei), Schattenbild 512 × 512 Graustufen, Lage wie ao.json; Stärken in Grenzen', async () => {
+  const { MODELL: M, SCHATTEN: S } = await R();
+  pruefeDaten({ name: 'pv', M, S });
+  const P = await import('../seite/pv3d.mjs');
+  assert.ok(P.AO_K > 0.2 && P.AO_K < 0.8 && P.SCHATTEN_K > 0.1 && P.SCHATTEN_K < 0.8 && P.SCHATTEN_AB >= 0.8 && P.SCHATTEN_AB < 1);
+});
+
+test('Gebackenes Licht: Verdeckung geht mit, wenn die Sammelschienen herausfallen (aoFuer); gezeichnet mit ao.bin und Schattenbild, ohne eines davon wie bisher', async () => {
+  const RM = await R(); const M = RM.MODELL;
+  const P = await import('../seite/pv3d.mjs');
+  const ao = new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'seite', 'bild', 'pv', 'ao.bin')));
+  const buf = BIN.buffer.slice(BIN.byteOffset, BIN.byteOffset + BIN.length);
+  const v = P.vorbereiten(buf);
+  const a = P.aoFuer(v, ao);
+  assert.equal(a.length, v.fest.anzahl);
+  // dieselbe Ecke an derselben Stelle: Lage, Normale und Stoff der behaltenen Ecke gleich der Ecke der modell.bin, deren Wert sie trägt
+  let j = 0;
+  for (let i = 0; i < M.ecken.fest; i += 3) {
+    if (RM.istSchiene(dv, i)) continue;
+    for (let k = 0; k < 3; k++) {
+      assert.equal(a[j + k], ao[i + k]);
+      assert.deepEqual([...v.fest.daten.subarray((j + k) * 10, (j + k) * 10 + 10)], [...BIN.subarray((i + k) * 10, (i + k) * 10 + 10)]);
+    }
+    j += 3;
+  }
+  assert.equal(j, v.fest.anzahl);
+  await pruefeGebacken({ datei: 'pv3d.mjs', name: 'pv', extra: { szene: { staerke: 1 } }, mitSchatten: true, erwartet: (x) => [P.aoFuer(v, x)] });
+});
+
+test('Quelltext: gebackenes Licht der PV – Verdeckung vor Glas, Glanz und Lampe, nicht auf der Zellenfläche; Scheibe aus dem Schattenbild, sonst die Kästen; Standbild wartet', () => {
+  const w = ohneKommentare(lies('pv3d.mjs'));
+  assert.match(w, /if \(uGebacken > 0\.5 && glas < 0\.5\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  if \(glas > 0\.5\) \{/);
+  assert.match(w, /if \(uGebacken > 0\.5\) c \*= mix\(\$\{SCHATTEN_K\.toFixed\(3\)\}, 1\.0, smoothstep\(\$\{SCHATTEN_AB\.toFixed\(3\)\}, 1\.0, texture2D\(uSchatten, vec2\(\(vP\.x - /);
+  assert.match(w, /else \{\s*float w = kasten\(vP\.xy, vec2\(0\.8, -0\.34\)/);
+  assert.match(w, /st\.bAo = aoPuffer\(gl, aoFuer\(st\.v, g\.ao\)\);/);
+  assert.match(w, /const GB = gebacken\('pv', R\.MODELL\.bytes \/ R\.MODELL\.bytesJeEcke, true\);/);
+  assert.match(w, /Promise\.all\(\[ladeModell\(\), GB\.lade\(win\)\]\)\.then\(\(\[b, g\]\) => starte\(b, g\), \(\) => ende\(\)\);/);
+  assert.match(w, /GB\.sofort\(doc, a\.box, /);
+  const stelle = w.slice(w.indexOf('stelle(t) {'), w.indexOf('ende() { ende(); }'));
+  assert.match(stelle, /if \(tot \|\| !aktiv \|\| !a\.standbild\) return;\s*if \(!bereit\) \{ spaeter = t; return; \}/);
+  assert.doesNotMatch(w, /generateMipmap/);
 });
