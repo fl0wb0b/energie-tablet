@@ -5,7 +5,8 @@
 // wird sie ohne Bewegung neu gebaut. Stufen: voll = alles, ruhig = Öffnen und Fluss, ohne Schmuck-Schleifen,
 // aus = Ansicht erscheint ohne Bewegung.
 // Für Standbilder (nur zusammen mit ?vorlage=, also nur mit VORLAGEN=1): ?zeige=<art>[,<art>] öffnet beim Laden;
-// mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s.
+// mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s;
+// &dreh=<gier>,<nick> (Grad) stellt den Blickwinkel der Ansicht „Wärmepumpe“.
 import { FARBE, tempFarbe, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
 import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, WALLBOX, wallboxSymbol } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
@@ -14,6 +15,8 @@ import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaec
 import * as Z from './detailzusatz.mjs'; // Ansichten „Räume“ und „Abfall“ (eigene Datei)
 import * as PM from './pvmodell.mjs'; // Ansicht „PV“, Seite „Felder“ (Rechnen, Texte, Farben)
 import { RINGLAGE, ZEILENABSTAND, wortImRing } from './ringtext.mjs';
+import * as WP3D from './wp3d.mjs'; // Ansicht „Wärmepumpe“ in echtem 3D (eigene Bildschleife dort)
+import { drehAus } from './wp3dmodell.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -83,6 +86,7 @@ const hellAusstehend = new Map(); // dimmbare Lichter: gewünschte Helligkeit je
 const hellTimer = new Map();
 let schaltTakt = 0;
 let probe = null; // nur Standbilder: {unterwegs: {name, ms}, bestaetigt: {name, ms}}
+let dreh = null; // nur Standbilder: Blickwinkel der Ansicht „Wärmepumpe“ [gier, nick] in rad
 // Wallbox: gewünschter Modus bzw. Ladeziel je „<Ladepunkt>|modus“ / „…|ziel“ {ziel, seit}, „nicht geschaltet“ bis, Zeitgeber für das Ladeziel
 const wbWunsch = new Map();
 const wbFehl = new Map();
@@ -127,6 +131,7 @@ export function setzeStufe(st) {
     const erlaubt = st === 'voll' || (st === 'ruhig' && x.art === 'fluss');
     if (!erlaubt) { x.a.cancel(); x.a = null; if (x.ruhend) x.ruhend(); else x.el.style.opacity = '0'; }
   }
+  if (offen.wp3d) offen.wp3d.stufe();
 }
 
 // Ohne Bewegung zurück zur Übersicht (Bildschirm aus)
@@ -144,6 +149,7 @@ export function start(erlaubt) {
     // Standbilder des Bereichs „Schalten“: &unterwegs=<Name>@<s> bzw. &bestaetigt=<Name>@<s> (nur mit Vorlage und #t)
     const pr = (k) => { const m = /^(.{1,40})@([0-9.]{1,6})$/.exec(P.get(k) || ''); return m ? { name: m[1], ms: parseFloat(m[2]) * 1000 } : null; };
     probe = { unterwegs: pr('unterwegs'), bestaetigt: pr('bestaetigt') };
+    dreh = drehAus(P.get('dreh'));
     if (stand) standbild(liste, festT);
     return;
   }
@@ -175,6 +181,7 @@ function standbild(liste, t) {
   const o = oeffne(w.art, w.arg, true);
   if (!o) return;
   stelle(o.anims, (lokal - auf) * 1000);
+  if (o.wp3d) o.wp3d.stelle(lokal - auf);
   if (ablauf && lokal >= ZU_S) {
     const zuA = schliesse(true);
     const ms = (lokal - ZU_S) * 1000;
@@ -1153,11 +1160,12 @@ BAU.haus = (o, m, T) => {
   return { ursprung: K };
 };
 
-// ---------- Wärmepumpe: gerendertes Anlagenbild (Außengerät, Vorlauf, Rücklauf, Heizkörper) mit den Zahlen daran.
-// Das Bild wächst aus dem Ring der Übersicht (das Außengerät beginnt genau dort, wo der Ring stand) und läuft beim Schließen
-// zurück; der Ring der Übersicht ist so lange verborgen. Läuft der Verdichter, dreht der Lüfter (Bildblatt aus zwölf Bildern,
-// per translateX in zwölf Stufen) und laufen Lichtpunkte durch die Rohre; steht er oder ruht die Bewegung, zeigt das Bild
-// darunter den stehenden Lüfter. Alle Texte stehen in einer SVG-Ebene in den Maßen der Entwurfsfläche (wie im Probebild).
+// ---------- Wärmepumpe: die Anlage (Außengerät, Vorlauf, Rücklauf, Heizkörper) in echtem 3D (wp3d.mjs), mit dem Finger frei
+// drehbar, mit den Zahlen daran; die Ausgangslage deckt sich mit dem früheren gerenderten Bild. Der Kasten wächst aus dem Ring
+// der Übersicht (das Außengerät beginnt genau dort, wo der Ring stand) und läuft beim Schließen zurück; der Ring der Übersicht
+// ist so lange verborgen. Rückfall ohne WebGL: das gerenderte Bild; läuft der Verdichter, dreht dort der Lüfter (Bildblatt aus
+// zwölf Bildern, per translateX in zwölf Stufen) und laufen Lichtpunkte durch die Rohre. Alle Texte stehen in einer SVG-Ebene
+// in den Maßen der Entwurfsfläche (wie im Probebild); die Blöcke an der Anlage folgen im 3D ihren Ankerpunkten.
 const WA = WP_ANLAGE;
 const WF = WA.lage.breite / WA.bild.breite; // Bildpixel → Bühne
 const WP_LEICHT = '#6e6e6e';
@@ -1228,16 +1236,11 @@ function wpPunkte(o, box, von, bis, art, delay) {
     () => { d.style.opacity = '0'; });
   }
 }
-BAU.wp = (o, m, T) => {
-  const K = T.knoten.wp;
+// Rückfall (kein WebGL, Modell fehlt, Kontext verloren; auch bis das Modell geladen ist): das gerenderte Bild in eigener Ebene
+function wpBild(o, box, m) {
   const BH = WA.bild.hoehe * WF;
-  // weicher heller Bodenschein unter Gerät und Heizkörper
-  for (const [cx, cy, rx, ry] of [[225, 528, 200, 34], [1060, 524, 170, 26]]) {
-    const sch = lage(h('div', 'd-schatten', ebene), cx - rx, cy - ry, 2 * rx, 2 * ry);
-    blendeEin(o, sch, 380, 500);
-  }
-  const box = lage(h('div', 'd-held d-anlage inhalt', ebene), WA.lage.x, WA.lage.y, WA.lage.breite, BH);
-  const img = lage(h('img', '', box), 0, 0, WA.lage.breite, BH);
+  const eb = lage(h('div', 'd-wpbild', box), 0, 0, WA.lage.breite, BH);
+  const img = lage(h('img', '', eb), 0, 0, WA.lage.breite, BH);
   img.alt = '';
   img.draggable = false;
   img.src = m.bild === 'laeuft' ? '/bild/wp/anlage.webp' : '/bild/wp/anlage_aus.webp';
@@ -1245,7 +1248,7 @@ BAU.wp = (o, m, T) => {
     // Lüfter: Fenster über dem Lüfterfeld, darin das Bildblatt; steht er, ist das Fenster unsichtbar (darunter Bild 0)
     const L = WA.luefter;
     const fw = L.breite * WF;
-    const fenster = lage(h('div', 'd-luefter', box), L.x * WF, L.y * WF, fw, L.hoehe * WF);
+    const fenster = lage(h('div', 'd-luefter', eb), L.x * WF, L.y * WF, fw, L.hoehe * WF);
     const blatt = lage(h('img', '', fenster), 0, 0, fw * L.bilder, L.hoehe * WF);
     blatt.alt = '';
     blatt.draggable = false;
@@ -1253,9 +1256,23 @@ BAU.wp = (o, m, T) => {
     schleife(o, blatt, [{ transform: 'translateX(0px)' }, { transform: `translateX(${(-fw * L.bilder).toFixed(1)}px)` }],
       { duration: WP_LUEFTER_MS, easing: `steps(${L.bilder})` }, 'deko', () => { fenster.style.opacity = '0'; });
     // Lichtpunkte: Vorlauf vom Gerät zum Heizkörper, Rücklauf zurück
-    wpPunkte(o, box, WA.vorlauf.von, WA.vorlauf.bis, 'vl', 800);
-    wpPunkte(o, box, WA.ruecklauf.bis, WA.ruecklauf.von, 'rl', 800);
+    wpPunkte(o, eb, WA.vorlauf.von, WA.vorlauf.bis, 'vl', 800);
+    wpPunkte(o, eb, WA.ruecklauf.bis, WA.ruecklauf.von, 'rl', 800);
   }
+  return eb;
+}
+BAU.wp = (o, m, T) => {
+  const K = T.knoten.wp;
+  const BH = WA.bild.hoehe * WF;
+  // weicher heller Bodenschein unter Gerät und Heizkörper (zum Bild; das 3D zeichnet seinen eigenen)
+  const schatten = [];
+  for (const [cx, cy, rx, ry] of [[225, 528, 200, 34], [1060, 524, 170, 26]]) {
+    const sch = lage(h('div', 'd-schatten', ebene), cx - rx, cy - ry, 2 * rx, 2 * ry);
+    blendeEin(o, sch, 380, 500);
+    sch.style.visibility = 'hidden';
+    schatten.push(sch);
+  }
+  const box = lage(h('div', 'd-held d-anlage inhalt', ebene), WA.lage.x, WA.lage.y, WA.lage.breite, BH);
   // aus dem Ring der Übersicht: das Außengerät beginnt in dessen Mitte und in etwa dessen Größe
   const [gx, gy, gw, gh] = WA.geraet;
   const mx = (gx + gw / 2) * WF; const my = (gy + gh / 2) * WF;
@@ -1269,16 +1286,21 @@ BAU.wp = (o, m, T) => {
   const strich = lage(h('div', 'd-strich', ebene), 40, 607, 1200);
   o.aus.push(strich);
   blendeEin(o, strich, 420, 400);
-  // Texte: eine SVG-Ebene über der ganzen Fläche; nur die Texte nehmen Berührung an (wie die Werte anderer Ansichten)
+  // Texte: eine SVG-Ebene über der ganzen Fläche; nur die Texte nehmen Berührung an (wie die Werte anderer Ansichten).
+  // Blöcke an der Anlage stecken in einer eigenen äußeren Gruppe: sie wandert mit dem Blickwinkel (die innere bewegt das Erscheinen)
   const sv = s('svg', { viewBox: '0 0 1280 800', width: 1280, height: 800, class: 'd-wptext' }, ebene);
   lage(sv, 0, 0);
   const t = wpTexte(m);
   o.wpTexte = {};
-  const gruppe = (schl) => {
-    const g = s('g', { class: 'inhalt' }, sv);
+  const wandert = {};
+  const gruppe = (schl, anker) => {
+    // schwarzer Rand unter der Schrift (paint-order): lesbar, wenn der Block beim Drehen über der Anlage liegt
+    const aussen = anker ? s('g', { stroke: '#000', 'stroke-width': 5, 'stroke-linejoin': 'round', 'paint-order': 'stroke' }, sv) : sv;
+    if (anker) wandert[anker] = aussen;
+    const g = s('g', { class: 'inhalt' }, aussen);
     for (const k of schl) {
-      const [x, y, anker, teile] = t[k];
-      const el = s('text', { x, y, 'text-anchor': anker }, g);
+      const [x, y, ausr, teile] = t[k];
+      const el = s('text', { x, y, 'text-anchor': ausr }, g);
       wpSetze(el, teile);
       o.wpTexte[k] = el;
     }
@@ -1286,13 +1308,42 @@ BAU.wp = (o, m, T) => {
     return g;
   };
   gruppe(['satz', 'zeile']);
-  gruppe(['vorlauf', 'vorlaufName', 'soll']);
-  gruppe(['cop', 'waerme']);
-  gruppe(['ruecklauf', 'ruecklaufName', 'durchfluss']);
-  const gs = gruppe(['strom']);
+  gruppe(['vorlauf', 'vorlaufName', 'soll'], 'tv');
+  gruppe(['cop', 'waerme'], 'tm');
+  gruppe(['ruecklauf', 'ruecklaufName', 'durchfluss'], 'tr');
+  const gs = gruppe(['strom'], 'ts');
   s('path', { d: 'M92,552 L82,567 L90,567 L86,581 L100,564 L92,564 Z', fill: ORANGE }, gs);
-  gruppe(['heizstab']);
+  gruppe(['heizstab'], 'hk');
   m.felder.forEach((k, i) => gruppe([`u${i}`, `u${i}name`]));
+
+  // Anlage: echtes 3D, sonst (und bis es bereit ist) das gerenderte Bild mit Bildblatt und Lichtpunkten
+  let bildEbene = null;
+  let bildSchleifen = [];
+  const rueckfall = () => {
+    if (bildEbene) return;
+    const vorher = o.schleifen.length;
+    bildEbene = wpBild(o, box, m);
+    bildSchleifen = o.schleifen.slice(vorher);
+    for (const x of schatten) x.style.visibility = '';
+  };
+  const rueckfallWeg = () => {
+    for (const x of bildSchleifen) if (x.a) { x.a.cancel(); x.a = null; }
+    bildSchleifen = [];
+    if (bildEbene) { bildEbene.remove(); bildEbene = null; }
+    for (const x of schatten) x.style.visibility = 'hidden';
+  };
+  let w = null;
+  try {
+    w = WP3D.erzeuge({
+      doc: document, win: window, box, ebene, texte: wandert, an: m.bild === 'laeuft', bewegt: m.bewegt,
+      stufe: () => stufe, darf: () => offen === o && o.bereit && !o.zu, massstab: () => mass.k,
+      punkt: (e) => ({ x: (e.clientX - mass.x) / mass.k, y: (e.clientY - mass.y) / mass.k }),
+      lage: o.wp3dLage || null, standbild: o.gefroren ? { gier: dreh ? dreh[0] : 0, nick: dreh ? dreh[1] : 0 } : null,
+      rueckfall, rueckfallWeg,
+    });
+  } catch (e) { console.error('Wärmepumpe 3D:', e); w = null; }
+  o.wp3d = w;
+  if (!w) rueckfall();
   return { ursprung: { x: K.x, y: K.y } };
 };
 
@@ -2048,6 +2099,7 @@ function kopfzeile(o, titel) {
 
 // Baut eine Ansicht in die Ebene; still = ohne Bewegung (Stufe aus oder Neubau beim Mitlaufen)
 function baueAnsicht(o, m, T) {
+  if (o.wp3d) { o.wp3dLage = o.wp3d.lage(); o.wp3d.ende(); o.wp3d = null; } // Neubau: Blickwinkel bleibt
   ebene.textContent = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   Object.assign(o, { anims: [], umkehr: [], aus: [], verbergen: [], ausKopf: [], zuletzt: [], reihe: [], spaeter: [], felder: {}, schleifen: [] });
@@ -2173,6 +2225,7 @@ function aufraeumen() {
   for (const x of o.anims) x.cancel();
   for (const x of o.schleifen) if (x.a) x.a.cancel();
   for (const x of o.zuAnims || []) x.cancel();
+  if (o.wp3d) { o.wp3d.ende(); o.wp3d = null; } // 3D: Bildschleife aus, Puffer und Kontext frei
   for (const e of o.verbergen) e.style.visibility = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   uebersicht.style.visibility = '';

@@ -13,6 +13,9 @@
 #         ka: Symbol „Klingel aus“ in der Kopfleiste, ka_*.png;
 #         wp: Ansicht „Wärmepumpe“ mit Anlagenbild (Vorlagen stand_wp_*: läuft, steht, taut ab, Störung, Heizstab an, Werte alt,
 #         WP-App fehlt; läuft auch mit 768 × 480, zu zwei Zeiten und beim Öffnen), wp_*.png; wpfilm: wp_laeuft.mp4, 5 s laufend)
+#         wp3d: Ansicht „Wärmepumpe“ in 3D (Ausgangslage 1280 × 800 und 768 × 480, vier gedrehte Ansichten über &dreh=<gier>,<nick>,
+#         steht, taut ab, zwei Zeiten, Öffnen und Schließen, Rückfall mit abgeschaltetem WebGL), w3_*.png; wp3dfilm: w3_flug.mp4, Kameraflug 9 s mit 30 Bildern je Sekunde
+#         (Ausgabe mit AUSGABE=<Ordner>)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
 set -u
@@ -159,6 +162,53 @@ wpfilm() {
   echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
   ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
     -c:v libx264 -crf 18 -movflags +faststart "$AUS/wp_laeuft.mp4" && ls -l "$AUS/wp_laeuft.mp4"
+}
+
+# Ansicht „Wärmepumpe“ in 3D, w3_*.png
+wp3d() {
+  local W="/?vorlage=stand_wp"
+  bild "$AUS/w3_laeuft.png" "${W}_laeuft&zeige=wp#t=4" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/w3_laeuft_768.png" "${W}_laeuft&zeige=wp#t=4" 1 & b1=$!
+  bild "$AUS/w3_laeuft_t2.png" "${W}_laeuft&zeige=wp#t=5.37" 2 & b2=$!
+  bild "$AUS/w3_steht.png" "${W}_steht&zeige=wp#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/w3_rechts.png" "${W}_laeuft&zeige=wp&dreh=55,12#t=4" 0 & b0=$!
+  bild "$AUS/w3_links.png" "${W}_laeuft&zeige=wp&dreh=-60,12#t=4" 1 & b1=$!
+  bild "$AUS/w3_hinten.png" "${W}_laeuft&zeige=wp&dreh=180,8#t=4" 2 & b2=$!
+  bild "$AUS/w3_oben.png" "${W}_laeuft&zeige=wp&dreh=0,72#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/w3_abtauen.png" "${W}_abtauen&zeige=wp#t=4" 0 & b0=$!
+  bild "$AUS/w3_oeffnen.png" "${W}_laeuft&zeige=wp&ablauf=1#t=0.8" 1 & b1=$!
+  bild "$AUS/w3_schliessen.png" "${W}_laeuft&zeige=wp&ablauf=1#t=3.25" 2 & b2=$!
+  bild "$AUS/w3_hinten_links.png" "${W}_laeuft&zeige=wp&dreh=-135,20#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  # Rückfall: eigenes Profil mit abgeschaltetem WebGL (das gerenderte Bild mit Bildblatt und Lichtpunkten)
+  for n in 8 9; do mkdir -p "$TMP/ffprofil$n"; echo 'user_pref("webgl.disabled", true);' > "$TMP/ffprofil$n/user.js"; done
+  bild "$AUS/w3_rueckfall.png" "${W}_laeuft&zeige=wp#t=4" 9 & b0=$!
+  FENSTER=768,480 bild "$AUS/w3_rueckfall_768.png" "${W}_laeuft&zeige=wp#t=4" 8 & b1=$!
+  wait $b0 $b1
+  ls -l "$AUS"/w3_*.png
+}
+
+# Kameraflug wie in der Probe (gl.html): kurz nach rechts, einmal ganz herum, dabei hinauf und wieder herab; Lüfter läuft (ab 4 s)
+wp3dfilm() {
+  local FPS=30 N=270 D="$TMP/wp3dfilm"
+  mkdir -p "$D"
+  arbeiter() {
+    local n="$1" i t g k
+    for ((i=n; i<N; i+=4)); do
+      read -r t g k < <(awk -v i="$i" -v f="$FPS" 'function gl(x){return x*x*(3-2*x)} function zw(a,b){x=(t9-a)/(b-a); if(x<0)x=0; if(x>1)x=1; return gl(x)}
+        BEGIN{pi=atan2(0,-1); T=i/f; t9=T/9; if(t9>1)t9=1;
+        g=(-0.45*sin(pi*zw(0.03,0.22))+2*pi*zw(0.26,0.86))*180/pi; k=0.42*sin(pi*zw(0.12,0.92))*180/pi;
+        printf "%.4f %.3f %.3f", 4+T, g, k}')
+      bild "$D/f_$(printf %03d "$i").png" "/?vorlage=stand_wp_laeuft&zeige=wp&dreh=$g,$k#t=$t" "$n"
+    done
+  }
+  arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
+  wait $a0 $a1 $a2 $a3
+  echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/w3_flug.mp4" && ls -l "$AUS/w3_flug.mp4"
 }
 
 V="vorlage=stand_detail"
@@ -361,6 +411,8 @@ case "${1:-alles}" in
   ka) sleep 4; ka ;;
   wp) sleep 4; wp ;;
   wpfilm) sleep 4; wpfilm ;;
+  wp3d) sleep 4; wp3d ;;
+  wp3dfilm) sleep 4; wp3dfilm ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;
@@ -369,6 +421,6 @@ case "${1:-alles}" in
   schfilm) schfilm ;;
   bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2
