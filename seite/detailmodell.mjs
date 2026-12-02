@@ -138,8 +138,16 @@ function speicher(stand, d) {
       ...zw,
     },
     verlauf: v,
+    // 3D-Szene (seite/speicher3d.mjs): Ladestand 0–1, Fluss wie der Bogen, Stärke = Betrag der Leistung je 15 kW; gehört nicht zur Form
+    szene: {
+      stand: soc === null ? null : Math.max(0, Math.min(1, soc / 100)),
+      fluss: laedt ? 'laedt' : entlaedt ? 'entlaedt' : w === null ? null : 'ruht',
+      staerke: w === null ? null : Math.min(1, Math.abs(w) / SPEICHER_SPITZE_W),
+    },
   };
 }
+// Bezug der Stärke in der 3D-Szene des Speichers (Lichtstücke auf den Kabeln): 15 kW wie bei der Ansicht „Haus“
+export const SPEICHER_SPITZE_W = 15000;
 
 // ---------- Wärmepumpe: Anlagenbild (Außengerät, Vorlauf, Rücklauf, Heizkörper) mit Zahlen daran
 // Maße in Pixeln des Bildes (seite/bild/wp, aus anlage.json des Bildpakets; ein Test vergleicht); in der Ansicht liegt das Bild

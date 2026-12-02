@@ -6,7 +6,8 @@
 // aus = Ansicht erscheint ohne Bewegung.
 // Für Standbilder (nur zusammen mit ?vorlage=, also nur mit VORLAGEN=1): ?zeige=<art>[,<art>] öffnet beim Laden;
 // mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s;
-// &dreh=<gier>,<nick> (Grad) stellt den Blickwinkel der Ansichten „Wärmepumpe“, „Wallbox“, „Netz“ und „PV“ (Seite „Verlauf“).
+// &dreh=<gier>,<nick> (Grad) stellt den Blickwinkel der Ansichten „Wärmepumpe“, „Wallbox“, „Netz“, „PV“ (Seite „Verlauf“), „Haus“
+// und „Speicher“.
 import { FARBE, tempFarbe, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
 import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, WALLBOX, wallboxSymbol } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
@@ -25,6 +26,8 @@ import * as PV3D from './pv3d.mjs'; // Ansicht „PV“, Seite „Verlauf“, in
 import * as PVM from './pv3dmodell.mjs';
 import * as HS3D from './haus3d.mjs'; // Ansicht „Haus“ in echtem 3D (eigene Bildschleife dort)
 import * as HSM from './haus3dmodell.mjs';
+import * as SP3D from './speicher3d.mjs'; // Ansicht „Speicher“ in echtem 3D (eigene Bildschleife dort)
+import * as SPM from './speicher3dmodell.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -99,6 +102,7 @@ let drehWb = null; // nur Standbilder: &dreh= für die Ansicht „Wallbox“ (ei
 let drehNz = null; // nur Standbilder: &dreh= für die Ansicht „Netz“ (eigene Grenzen, gelesen in netz3dmodell.mjs)
 let drehPv = null; // nur Standbilder: &dreh= für die Ansicht „PV“ (eigene Grenzen, gelesen in pv3dmodell.mjs)
 let drehHaus = null; // nur Standbilder: &dreh= für die Ansicht „Haus“ (eigene Grenzen, gelesen in haus3dmodell.mjs)
+let drehSp = null; // nur Standbilder: &dreh= für die Ansicht „Speicher“ (eigene Grenzen, gelesen in speicher3dmodell.mjs)
 // Wallbox: gewünschter Modus bzw. Ladeziel je „<Ladepunkt>|modus“ / „…|ziel“ {ziel, seit}, „nicht geschaltet“ bis, Zeitgeber für das Ladeziel
 const wbWunsch = new Map();
 const wbFehl = new Map();
@@ -148,6 +152,7 @@ export function setzeStufe(st) {
   if (offen.nz3d) offen.nz3d.stufe();
   if (offen.pv3d) offen.pv3d.stufe();
   if (offen.hs3d) offen.hs3d.stufe();
+  if (offen.sp3d) offen.sp3d.stufe();
 }
 
 // Ohne Bewegung zurück zur Übersicht (Bildschirm aus)
@@ -170,6 +175,7 @@ export function start(erlaubt) {
     drehNz = P.get('dreh');
     drehPv = P.get('dreh');
     drehHaus = P.get('dreh');
+    drehSp = P.get('dreh');
     if (stand) standbild(liste, festT);
     return;
   }
@@ -206,6 +212,7 @@ function standbild(liste, t) {
   if (o.nz3d) o.nz3d.stelle(lokal - auf);
   if (o.pv3d) o.pv3d.stelle(lokal - auf);
   if (o.hs3d) o.hs3d.stelle(lokal - auf);
+  if (o.sp3d) o.sp3d.stelle(lokal - auf);
   if (ablauf && lokal >= ZU_S) {
     const zuA = schliesse(true);
     const ms = (lokal - ZU_S) * 1000;
@@ -666,17 +673,17 @@ const BAU = {};
 BAU.speicher = (o, m, T) => {
   const K = T.knoten.akku;
   const L = m.verlauf ? MIT : OHNE;
-  heldRing(o, 'akku', K, L.cx, L.cy, L.R, m.ring, { dy: -82, f: 0.62 }, true);
-  if (m.bogen) bogen(o, L.cx, L.cy, L.R, 14, m.bogen.farbe, m.bogen.anteil, 420, 1150);
   const n = o.reihe;
-  n.push(wert(o, ebene, L.cx, L.cy - 38, m.werte.haupt, { gr: 104, ausr: 'mitte', breite: 260, fett: 800, schluessel: 'haupt', passe: 204 }));
   // Mit Zellspannungen: die obere Reihe rückt hoch, darunter eine zweite, kleinere Reihe in denselben Spalten
   const Z = m.zellen;
   const ZELLEN = ['zelleMin', 'zelleMax', 'abstand', 'spannung'];
+  // mit Verlauf: Inhalt, Leistung und die beiden ersten Zellwerte wechseln mit der Szene ihren Platz (spLinks setzt sie)
+  const links = [];
   if (m.verlauf) {
     const y = Z ? 584 : 636;
-    n.push(wert(o, ebene, 160, y, m.werte.inhalt, { ausr: 'mitte', breite: 210, schluessel: 'inhalt' }));
-    n.push(wert(o, ebene, 362, y, m.werte.leistung, { ausr: 'mitte', breite: 180, schluessel: 'leistung' }));
+    links.push(wert(o, ebene, 160, y, m.werte.inhalt, { ausr: 'mitte', breite: 210, schluessel: 'inhalt' }));
+    links.push(wert(o, ebene, 362, y, m.werte.leistung, { ausr: 'mitte', breite: 180, schluessel: 'leistung' }));
+    n.push(...links);
     verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 338 });
     n.push(wert(o, ebene, 572, y, m.werte.geladen, { schluessel: 'geladen' }));
     n.push(wert(o, ebene, 836, y, m.werte.entladen, { schluessel: 'entladen' }));
@@ -684,7 +691,9 @@ BAU.speicher = (o, m, T) => {
       const lage4 = [[160, 'mitte', 210], [362, 'mitte', 180], [572, 'links'], [836, 'links']];
       ZELLEN.forEach((k, i) => {
         const [x, ausr, breite] = lage4[i];
-        n.push(wert(o, ebene, x, 680, m.werte[k], { gr: 34, ausr, breite, schluessel: k }));
+        const b = wert(o, ebene, x, 680, m.werte[k], { gr: 34, ausr, breite, schluessel: k });
+        n.push(b);
+        if (i < 2) links.push(b);
       });
     }
   } else {
@@ -697,8 +706,100 @@ BAU.speicher = (o, m, T) => {
       });
     }
   }
+  spLinks(o, m, K, L, links); // Szene (Rückfall: der große Ring mit Bogen) und Ladestand
   return { ursprung: K };
 };
+
+// Speicher links: ein Batteriemodul in 3D (speicher3d.mjs), mit dem Finger frei drehbar; die Ladestandsanzeige leuchtet bis zum
+// Ladestand in der Farbe des Bogens, Schimmer und Lichtstücke auf den Kabeln aus m.szene (Ladestand, Fluss, Stärke). Die Szene wächst
+// aus dem Ring der Übersicht. Mit Verlauf steht sie in der linken Spalte, darunter nebeneinander Ladestand, Inhalt und Leistung (wie
+// Leistung und „heute“ in den Ansichten „Haus“, „Wallbox“ und „PV“), auf der Höhe von „heute geladen/entladen“ rechts; mit
+// Zellwerten ist die Szene etwas kleiner, die Reihe sitzt höher und die beiden ersten Zellwerte stehen unter Inhalt und Leistung. Ohne
+// Verlauf steht die Szene etwas kleiner in der Mitte, der Ladestand links daneben, die Zeilen darunter wie bisher (wie in den
+// Ansichten „Netz“ und „PV“). Rückfall ohne WebGL, ohne Modell oder bei verlorenem Kontext (auch, bis das Modell geladen ist): der
+// große Ring mit Bogen wie bisher, die Zahlen dann an ihren bisherigen Plätzen.
+const SP_KASTEN = { mit: { x: 0, q: 1 }, zellen: { x: 16, q: 0.94 }, ohne: { x: 410, q: 0.85 } }; // Lage und Maßstab des Kastens (Fläche 540 × 504 ab y 96)
+const SP_ZAHLEN = {
+  mit: { haupt: [88, 622], inhalt: [280, 636], leistung: [460, 636] },
+  zellen: { haupt: [88, 570], inhalt: [280, 584], leistung: [460, 584], zelleMin: [280, 680], zelleMax: [460, 680] },
+  ohne: { haupt: [190, 262] },
+};
+function spLinks(o, m, K, L, links) {
+  const F = SPM.FLAECHE;
+  const art = !m.verlauf ? 'ohne' : m.zellen ? 'zellen' : 'mit';
+  const { x: bx, q } = SP_KASTEN[art];
+  const box = lage(h('div', 'd-held d-anlage inhalt', ebene), bx, F.y, F.b, F.h);
+  ebene.insertBefore(box, ebene.firstChild); // unter den Zahlen
+  // aus dem Ring der Übersicht: die Szene beginnt in dessen Mitte und in etwa dessen Größe
+  const s0 = (1.3 * ORT.r) / SPM.HEIM.hoehe;
+  const mx = SPM.HEIM.mitte[0] - F.x; const my = SPM.HEIM.mitte[1] - F.y;
+  const tx = K.x - bx - mx * s0; const ty = K.y - F.y - my * s0;
+  umkehrbar(o, box, [{ transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${s0.toFixed(4)})`, opacity: 0.4 }, { opacity: 1, offset: 0.3 },
+    { transform: `translate(0px, 0px) scale(${q})`, opacity: 1 }], { duration: 740, easing: RAUS });
+  o.verbergen.push(...K.ring);
+  const n = o.reihe;
+  // Ladestand: unter bzw. neben der Szene kleiner, im Ring wie bisher; eigener Kasten, damit der Rückfall den Block tauschen kann
+  // (erscheint wie bisher als erster Wert)
+  const hk = lage(h('div', '', ebene), 0, 0);
+  n.unshift(hk);
+  const haupt = (imRing) => {
+    while (hk.firstChild) hk.removeChild(hk.firstChild);
+    if (imRing) wert(o, hk, L.cx, L.cy - 38, m.werte.haupt, { gr: 104, ausr: 'mitte', breite: 260, fett: 800, schluessel: 'haupt', passe: 204 });
+    else {
+      const [x, y] = SP_ZAHLEN[art].haupt;
+      wert(o, hk, x, y, m.werte.haupt, { gr: 62, ausr: 'mitte', breite: 170, fett: 800, schluessel: 'haupt', passe: 160 });
+    }
+  };
+  // Inhalt, Leistung und die beiden ersten Zellwerte (nur mit Verlauf): in der Szene an SP_ZAHLEN, im Ring an ihren bisherigen Plätzen
+  const bisher = links.map((b) => [b.style.left, b.style.top]);
+  const zahlen = (imRing) => {
+    haupt(imRing);
+    if (art === 'ohne') return;
+    const z = SP_ZAHLEN[art];
+    links.forEach((b, i) => {
+      if (imRing) { [b.style.left, b.style.top] = bisher[i]; return; }
+      const [x, y] = z[['inhalt', 'leistung', 'zelleMin', 'zelleMax'][i]];
+      b.style.left = `${x - parseFloat(b.style.width) / 2}px`; b.style.top = `${y}px`;
+    });
+  };
+  zahlen(false);
+  // Rückfall: der Ring mit Bogen wie bisher (vor den Zahlen eingefügt); kommt er nach dem Öffnen, steht er ohne Flug
+  let ring = null; let ringBogen = null; let ringSchleifen = [];
+  const rueckfall = () => {
+    if (ring) return;
+    const vorher = o.schleifen.length; const still = o.still;
+    if (o.bereit) o.still = true;
+    try {
+      ring = heldRing(o, 'akku', K, L.cx, L.cy, L.R, m.ring, { dy: -82, f: 0.62 }, true);
+      if (m.bogen) ringBogen = bogen(o, L.cx, L.cy, L.R, 14, m.bogen.farbe, m.bogen.anteil, 420, 1150);
+    } finally { o.still = still; }
+    ebene.insertBefore(ring, box);
+    if (ringBogen) ebene.insertBefore(ringBogen, box);
+    ringSchleifen = o.schleifen.slice(vorher);
+    box.style.visibility = 'hidden';
+    zahlen(true);
+  };
+  const rueckfallWeg = () => {
+    for (const x of ringSchleifen) if (x.a) { x.a.cancel(); x.a = null; }
+    ringSchleifen = [];
+    if (ring) { ring.remove(); ring = null; }
+    if (ringBogen) { ringBogen.remove(); ringBogen = null; }
+    box.style.visibility = '';
+    zahlen(false);
+  };
+  let w = null;
+  try {
+    w = SP3D.erzeuge({
+      doc: document, win: window, box, ebene, szene: m.szene,
+      stufe: () => stufe, darf: () => offen === o && o.bereit && !o.zu, massstab: () => mass.k,
+      punkt: (e) => ({ x: ((e.clientX - mass.x) / mass.k - bx) / q + F.x, y: ((e.clientY - mass.y) / mass.k - F.y) / q + F.y }),
+      lage: o.sp3dLage || null, standbild: o.gefroren ? SPM.blickAus(drehSp) : null,
+      rueckfall, rueckfallWeg,
+    });
+  } catch (e) { console.error('Speicher 3D:', e); w = null; }
+  o.sp3d = w;
+  if (!w) rueckfall();
+}
 
 BAU.pv = (o, m, T) => {
   const K = T.knoten.pv;
@@ -2405,6 +2506,7 @@ function baueAnsicht(o, m, T) {
   if (o.nz3d) { o.nz3dLage = o.nz3d.lage(); o.nz3d.ende(); o.nz3d = null; }
   if (o.pv3d) { o.pv3dLage = o.pv3d.lage(); o.pv3d.ende(); o.pv3d = null; } // auch beim Wechsel zur Seite „Felder“
   if (o.hs3d) { o.hs3dLage = o.hs3d.lage(); o.hs3d.ende(); o.hs3d = null; }
+  if (o.sp3d) { o.sp3dLage = o.sp3d.lage(); o.sp3d.ende(); o.sp3d = null; }
   ebene.textContent = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   Object.assign(o, { anims: [], umkehr: [], aus: [], verbergen: [], ausKopf: [], zuletzt: [], reihe: [], spaeter: [], felder: {}, schleifen: [] });
@@ -2482,6 +2584,7 @@ function auffrischen() {
   if (o.art === 'netz' && o.nz3d) o.nz3d.setze(m.szene); // neue Werte: Rotor, Dampf, Leuchten und Lichtstücke
   if (o.art === 'pv' && o.pv3d) o.pv3d.setze(m.szene); // neue Werte: Zellen, Glanz, Lampe und Lichtstücke
   if (o.art === 'haus' && o.hs3d) o.hs3d.setze(m.szene); // neue Werte: Fenster, Lampen und Lichtstücke
+  if (o.art === 'speicher' && o.sp3d) o.sp3d.setze(m.szene); // neue Werte: Stärke der Lichtstücke (Stand und Fluss ändern die Form)
   if (o.art === 'schalten') {
     o.m = m;
     pruefeAusstehend();
@@ -2538,6 +2641,7 @@ function aufraeumen() {
   if (o.nz3d) { o.nz3d.ende(); o.nz3d = null; }
   if (o.pv3d) { o.pv3d.ende(); o.pv3d = null; }
   if (o.hs3d) { o.hs3d.ende(); o.hs3d = null; }
+  if (o.sp3d) { o.sp3d.ende(); o.sp3d = null; }
   for (const e of o.verbergen) e.style.visibility = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   uebersicht.style.visibility = '';

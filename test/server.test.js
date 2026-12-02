@@ -99,6 +99,14 @@ test.before(async () => {
   fs.writeFileSync(path.join(SEITE, 'haus3d.mjs'), 'export const h = 1;');
   fs.writeFileSync(path.join(SEITE, 'haus3dmodell.mjs'), 'export const hm = 1;');
   fs.writeFileSync(path.join(SEITE, 'haus3dprobe.mjs'), 'export const p = 1;');
+  // Speicher in 3D: ein festes Modell, dazu Fremdes daneben
+  fs.mkdirSync(path.join(SEITE, 'bild', 'speicher'), { recursive: true });
+  fs.writeFileSync(path.join(SEITE, 'bild', 'speicher', 'modell.bin'), Buffer.from([2, 7, 1, 8, 2]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'speicher', 'modell.json'), '{}');
+  fs.writeFileSync(path.join(SEITE, 'bild', 'speicher', 'fremd.bin'), Buffer.from([1]));
+  fs.writeFileSync(path.join(SEITE, 'speicher3d.mjs'), 'export const s = 1;');
+  fs.writeFileSync(path.join(SEITE, 'speicher3dmodell.mjs'), 'export const sm = 1;');
+  fs.writeFileSync(path.join(SEITE, 'speicher3dprobe.mjs'), 'export const p = 1;');
   fs.mkdirSync(path.join(SEITE, 'ton'), { recursive: true });
   fs.writeFileSync(path.join(SEITE, 'ton', 'muell.mp3'), Buffer.from([0xff, 0xfb, 1, 2]));
   fs.writeFileSync(path.join(SEITE, 'ton', 'fremd.mp3'), Buffer.from([0xff, 0xfb, 3]));
@@ -307,6 +315,29 @@ test('Haus in 3D: genau ein Modell unter /bild/haus/modell.bin (application/octe
     assert.equal((await get(p)).status, 404, p);
   }
   for (const [p, t] of [['/haus3d.mjs', 'export const h = 1;'], ['/haus3dmodell.mjs', 'export const hm = 1;']]) {
+    const m = await get(p);
+    assert.equal(m.status, 200, p);
+    assert.equal(m.kopf['content-type'], 'text/javascript; charset=utf-8');
+    assert.equal(m.text, t);
+  }
+});
+
+test('Speicher in 3D: genau ein Modell unter /bild/speicher/modell.bin (application/octet-stream) und die beiden Module, sonst nichts', async () => {
+  const r = await get('/bild/speicher/modell.bin');
+  assert.equal(r.status, 200);
+  assert.equal(r.kopf['content-type'], 'application/octet-stream');
+  assert.equal(r.kopf['cache-control'], 'no-cache');
+  assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+  assert.deepEqual([...r.roh], [2, 7, 1, 8, 2]);
+  const k = await anfrage('HEAD', '/bild/speicher/modell.bin');
+  assert.equal(k.status, 200); assert.equal(k.roh.length, 0);
+  for (const p of ['/bild/speicher/modell.json', '/bild/speicher/fremd.bin', '/bild/speicher/MODELL.bin', '/bild/speicher/modell.bin/x', '/bild/speicher//modell.bin',
+    '/bild/speicher/modell.bin%00', '/bild/speicher/../speicher/modell.bin', '/bild/speicher/%2e%2e/modell.bin', '/bild/speicher/modell', '/bild/speicher/', '/bild/speicher',
+    '/bild/haus/../speicher/modell.bin', '/bild/akku/modell.bin', '/speicher3dprobe.mjs', '/bild/speicher/speicher3d.mjs', '/speicher/modell.bin', '/SPEICHER3D.mjs',
+    '/akku3d.mjs', '/bild/speicher.png']) {
+    assert.equal((await get(p)).status, 404, p);
+  }
+  for (const [p, t] of [['/speicher3d.mjs', 'export const s = 1;'], ['/speicher3dmodell.mjs', 'export const sm = 1;']]) {
     const m = await get(p);
     assert.equal(m.status, 200, p);
     assert.equal(m.kopf['content-type'], 'text/javascript; charset=utf-8');

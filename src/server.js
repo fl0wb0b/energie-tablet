@@ -32,7 +32,7 @@ const TYPEN = {
 const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'daten.mjs', 'detail.mjs', 'detailmodell.mjs', 'schaltmodell.mjs',
   'detailzusatz.mjs', 'raeumemodell.mjs', 'abfallmodell.mjs', 'abfallkopf.mjs', 'ringtext.mjs', 'wallboxmodell.mjs', 'pvmodell.mjs', 'folge.mjs',
   'klingel.mjs', 'klingelmodell.mjs', 'wp3d.mjs', 'wp3dmodell.mjs', 'wb3d.mjs', 'wb3dmodell.mjs', 'netz3d.mjs', 'netz3dmodell.mjs', 'pv3d.mjs', 'pv3dmodell.mjs',
-  'haus3d.mjs', 'haus3dmodell.mjs']);
+  'haus3d.mjs', 'haus3dmodell.mjs', 'speicher3d.mjs', 'speicher3dmodell.mjs']);
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
 const BILDER = new Set(['model3', 'modely']); // mitgelieferte Bilder in seite/bild
@@ -43,6 +43,7 @@ const WB_MODELL = '/bild/wallbox/modell.bin'; // Wallbox in 3D (seite/bild/wallb
 const NZ_MODELL = '/bild/netz/modell.bin'; // Netz in 3D (seite/bild/netz/modell.bin), genau dieser eine Weg
 const PV_MODELL = '/bild/pv/modell.bin'; // PV in 3D (seite/bild/pv/modell.bin), genau dieser eine Weg
 const HAUS_MODELL = '/bild/haus/modell.bin'; // Haus in 3D (seite/bild/haus/modell.bin), genau dieser eine Weg
+const SPEICHER_MODELL = '/bild/speicher/modell.bin'; // Speicher in 3D (seite/bild/speicher/modell.bin), genau dieser eine Weg
 const TON = /^\/ton\/([a-z0-9-]{1,40})\.mp3$/;
 const TOENE = new Set(['muell']); // mitgelieferte Töne in seite/ton
 const VORLAGE = /^\/vorlage\/([a-z0-9_]{1,40})\.json$/;
@@ -227,6 +228,9 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, klinge
     }
     if (weg === HAUS_MODELL) {
       return datei(req, res, path.join(seitenOrdner, 'bild', 'haus', 'modell.bin'), 'application/octet-stream', { 'Cache-Control': 'no-cache' });
+    }
+    if (weg === SPEICHER_MODELL) {
+      return datei(req, res, path.join(seitenOrdner, 'bild', 'speicher', 'modell.bin'), 'application/octet-stream', { 'Cache-Control': 'no-cache' });
     }
     if (weg === '/bild/eis.webp') { // Eisblock hinter einem eingefrorenen Raum der Übersicht
       return datei(req, res, path.join(seitenOrdner, 'bild', 'eis.webp'), 'image/webp', { 'Cache-Control': 'no-cache' });
