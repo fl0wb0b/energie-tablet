@@ -149,8 +149,12 @@ export function szene() {
     const ring = ringLage(k.x, k.y);
     knoten[id] = { ...k, ring, speiche: speicheLage(k, ring) };
   }
-  return { knoten, nabe: nabeLage(), boden: { mitte: NABE_BODEN, r: MASS.boden * STERN.R * S0, aus: MASS.bodenAus.map((f) => f * STERN.R * S0) } };
+  return { knoten, nabe: nabeLage(), boden: { mitte: NABE_BODEN, r: MASS.boden * STERN.R * S0, aus: MASS.bodenAus.map((f) => f * STERN.R * S0), licht: BODEN_LICHT } };
 }
+// Mitte des weichen Ausblendens auf dem Boden, wie sie im freigegebenen Probebild wirkt: stern.py misst den Abstand in den
+// Objekt-Koordinaten der Bodenscheibe (Ursprung schon an der Nabe) zur Nabe, die Mitte liegt dadurch beim Doppelten der Nabe,
+// im Bild bei etwa (123 | 481). So bleibt der Boden rechts der Nabe schwarz und links liegt der helle Bereich wie in der Probe.
+export const BODEN_LICHT = Object.freeze([2 * NABE_BODEN[0], 2 * NABE_BODEN[1], 0]);
 
 // ---------- Perlen genau aus der Punktrechnung der 2D-Übersicht (bewegung.mjs: punkteAus / punkteStill): Ort auf der Speiche
 // k.a + d · (s + 4), Halbmesser und Deckkraft wie der 2D-Punkt; 3D-Ort per Strahl in der Höhe der Speichenachse

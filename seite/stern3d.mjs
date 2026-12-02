@@ -21,23 +21,15 @@ varying vec3 vP; varying vec3 vN; varying float vU;
 void main(){ vec4 p = uM * vec4(aP, 1.0); vec3 n = normalize(mat3(uM) * aN);
   if (uSpiegel > 0.5) { p.z = -p.z; n.z = -n.z; }
   vP = p.xyz; vN = n; vU = aN.x; gl_Position = uVP * p; }`;
-// Spiegelbild der großen Fläche links oben in einer waagrechten, glänzenden Fläche (Boden, Scheibe im Ring): weiches Quadrat
-const HAUPT_SPIEGEL = `float hauptSpiegel(vec3 P, float weich){
-  vec3 D = normalize(P - uAuge); vec3 Rr = vec3(D.xy, -D.z);
-  float dn = dot(Rr, uLn); if (dn > -0.0001) return 0.0;
-  float t = dot(uLc - P, uLn) / dn; if (t <= 0.0) return 0.0;
-  vec3 H = P + Rr * t - uLc; vec2 q = abs(vec2(dot(H, uLx), dot(H, uLy))); float w = weich * t;
-  return (1.0 - smoothstep(uLh - w, uLh + w, q.x)) * (1.0 - smoothstep(uLh - w, uLh + w, q.y)); }`;
 // Stoffe: 0 Metallring, 1 Scheibe innen, 2 Band leuchtend, 3 Band ohne Leuchten (grau), 4 Speiche leuchtend, 5 Speiche dunkel,
 // 6 Nabenscheibe, 7 Nabe (Kugel, nur im Spiegelbild), 8 Schein um das Band, 9 Schein längs der Speiche (beide additiv).
 // Drei Lichter wie in der Probe, Randlicht; das farbige Licht in der Mitte des eigenen Rings wirkt auf die Innenseite des Metalls
-// und die Scheibe (warmer Fleck vorn auf der Scheibe). Glanzlichter über exp() des Abstands, nicht pow() nahe 1.
+// und die Scheibe (warmer Fleck vorn auf der Scheibe). Die Scheibe glänzt matt im Kantenlicht von hinten, ihr hinterer Teil liegt
+// im Schatten des Metallrings. Glanzlichter über exp() des Abstands, nicht pow() nahe 1.
 const FG = `precision highp float; varying vec3 vP; varying vec3 vN; varying float vU;
 uniform vec3 uAuge; uniform float uStoff; uniform vec3 uFarbe; uniform float uStaerke; uniform float uDeck; uniform float uSpiegel;
-uniform vec3 uLichtOrt; uniform vec3 uLichtFarbe; uniform float uLichtWeite; uniform vec3 uL1; uniform vec3 uL2; uniform vec3 uL3;
-uniform vec3 uNabe; uniform vec2 uAus; uniform float uSpiegelWeite;
-uniform vec3 uLc; uniform vec3 uLn; uniform vec3 uLx; uniform vec3 uLy; uniform float uLh;
-${HAUPT_SPIEGEL}
+uniform vec3 uLichtOrt; uniform vec3 uLichtFarbe; uniform float uLichtWeite; uniform float uRr; uniform vec3 uL1; uniform vec3 uL2; uniform vec3 uL3;
+uniform vec3 uBodenLicht; uniform vec2 uAus; uniform float uSpiegelWeite;
 float glanz(vec3 N, vec3 V, vec3 L, float gz){ vec3 H = normalize(L + V); return exp(-gz * (1.0 - max(dot(N, H), 0.0))) * step(0.0, dot(N, L)); }
 vec3 lichter(vec3 N, vec3 V, vec3 alb, vec3 sp, float gz){
   vec3 L = normalize(uL1 - vP); vec3 c = vec3(0.80) * (alb * max(dot(N, L), 0.0) + sp * glanz(N, V, L, gz));
@@ -50,59 +42,58 @@ vec3 ringlicht(vec3 N, vec3 V, vec3 alb, vec3 sp, float gz){
   return uLichtFarbe * ab * (alb * max(dot(N, L), 0.0) + sp * glanz(N, V, L, gz)); }
 void main(){
   int s = int(uStoff + 0.5);
-  if (s >= 8) { float a = exp(-vU * vU * (s == 8 ? 7.0 : 4.0)) * uStaerke * uDeck; gl_FragColor = vec4(pow(uFarbe, vec3(1.0 / 2.2)) * a, 0.0); return; }
+  if (s >= 8) { float a = exp(-vU * vU * (s == 8 ? 6.0 : 4.0)) * uStaerke * uDeck; gl_FragColor = vec4(pow(uFarbe, vec3(1.0 / 2.2)) * a, 0.0); return; }
   vec3 N = normalize(vN); vec3 V = normalize(uAuge - vP); if (dot(N, V) < 0.0) N = -N;
   float nv = max(dot(N, V), 0.0); float fr = pow(1.0 - nv, 5.0);
   vec3 c = vec3(0.0);
   if (s == 1) {
-    vec3 alb = vec3(0.012);
-    c = alb * 0.08 + vec3(0.11) * hauptSpiegel(vP, 0.035) * (0.35 + 0.65 * fr + 0.25);
-    c += ringlicht(N, V, alb * 3.0, vec3(0.5), 60.0);
+    // Kantenlicht von hinten: matter Glanz; Schatten des Metallrings (Höhe 0,24 r am Innenrand 0,78 r) weich
+    vec3 Lk = normalize(uL2 - vP); vec2 p = vP.xy - uLichtOrt.xy; vec2 u = normalize(Lk.xy); float ri = 0.78 * uRr;
+    float pu = dot(p, u); float sw = -pu + sqrt(max(0.0, pu * pu - dot(p, p) + ri * ri));
+    float hell = smoothstep(-0.05 * uRr, 0.07 * uRr, (sw + 0.12 * uRr) * Lk.z / length(Lk.xy) - 0.24 * uRr);
+    c = vec3(0.0008) + vec3(0.10, 0.105, 0.11) * hell * glanz(N, V, Lk, 5.0);
+    c += ringlicht(N, V, vec3(0.05), vec3(1.25), 4.0);
   } else if (s == 2) {
     vec3 f = uFarbe * uStaerke;
-    c = f * (1.05 + 0.55 * nv) + vec3(0.10) * pow(nv, 3.0) * uStaerke;
-    c += lichter(N, V, vec3(0.0), vec3(0.35), 90.0);
+    c = f * (0.95 + 0.4 * nv) + lichter(N, V, vec3(0.0), vec3(0.18), 140.0);
   } else if (s == 4) {
-    c = uFarbe * uStaerke * (0.75 + 0.45 * nv) + lichter(N, V, vec3(0.0), vec3(0.25), 60.0);
+    c = uFarbe * uStaerke * (0.7 + 0.45 * nv) + lichter(N, V, vec3(0.0), vec3(0.2), 80.0);
   } else if (s == 7) {
     vec3 b = vec3(0.55, 0.57, 0.6);
     c = b * 0.04 + lichter(N, V, b * 0.1, b * 1.4, 90.0) + vec3(0.3) * fr;
   } else {
+    // Metall: dunkel, scharfe helle Glanzlichter, Randlicht; innen das farbige Licht des eigenen Rings
     vec3 b = s == 0 ? vec3(0.05, 0.052, 0.056) : s == 3 ? vec3(0.069) : s == 5 ? vec3(0.033) : vec3(0.03, 0.031, 0.034);
-    float gz = s == 0 ? 55.0 : 36.0;
-    vec3 sp = b * 2.4 + vec3(0.25) * fr;
-    c = b * 0.05 + lichter(N, V, b * 0.25, sp, gz) + vec3(0.30, 0.33, 0.38) * fr * 0.35;
-    c += ringlicht(N, V, b * 4.0, b * 6.0 + 0.04, 30.0);
+    float gz = s == 0 ? 110.0 : s == 3 || s == 5 ? 16.0 : 50.0; // dünne Teile: breites Glanzlicht, sonst flimmert es
+    c = b * (s == 5 ? 0.25 : 0.02) + lichter(N, V, b * 0.08, (s == 3 || s == 5 ? vec3(0.05) : vec3(0.16)) + b * 1.5, gz);
+    c += ringlicht(N, V, b * 3.0, vec3(0.4), 20.0);
   }
   c = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)) * uDeck;
   if (uSpiegel > 0.5) {
-    float m = 1.0 - smoothstep(uAus.x, uAus.y, length(vP.xy - uNabe.xy));
-    c *= m * exp(vP.z / uSpiegelWeite);
+    float m = 1.0 - clamp((length(vP.xy - uBodenLicht.xy) - uAus.x) / (uAus.y - uAus.x), 0.0, 1.0);
+    c *= 0.32 * m * exp(vP.z / uSpiegelWeite);
   }
   gl_FragColor = vec4(c, 1.0);
 }`;
-// Boden: fast schwarz und glänzend, darin weich das Spiegelbild der großen Fläche; unter leuchtenden Ringen ein farbiger Fleck;
-// zur Mitte hin etwas heller, zum Rand weich ins Schwarze (und vor der rechten Spalte ganz schwarz). Wird additiv über die
-// Spiegelbilder gelegt. Feines Rauschen gegen Stufen im dunklen Verlauf.
+// Boden: fast schwarz und glänzend; im hellen Bereich (Ausblenden um BODEN_LICHT wie im Probebild) nach rechts hinten heller
+// (breiter Glanz des Kantenlichts, Stärke und Breite aus dem Probebild angepasst; am Rand des Bereichs dadurch eine helle Sichel), unter
+// leuchtenden Ringen ein farbiger Fleck; außerhalb ganz schwarz (und vor der rechten Spalte sicher schwarz). Wird additiv über
+// die Spiegelbilder gelegt. Feines Rauschen gegen Stufen im dunklen Verlauf.
 const VB = `attribute vec3 aP; uniform mat4 uVP; uniform mat4 uM; varying vec3 vP;
 void main(){ vec4 p = uM * vec4(aP, 1.0); vP = p.xyz; gl_Position = uVP * p; }`;
 const FB = `precision highp float; varying vec3 vP;
-uniform vec3 uAuge; uniform vec3 uNabe; uniform vec2 uAus; uniform vec2 uRand; uniform float uR;
-uniform vec3 uLc; uniform vec3 uLn; uniform vec3 uLx; uniform vec3 uLy; uniform float uLh;
+uniform vec3 uNabe; uniform vec3 uBodenLicht; uniform vec2 uAus; uniform vec2 uRand; uniform float uR; uniform vec3 uAuge; uniform vec3 uL2;
 uniform vec4 uRing[6]; uniform vec3 uRingFarbe[6];
-${HAUPT_SPIEGEL}
 void main(){
-  float d = length(vP.xy - uNabe.xy);
-  float m = (1.0 - smoothstep(uAus.x, uAus.y, d)) * (1.0 - smoothstep(uRand.x, uRand.y, gl_FragCoord.x));
-  vec3 c = vec3(0.0013, 0.0014, 0.0017);
-  float h = hauptSpiegel(vP, 0.045);
-  c += vec3(0.0105, 0.011, 0.0125) * h * (0.45 + 0.55 * exp(-d * d / (uR * uR * 0.9)));
+  float m = (1.0 - clamp((length(vP.xy - uBodenLicht.xy) - uAus.x) / (uAus.y - uAus.x), 0.0, 1.0)) * (1.0 - smoothstep(uRand.x, uRand.y, gl_FragCoord.x));
+  vec3 H = normalize(normalize(uL2 - vP) + normalize(uAuge - vP));
+  vec3 c = vec3(0.0011, 0.00115, 0.0013) + vec3(1.0, 1.04, 1.18) * exp(-160.0 * (1.0 - H.z));
   for (int i = 0; i < 6; i++) {
     vec4 r = uRing[i];
     if (r.w > 0.0) { float e = length(vP.xy - r.xy) / r.z; float g = max(e - 0.9, 0.0) / 0.6; c += uRingFarbe[i] * r.w * exp(-g * g); }
   }
   float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
-  gl_FragColor = vec4(max(pow(c * m, vec3(1.0 / 2.2)) + (n - 0.5) / 255.0, 0.0), 0.0);
+  gl_FragColor = vec4(max(pow(c, vec3(1.0 / 2.2)) * m + (n - 0.5) / 255.0 * step(0.004, m), 0.0), 0.0);
 }`;
 // Behaltenes Bild der seltenen Teile, ganz über die Fläche gelegt
 const VK = 'attribute vec2 aP; void main(){ gl_Position = vec4(aP, 0.0, 1.0); }';
@@ -123,20 +114,21 @@ void main(){
     float z = sqrt(max(0.0, 1.0 - min(r * r, 1.0)));
     vec3 N = normalize(vU.x * uSx + vU.y * uSy + z * uSz); vec3 V = uSz; float fr = pow(1.0 - z, 4.0);
     if (uArt < 0.5) {
-      c = f * (0.95 + 0.6 * z) + vec3(0.55) * glanz(N, V, uD1, 50.0) + vec3(0.25) * glanz(N, V, uD2, 40.0);
+      c = f * (1.0 + 0.55 * z) + vec3(0.7) * glanz(N, V, uD1, 60.0) + vec3(0.3) * glanz(N, V, uD2, 40.0);
     } else {
-      vec3 b = vec3(0.55, 0.57, 0.6);
-      c = b * (0.035 + 0.05 * max(dot(N, uD1), 0.0)) + b * 1.6 * (0.8 * glanz(N, V, uD1, 120.0) + 0.7 * glanz(N, V, uD2, 90.0) + 0.25 * glanz(N, V, uD3, 60.0));
-      c += vec3(0.18, 0.2, 0.23) * fr + vec3(0.04) * max(-N.z, 0.0);
+      // Chrom: spiegelt oben den hellen Raum, unten den dunklen Boden; scharfe Glanzlichter der drei Lichter
+      vec3 R = reflect(-V, N);
+      c = mix(vec3(0.006), vec3(0.20, 0.21, 0.23), smoothstep(-0.15, 0.7, R.z)) + vec3(0.05) * fr;
+      c += vec3(2.2) * glanz(N, V, uD1, 260.0) + vec3(1.4, 1.5, 1.7) * glanz(N, V, uD2, 200.0) + vec3(0.6) * glanz(N, V, uD3, 160.0);
     }
   }
   vec3 o = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)) * a;
-  if (uArt < 0.5) { float g = exp(-r * r * 1.1) * 0.42 * vF.a; o += pow(f, vec3(1.0 / 2.2)) * g * (1.0 - a); }
+  if (uArt < 0.5) { float g = exp(-r * r * 1.4) * 0.3 * vF.a; o += pow(f, vec3(1.0 / 2.2)) * g * (1.0 - a); }
   gl_FragColor = vec4(o, a);
 }`;
 
 const PERLEN_MAX = 6 * 12 + 1; // sechs Speichen zu je höchstens zwölf Plätzen, dazu die Nabe
-const SCHEIN_PERLE = 3.2; // Viereck einer Perle in Halbmessern (Schein)
+const SCHEIN_PERLE = 2.6; // Viereck einer Perle in Halbmessern (Schein)
 const NABE_RAND = 1.15;
 
 // Erzeugt die Bühne in a.huelle (Hülle der Übersicht, #uebersicht). a: {doc, win, huelle, buehne, standbild, rueckfall()}.
@@ -254,19 +246,18 @@ export function erzeuge(a) {
     const p = st.P;
     u1(p, 'uStoff', s); u3(p, 'uFarbe', farbe); u1(p, 'uStaerke', staerke); u1(p, 'uDeck', deck);
     u3(p, 'uLichtFarbe', licht ? licht.farbe : [0, 0, 0]); u3(p, 'uLichtOrt', licht ? licht.ort : [0, 0, 1]); u1(p, 'uLichtWeite', licht ? licht.weite : 1);
+    if (licht) u1(p, 'uRr', licht.rr);
   }
   const spiegelOrt = (q) => [q[0], q[1], -q[2]];
   function gemeinsam(p, spiegel) {
     um(p, 'uVP', K.vp); u3(p, 'uAuge', K.auge);
-    u3(p, 'uNabe', SZ.boden.mitte); u2(p, 'uAus', SZ.boden.aus);
-    const H = R.HAUPTFLAECHE;
-    u3(p, 'uLc', H.mitte); u3(p, 'uLn', H.n); u3(p, 'uLx', H.x); u3(p, 'uLy', H.y); u1(p, 'uLh', H.halb);
+    u3(p, 'uNabe', SZ.boden.mitte); u3(p, 'uBodenLicht', SZ.boden.licht); u2(p, 'uAus', SZ.boden.aus);
     const L = R.LICHT;
     u3(p, 'uL1', spiegel ? spiegelOrt(L.haupt) : L.haupt); u3(p, 'uL2', spiegel ? spiegelOrt(L.kante) : L.kante); u3(p, 'uL3', spiegel ? spiegelOrt(L.auf) : L.auf);
     u1(p, 'uSpiegel', spiegel ? 1 : 0); u1(p, 'uSpiegelWeite', 16 * R.S0);
   }
   // farbiges Licht in der Ringmitte (nur leuchtende Ringe)
-  const ringLicht = (k, f, e) => (f.leuchtet ? { ort: R.ringMatrizen(k.ring, e).licht, farbe: f.lin.map((c) => c * 0.9 * e), weite: (0.35 * k.ring.rr) ** 2 } : null);
+  const ringLicht = (k, f, e) => ({ ort: R.ringMatrizen(k.ring, e).licht, farbe: f.lin.map((c) => (f.leuchtet ? c * 0.9 * e : 0)), weite: (0.35 * k.ring.rr) ** 2, rr: k.ring.rr * R.aufbauMass(e) });
 
   // ---------- Seltene Teile: Spiegelbilder, Boden, Metallringe, Scheiben, Speichen, Nabenscheibe
   function zeichneStatisch(z) {
@@ -285,7 +276,7 @@ export function erzeuge(a) {
         stoff(0, [0, 0, 0], 0, r.e, ringLicht(k, f, r.e)); teil(st.g.metall, M.metall);
         stoff(f.leuchtet ? 2 : 3, f.lin, 1, r.e); teil(st.g.band, M.band);
       }
-      if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 0.6, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
+      if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 0.85, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
     }
     const nb = SZ.nabe;
     stoff(7, [0, 0, 0], 0, z.nabe.deckkraft); teil(st.g.kugel, R.teilMatrix(nb.mitte, 0, nb.r, nb.r, nb.r));
@@ -300,7 +291,7 @@ export function erzeuge(a) {
     R.IDS.forEach((id, i) => {
       const k = SZ.knoten[id]; const r = z.ringe[id]; const f = R.farbe(r.zustand);
       ringe.set([k.ring.mitte[0], k.ring.mitte[1], k.ring.rr, f.leuchtet && !r.verborgen ? r.e : 0], i * 4);
-      farben.set(f.lin.map((c) => c * 0.055), i * 3);
+      farben.set(f.lin.map((c) => c * 0.012), i * 3);
     });
     if (b.ort['uRing[0]']) gl.uniform4fv(b.ort['uRing[0]'], ringe);
     if (b.ort['uRingFarbe[0]']) gl.uniform3fv(b.ort['uRingFarbe[0]'], farben);
@@ -321,14 +312,14 @@ export function erzeuge(a) {
         stoff(0, [0, 0, 0], 0, r.e, licht); teil(st.g.metall, M.metall);
         stoff(1, [0, 0, 0], 0, r.e, licht); teil(st.g.scheibe, M.innen);
       }
-      if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 0.6, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
+      if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 0.85, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
     }
     stoff(6, [0, 0, 0], 0, z.nabe.deckkraft); teil(st.g.scheibe, R.teilMatrix(nb.scheibe, 0, nb.scheibeR, nb.scheibeR, nb.scheibeH));
     // Schein längs der leuchtenden Speichen (auf dem Boden, additiv)
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
     for (const id of R.IDS) {
       const k = SZ.knoten[id]; const r = z.ringe[id];
-      if (r.an && r.e > 0) { stoff(9, R.farbe(r.zustand).lin, 0.16, 1); teil(st.g.streifen, R.speicheScheinMatrix(k.speiche, r.e)); }
+      if (r.an && r.e > 0) { stoff(9, R.farbe(r.zustand).lin, 0.22, 1); teil(st.g.streifen, R.speicheScheinMatrix(k.speiche, r.e)); }
     }
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
@@ -365,7 +356,7 @@ export function erzeuge(a) {
     for (const id of R.IDS) {
       const k = SZ.knoten[id]; const r = z.ringe[id]; const f = R.farbe(r.zustand);
       if (r.verborgen || !(r.e > 0) || !f.leuchtet) continue;
-      stoff(8, f.lin, 0.5 * R.bandStaerke(r.strich), r.e); teil(st.g.schein, R.ringMatrizen(k.ring, r.e).schein);
+      stoff(8, f.lin, 0.2 * R.bandStaerke(r.strich), r.e); teil(st.g.schein, R.ringMatrizen(k.ring, r.e).schein);
     }
     // Perlen und Nabe
     let n = 0;
