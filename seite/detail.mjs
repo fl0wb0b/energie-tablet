@@ -6,7 +6,7 @@
 // aus = Ansicht erscheint ohne Bewegung.
 // Für Standbilder (nur zusammen mit ?vorlage=, also nur mit VORLAGEN=1): ?zeige=<art>[,<art>] öffnet beim Laden;
 // mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s;
-// &dreh=<gier>,<nick> (Grad) stellt den Blickwinkel der Ansicht „Wärmepumpe“.
+// &dreh=<gier>,<nick> (Grad) stellt den Blickwinkel der Ansichten „Wärmepumpe“ und „Wallbox“.
 import { FARBE, tempFarbe, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
 import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, WALLBOX, wallboxSymbol } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
@@ -17,6 +17,8 @@ import * as PM from './pvmodell.mjs'; // Ansicht „PV“, Seite „Felder“ (R
 import { RINGLAGE, ZEILENABSTAND, wortImRing } from './ringtext.mjs';
 import * as WP3D from './wp3d.mjs'; // Ansicht „Wärmepumpe“ in echtem 3D (eigene Bildschleife dort)
 import { drehAus } from './wp3dmodell.mjs';
+import * as WB3D from './wb3d.mjs'; // Ansicht „Wallbox“ in echtem 3D (eigene Bildschleife dort)
+import * as WBM from './wb3dmodell.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -87,6 +89,7 @@ const hellTimer = new Map();
 let schaltTakt = 0;
 let probe = null; // nur Standbilder: {unterwegs: {name, ms}, bestaetigt: {name, ms}}
 let dreh = null; // nur Standbilder: Blickwinkel der Ansicht „Wärmepumpe“ [gier, nick] in rad
+let drehWb = null; // nur Standbilder: &dreh= für die Ansicht „Wallbox“ (eigene Grenzen, gelesen in wb3dmodell.mjs)
 // Wallbox: gewünschter Modus bzw. Ladeziel je „<Ladepunkt>|modus“ / „…|ziel“ {ziel, seit}, „nicht geschaltet“ bis, Zeitgeber für das Ladeziel
 const wbWunsch = new Map();
 const wbFehl = new Map();
@@ -132,6 +135,7 @@ export function setzeStufe(st) {
     if (!erlaubt) { x.a.cancel(); x.a = null; if (x.ruhend) x.ruhend(); else x.el.style.opacity = '0'; }
   }
   if (offen.wp3d) offen.wp3d.stufe();
+  if (offen.wb3d) offen.wb3d.stufe();
 }
 
 // Ohne Bewegung zurück zur Übersicht (Bildschirm aus)
@@ -150,6 +154,7 @@ export function start(erlaubt) {
     const pr = (k) => { const m = /^(.{1,40})@([0-9.]{1,6})$/.exec(P.get(k) || ''); return m ? { name: m[1], ms: parseFloat(m[2]) * 1000 } : null; };
     probe = { unterwegs: pr('unterwegs'), bestaetigt: pr('bestaetigt') };
     dreh = drehAus(P.get('dreh'));
+    drehWb = P.get('dreh');
     if (stand) standbild(liste, festT);
     return;
   }
@@ -182,6 +187,7 @@ function standbild(liste, t) {
   if (!o) return;
   stelle(o.anims, (lokal - auf) * 1000);
   if (o.wp3d) o.wp3d.stelle(lokal - auf);
+  if (o.wb3d) o.wb3d.stelle(lokal - auf);
   if (ablauf && lokal >= ZU_S) {
     const zuA = schliesse(true);
     const ms = (lokal - ZU_S) * 1000;
@@ -932,13 +938,72 @@ BAU.netz = (o, m, T) => {
   return { ursprung: K };
 };
 
+// Wallbox links: die echte Wallbox an der Wand in 3D (wb3d.mjs), mit dem Finger frei drehbar, Zustand aus m.ring.leuchtring;
+// die Szene wächst aus dem Ring der Übersicht. Leistung und „heute geladen“ stehen nebeneinander unter der Szene. Rückfall ohne
+// WebGL, ohne Modell oder bei verlorenem Kontext (auch, bis das Modell geladen ist): der große Ring mit Symbol wie bisher, die
+// Zahlen dann an ihren bisherigen Plätzen.
+const WB_ZAHLEN = {
+  szene: { haupt: [150, 612], heute: [404, 626] },
+  ring: { haupt: [MIT.cx, MIT.cy + 46], heute: [MIT.cx, 636] },
+};
+function wbLinks(o, m, K) {
+  const F = WBM.FLAECHE;
+  const box = lage(h('div', 'd-held d-anlage inhalt', ebene), F.x, F.y, F.b, F.h);
+  // aus dem Ring der Übersicht: die Wallbox beginnt in dessen Mitte und in etwa dessen Größe
+  const s0 = (1.3 * ORT.r) / WBM.HEIM.hoehe;
+  const mx = WBM.HEIM.mitte[0] - F.x; const my = WBM.HEIM.mitte[1] - F.y;
+  const tx = K.x - F.x - mx * s0; const ty = K.y - F.y - my * s0;
+  umkehrbar(o, box, [{ transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${s0.toFixed(4)})`, opacity: 0.4 }, { opacity: 1, offset: 0.3 },
+    { transform: 'translate(0px, 0px) scale(1)', opacity: 1 }], { duration: 740, easing: RAUS });
+  o.verbergen.push(...K.ring);
+  const n = o.reihe;
+  n.push(wert(o, ebene, 0, 0, m.werte.haupt, { gr: 62, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 }));
+  n.push(wert(o, ebene, 0, 0, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
+  const [haupt, heute] = n.slice(-2);
+  const zahlen = (art) => {
+    for (const [el, k, b] of [[haupt, 'haupt', 280], [heute, 'heute', 260]]) {
+      const [x, y] = WB_ZAHLEN[art][k];
+      el.style.left = `${x - b / 2}px`; el.style.top = `${y}px`;
+    }
+  };
+  zahlen('szene');
+  // Rückfall: der Ring wie bisher (vor den Zahlen eingefügt); kommt er nach dem Öffnen, steht er ohne Flug
+  let ring = null; let ringSchleifen = [];
+  const rueckfall = () => {
+    if (ring) return;
+    const vorher = o.schleifen.length; const still = o.still;
+    if (o.bereit) o.still = true;
+    try { ring = heldRing(o, 'wall', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -40, f: 0.62, q: 1.84 }, false); } finally { o.still = still; }
+    ebene.insertBefore(ring, box);
+    ringSchleifen = o.schleifen.slice(vorher);
+    box.style.visibility = 'hidden';
+    zahlen('ring');
+  };
+  const rueckfallWeg = () => {
+    for (const x of ringSchleifen) if (x.a) { x.a.cancel(); x.a = null; }
+    ringSchleifen = [];
+    if (ring) { ring.remove(); ring = null; }
+    box.style.visibility = '';
+    zahlen('szene');
+  };
+  let w = null;
+  try {
+    w = WB3D.erzeuge({
+      doc: document, win: window, box, ebene, leuchtring: m.ring.leuchtring,
+      stufe: () => stufe, darf: () => offen === o && o.bereit && !o.zu, massstab: () => mass.k,
+      punkt: (e) => ({ x: (e.clientX - mass.x) / mass.k, y: (e.clientY - mass.y) / mass.k }),
+      lage: o.wb3dLage || null, standbild: o.gefroren ? WBM.blickAus(drehWb) : null,
+      rueckfall, rueckfallWeg,
+    });
+  } catch (e) { console.error('Wallbox 3D:', e); w = null; }
+  o.wb3d = w;
+  if (!w) rueckfall();
+}
+
 BAU.wallbox = (o, m, T) => {
   const K = T.knoten.wall;
-  // Wallbox groß im Ring, die Leistung darunter (wie im Probebild vom 01.12.2026)
-  heldRing(o, 'wall', K, MIT.cx, MIT.cy, MIT.R, m.ring, { dy: -40, f: 0.62, q: 1.84 }, false);
+  wbLinks(o, m, K);
   const n = o.reihe;
-  n.push(wert(o, ebene, MIT.cx, MIT.cy + 46, m.werte.haupt, { gr: 62, ausr: 'mitte', breite: 280, fett: 800, schluessel: 'haupt', passe: 204 }));
-  n.push(wert(o, ebene, MIT.cx, 636, m.werte.heute, { ausr: 'mitte', breite: 260, schluessel: 'heute' }));
   // Je Ladepunkt eine Zeile: Name und Zustand, darunter Leistung, Auto, Modus; dann diese Ladung und heute.
   // Mit Steuerung (quellen.evcc im Dienst): statt des Modus-Worts das Ladeziel mit „−“/„+“ und darunter die Reihe der Lademodi
   const X = 572; const Y0 = 112; const Hges = 600;
@@ -2100,6 +2165,7 @@ function kopfzeile(o, titel) {
 // Baut eine Ansicht in die Ebene; still = ohne Bewegung (Stufe aus oder Neubau beim Mitlaufen)
 function baueAnsicht(o, m, T) {
   if (o.wp3d) { o.wp3dLage = o.wp3d.lage(); o.wp3d.ende(); o.wp3d = null; } // Neubau: Blickwinkel bleibt
+  if (o.wb3d) { o.wb3dLage = o.wb3d.lage(); o.wb3d.ende(); o.wb3d = null; }
   ebene.textContent = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   Object.assign(o, { anims: [], umkehr: [], aus: [], verbergen: [], ausKopf: [], zuletzt: [], reihe: [], spaeter: [], felder: {}, schleifen: [] });
@@ -2226,6 +2292,7 @@ function aufraeumen() {
   for (const x of o.schleifen) if (x.a) x.a.cancel();
   for (const x of o.zuAnims || []) x.cancel();
   if (o.wp3d) { o.wp3d.ende(); o.wp3d = null; } // 3D: Bildschleife aus, Puffer und Kontext frei
+  if (o.wb3d) { o.wb3d.ende(); o.wb3d = null; }
   for (const e of o.verbergen) e.style.visibility = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   uebersicht.style.visibility = '';

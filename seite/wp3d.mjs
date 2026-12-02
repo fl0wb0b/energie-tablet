@@ -78,7 +78,7 @@ void main(){ float r = length(vU); if (r > 1.0) discard;
   vec3 c; float a; if (r < 0.35) { float t = r / 0.35; c = mix(vec3(1.0), hell, t); a = mix(1.0, 0.85, t); } else { float t = (r - 0.35) / 0.65; c = mix(hell, rand, t); a = mix(0.85, 0.0, t); }
   a *= vF.y; gl_FragColor = vec4(c * a, a); }`;
 
-function programm(gl, vs, fs) {
+export function programm(gl, vs, fs) { // auch für die Ansicht „Wallbox“ (wb3d.mjs)
   const p = gl.createProgram();
   for (const [t, q] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
     const s = gl.createShader(t);
