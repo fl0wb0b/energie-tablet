@@ -28,6 +28,7 @@ const PW = X1 - X0;
 const PY = 480;
 const PH = 104;
 const MELDUNG_MAX = 44;
+const EINBLENDEN_S = 0.2; // 3D-Bühne: Ring nach dem Schließen einer Detailansicht wieder einblenden
 const WARN_SCHRIFT = 23; // Warnung in der Fußzeile: Schriftgröße der Bezeichnungen, Farbe Orange
 
 // Reihenfolge wie im Prototyp (Winkel in Grad, 0 = rechts, im Uhrzeigersinn); oben: Text über dem Ring
@@ -574,6 +575,7 @@ export function setzePunkte(zustaende) {
 // Bewegung für die Zeit T (Sekunden seit Aufbau) und die Stufe 'voll' | 'ruhig' | 'aus'. Setzt nur Attribute vorhandener Elemente.
 export function bewege(T, stufe) {
   if (!S) return;
+  const dt = grenz(T - S.T, 0, 0.1); // für das Einblenden eines Rings der 3D-Bühne
   S.T = T; S.stufe = stufe;
   const m = S.m;
   if (!m) return;
@@ -607,7 +609,13 @@ export function bewege(T, stufe) {
       pt = an && ein >= 1 ? B.punkteStill(w, k.len, ring.richtung) : [];
     }
     // 3D-Bühne: Ring, Speiche und Perlen zeichnet sie; die 2D-Punkte bleiben dann unberührt (sie sind verborgen)
-    if (d3) d3.ringe[id] = { zustand: ring.zustand, an, e, strich, punkte: pt, verborgen: !!(k.kreis.style && k.kreis.style.visibility === 'hidden') };
+    if (d3) {
+      // Ring der Bühne: verschwindet sofort, wenn eine Detailansicht aus ihm wächst (detail.mjs verbirgt den Kreis), und blendet nach
+      // dem Schließen in EINBLENDEN_S weich ein, solange die Bilder laufen (sonst und im Standbild sofort)
+      const verborgen = !!(k.kreis.style && k.kreis.style.visibility === 'hidden');
+      k.sicht = verborgen ? 0 : !laufen || S.d3standbild ? 1 : Math.min(1, (k.sicht === undefined ? 1 : k.sicht) + dt / EINBLENDEN_S);
+      d3.ringe[id] = { zustand: ring.zustand, an, e, strich, punkte: pt, sicht: k.sicht };
+    }
     if (!S.mit3d) {
       k.p.forEach((c, i) => {
         const q = pt[i];
@@ -684,13 +692,14 @@ function beobachte(an) {
 }
 function starte3d() {
   let d = null;
+  let standbild = false;
   try {
-    const standbild = typeof location !== 'undefined' && /[#&]t=([0-9.]+)/.test(location.hash || ''); // wie daten.mjs (#t=)
+    standbild = typeof location !== 'undefined' && /[#&]t=([0-9.]+)/.test(location.hash || ''); // wie daten.mjs (#t=)
     d = D3.erzeuge({ doc: document, win: typeof window !== 'undefined' ? window : null, huelle: S.huelle, buehne: document.getElementById('buehne'),
       standbild, rueckfall: () => { if (S && S.d3) { S.d3 = null; verlust3d(); } } });
   } catch { d = null; }
   if (!d) { S.ohne3d = true; if (S.mit3d) zeige3d(false); return; }
-  S.d3 = d;
+  S.d3 = d; S.d3standbild = standbild;
   if (!S.mit3d) zeige3d(true);
 }
 // Bühne verloren (Kontext weg, Fehler beim Zeichnen): sofort die 2D-Übersicht; neuer Versuch erst beim nächsten Aufwachen,

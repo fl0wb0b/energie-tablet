@@ -271,10 +271,10 @@ export function erzeuge(a) {
     gemeinsam(p, true);
     for (const id of R.IDS) {
       const k = SZ.knoten[id]; const r = z.ringe[id]; const f = R.farbe(r.zustand);
-      if (!r.verborgen && r.e > 0) {
-        const M = R.ringMatrizen(k.ring, r.e);
-        stoff(0, [0, 0, 0], 0, r.e, ringLicht(k, f, r.e)); teil(st.g.metall, M.metall);
-        stoff(f.leuchtet ? 2 : 3, f.lin, 1, r.e); teil(st.g.band, M.band);
+      if (r.sicht > 0 && r.e > 0) {
+        const M = R.ringMatrizen(k.ring, r.e); const d = r.e * r.sicht;
+        stoff(0, [0, 0, 0], 0, d, ringLicht(k, f, d)); teil(st.g.metall, M.metall);
+        stoff(f.leuchtet ? 2 : 3, f.lin, 1, d); teil(st.g.band, M.band);
       }
       if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 0.85, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
     }
@@ -290,7 +290,7 @@ export function erzeuge(a) {
     const ringe = new Float32Array(24); const farben = new Float32Array(18);
     R.IDS.forEach((id, i) => {
       const k = SZ.knoten[id]; const r = z.ringe[id]; const f = R.farbe(r.zustand);
-      ringe.set([k.ring.mitte[0], k.ring.mitte[1], k.ring.rr, f.leuchtet && !r.verborgen ? r.e : 0], i * 4);
+      ringe.set([k.ring.mitte[0], k.ring.mitte[1], k.ring.rr, f.leuchtet ? r.e * r.sicht : 0], i * 4);
       farben.set(f.lin.map((c) => c * 0.012), i * 3);
     });
     if (b.ort['uRing[0]']) gl.uniform4fv(b.ort['uRing[0]'], ringe);
@@ -307,10 +307,10 @@ export function erzeuge(a) {
     gemeinsam(p, false);
     for (const id of R.IDS) {
       const k = SZ.knoten[id]; const r = z.ringe[id]; const f = R.farbe(r.zustand);
-      if (!r.verborgen && r.e > 0) {
-        const M = R.ringMatrizen(k.ring, r.e); const licht = ringLicht(k, f, r.e);
-        stoff(0, [0, 0, 0], 0, r.e, licht); teil(st.g.metall, M.metall);
-        stoff(1, [0, 0, 0], 0, r.e, licht); teil(st.g.scheibe, M.innen);
+      if (r.sicht > 0 && r.e > 0) {
+        const M = R.ringMatrizen(k.ring, r.e); const d = r.e * r.sicht; const licht = ringLicht(k, f, d);
+        stoff(0, [0, 0, 0], 0, d, licht); teil(st.g.metall, M.metall);
+        stoff(1, [0, 0, 0], 0, d, licht); teil(st.g.scheibe, M.innen);
       }
       if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 0.85, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
     }
@@ -349,14 +349,14 @@ export function erzeuge(a) {
     gemeinsam(p, false);
     for (const id of R.IDS) {
       const k = SZ.knoten[id]; const r = z.ringe[id]; const f = R.farbe(r.zustand);
-      if (r.verborgen || !(r.e > 0)) continue;
-      stoff(f.leuchtet ? 2 : 3, f.lin, R.bandStaerke(r.strich), r.e); teil(st.g.band, R.ringMatrizen(k.ring, r.e).band);
+      if (!(r.sicht > 0) || !(r.e > 0)) continue;
+      stoff(f.leuchtet ? 2 : 3, f.lin, R.bandStaerke(r.strich), r.e * r.sicht); teil(st.g.band, R.ringMatrizen(k.ring, r.e).band);
     }
     gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     for (const id of R.IDS) {
       const k = SZ.knoten[id]; const r = z.ringe[id]; const f = R.farbe(r.zustand);
-      if (r.verborgen || !(r.e > 0) || !f.leuchtet) continue;
-      stoff(8, f.lin, 0.2 * R.bandStaerke(r.strich), r.e); teil(st.g.schein, R.ringMatrizen(k.ring, r.e).schein);
+      if (!(r.sicht > 0) || !(r.e > 0) || !f.leuchtet) continue;
+      stoff(8, f.lin, 0.2 * R.bandStaerke(r.strich), r.e * r.sicht); teil(st.g.schein, R.ringMatrizen(k.ring, r.e).schein);
     }
     // Perlen und Nabe
     let n = 0;
@@ -394,7 +394,7 @@ export function erzeuge(a) {
   // ---------- Änderungen erkennen: seltene Teile über einen Schlüssel, Takt-Teile über eine Zahlenreihe
   function schluessel(z) {
     let s = `${mass.b}x${mass.h}|${Math.round(z.nabe.deckkraft * 100)}`;
-    for (const id of R.IDS) { const r = z.ringe[id]; s += `|${r.zustand},${r.an ? 1 : 0},${Math.round(r.e * 1000)},${r.verborgen ? 1 : 0}`; }
+    for (const id of R.IDS) { const r = z.ringe[id]; s += `|${r.zustand},${r.an ? 1 : 0},${Math.round(r.e * 1000)},${Math.round(r.sicht * 1000)}`; }
     return s;
   }
   const dReihe = new Float64Array(letzterD.length);
@@ -442,7 +442,8 @@ export function erzeuge(a) {
     get aktiv() { return !tot; },
     // neu messen (neuer Stand, Fenster geändert)
     messen: neuMessen,
-    // Zustand zeichnen, wenn sich etwas geändert hat. z: {ringe: {id: {zustand, an, e, strich, punkte, verborgen}}, nabe: {r, deckkraft}}.
+    // Zustand zeichnen, wenn sich etwas geändert hat. z: {ringe: {id: {zustand, an, e, strich, punkte, sicht}}, nabe: {r, deckkraft}};
+    // e: Aufbau beim Laden (Ring wächst), sicht: 0 solange eine Detailansicht aus diesem Ring geöffnet ist, danach weich wieder 1.
     // Gibt false zurück, wenn die Bühne nicht mehr zeichnen kann (sie hat sich dann abgemeldet, ohne a.rueckfall()).
     zeichne(z) {
       if (tot || !gl) return false;

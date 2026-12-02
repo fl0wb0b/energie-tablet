@@ -249,7 +249,15 @@ test('stern.mjs mit 3D-Bühne: im SVG nur Ring-Kreis, Speichen, Punkte und Nabe 
   // verborgener Ring (Detailansicht öffnet): sofort ohne diesen Ring
   stern.bewege(10, 'voll'); const b = z.behalten;
   ringe[0].style.visibility = 'hidden'; stern.bewege(10, 'voll'); assert.equal(z.behalten, b + 1, 'Ring verborgen → neu');
-  ringe[0].style.visibility = ''; stern.bewege(10, 'voll'); assert.equal(z.behalten, b + 2, 'wieder da → neu');
+  // nach dem Schließen weich wieder da (0,2 s, solange Bilder laufen): neu, bis er ganz da ist, dann nicht mehr
+  ringe[0].style.visibility = ''; stern.bewege(10, 'voll'); assert.equal(z.behalten, b + 1, 'noch nicht eingeblendet');
+  stern.bewege(10.1, 'voll'); assert.equal(z.behalten, b + 2, 'halb');
+  stern.bewege(10.2, 'voll'); assert.equal(z.behalten, b + 3, 'ganz');
+  stern.bewege(10.3, 'voll'); assert.equal(z.behalten, b + 3, 'fertig, nichts Seltenes mehr neu');
+  // Stufe „aus“ (keine Bilderschleife): sofort wieder da
+  ringe[1].style.visibility = 'hidden'; stern.bewege(20, 'aus'); const c = z.behalten;
+  ringe[1].style.visibility = ''; stern.bewege(20, 'aus'); assert.equal(z.behalten, c + 1);
+  stern.bewege(20, 'aus'); assert.equal(z.behalten, c + 1, 'sofort ganz da');
   // 2D-Punkte werden im 3D-Zustand nicht angefasst
   assert.ok(punkte.kinder.every((c) => c.attr.transform === undefined), 'keine 2D-Punkte');
 });
