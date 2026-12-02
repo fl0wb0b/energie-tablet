@@ -151,17 +151,29 @@ function tonneSvg(H, eltern, x, y, k, farbe, breite) {
   for (const d of AM.TONNE) H.s('path', { d }, g);
   return g;
 }
-function text(H, eltern, x, y, inhalt, a) {
-  const t = H.s('text', { x, y, ...a }, eltern);
-  t.textContent = inhalt;
-  return t;
+// Kleine eigene SVG ohne Text mit einer Tonne, Mitte der Tonne bei cx/cy (in Pixeln des Elternkastens), feste Größe 32 × 34 Einheiten
+// mal k (die Tonne reicht von -14 bis 14 und von -14,5 bis 15,5, dazu die halbe Strichbreite)
+function tonneKlein(H, eltern, cx, cy, k, farbe, breite) {
+  const sv = H.s('svg', { viewBox: '-16 -17 32 34', width: +(32 * k).toFixed(2), height: +(34 * k).toFixed(2) }, eltern);
+  H.lage(sv, +(cx - 16 * k).toFixed(2), +(cy - 17 * k).toFixed(2));
+  tonneSvg(H, sv, 0, 0, 1, farbe, breite);
+  return sv;
 }
-// Fläche mit eigener SVG im Bühnenmaß (viewBox = Lage), als Kasten in der Ebene
-function flaeche(H, x, y, b, hh) {
-  const box = H.lage(H.h('div', 'inhalt', H.ebene), x, y, b, hh);
-  const sv = H.s('svg', { viewBox: `${x} ${y} ${b} ${hh}`, width: b, height: hh }, box);
-  H.lage(sv, 0, 0);
-  return { box, sv };
+// Geschriebenes als HTML (am Fire-Tablet verrutschen SVG-Flächen mit Text: Größe 0,85–0,9 und zur Mitte verschoben, 02.12.2026):
+// x/y wie beim SVG-Text, y = Grundlinie. Bei Outfit mit Zeilenhöhe 1 liegt die Grundlinie etwa 0,87 Schriftgrößen unter der Oberkante
+// (gemessen gegen den früheren SVG-Text, Firefox: pixelgleich mit diesen ganzen Werten).
+const GRUND = { 17: 15, 18: 16, 20: 18, 21: 19, 22: 19, 24: 21, 30: 26 };
+// ausr: 'links' (x = linke Kante), 'mitte' (x = Mitte, Breite b), 'rechts' (x = rechte Kante, Breite b)
+function schrift(H, eltern, x, y, inhalt, fs, farbe, gewicht, ausr, b) {
+  const e = H.h('div', 'd-kalt', eltern, inhalt);
+  e.style.fontSize = `${fs}px`;
+  e.style.color = farbe;
+  if (gewicht) e.style.fontWeight = String(gewicht);
+  const links = ausr === 'mitte' ? x - b / 2 : ausr === 'rechts' ? x - b : x;
+  H.lage(e, +links.toFixed(2), +(y - (GRUND[fs] ?? Math.round(fs * 0.87))).toFixed(2), ausr === 'links' ? undefined : b);
+  if (ausr === 'mitte') e.style.textAlign = 'center';
+  if (ausr === 'rechts') e.style.textAlign = 'right';
+  return e;
 }
 
 function kalender(o, m, H) {
@@ -174,21 +186,25 @@ function kalender(o, m, H) {
   // Berührung an (er ist größer als das Blatt): nur das Blatt zählt als Inhalt (Tipp dort schließt nicht), daneben schließt ein Tipp.
   const box = H.lage(H.h('div', 'd-held', H.ebene), KB.x, KB.y, KB.b, KB.h);
   box.style.pointerEvents = 'none';
-  const sv = H.s('svg', { viewBox: `${KB.x} ${KB.y} ${KB.b} ${KB.h}`, width: KB.b, height: KB.h }, box);
-  H.lage(sv, 0, 0);
-  text(H, sv, B.x, B.titelY, b.titel, { 'font-size': 30, 'font-weight': 700, fill: WEISS });
-  text(H, sv, B.wischX, B.titelY, b.wisch, { 'text-anchor': 'end', 'font-size': 18, fill: DUNKEL });
-  KM.WOCHE.forEach((w, i) => text(H, sv, B.spalte0 + i * B.spalte, B.wochenY, w, { 'text-anchor': 'middle', 'font-size': 17, fill: i >= 5 ? DUNKEL : GRAU }));
+  // Koordinaten im Kasten: Bühnenmaß minus KB.x/KB.y
+  const bx = (x) => x - KB.x;
+  const by = (y) => y - KB.y;
+  schrift(H, box, bx(B.x), by(B.titelY), b.titel, 30, WEISS, 700, 'links');
+  schrift(H, box, bx(B.wischX), by(B.titelY), b.wisch, 18, DUNKEL, 0, 'rechts', 300);
+  KM.WOCHE.forEach((w, i) => schrift(H, box, bx(B.spalte0 + i * B.spalte), by(B.wochenY), w, 17, i >= 5 ? DUNKEL : GRAU, 0, 'mitte', B.spalte));
   for (const z of b.zellen) {
     if (z.heute || z.abholung) {
-      H.s('rect', { x: z.x - B.zelleB / 2, y: z.y, width: B.zelleB, height: B.zelleH, rx: 14, fill: z.abholung ? FL : 'none',
-        stroke: z.heute ? WEISS : 'none', 'stroke-width': 2 }, sv);
+      // Rand 2 px mittig auf der Kante des Rechtecks wie der SVG-Strich: Kasten 1 px größer, Rand nach innen
+      const r = H.lage(H.h('div', '', box), bx(z.x - B.zelleB / 2) - 1, by(z.y) - 1, B.zelleB + 2, B.zelleH + 2);
+      r.style.boxSizing = 'border-box';
+      r.style.borderRadius = '15px';
+      if (z.abholung) r.style.background = FL;
+      if (z.heute) r.style.border = `2px solid ${WEISS}`;
     }
-    text(H, sv, z.x, z.y + B.zahlDy, String(z.d), { 'text-anchor': 'middle', 'font-size': 22, 'font-weight': z.heute || z.abholung ? 700 : 400,
-      fill: z.vergangen ? VERGANGEN : WEISS });
-    z.farben.forEach((f, i) => tonneSvg(H, sv, z.x - (B.tonneAbstand * (z.farben.length - 1)) / 2 + i * B.tonneAbstand, z.y + B.tonneDy, B.tonneK, f, 2.6));
+    schrift(H, box, bx(z.x), by(z.y + B.zahlDy), String(z.d), 22, z.vergangen ? VERGANGEN : WEISS, z.heute || z.abholung ? 700 : 400, 'mitte', B.zelleB);
+    z.farben.forEach((f, i) => tonneKlein(H, box, bx(z.x - (B.tonneAbstand * (z.farben.length - 1)) / 2 + i * B.tonneAbstand), by(z.y + B.tonneDy), B.tonneK, f, 2.6));
   }
-  if (b.bekannt) text(H, sv, B.x, b.bekanntY, b.bekannt, { 'font-size': 18, fill: DUNKEL });
+  if (b.bekannt) schrift(H, box, bx(B.x), by(b.bekanntY), b.bekannt, 18, DUNKEL, 0, 'links');
   // Ursprung: Mitte der Datumsfläche bzw. der Tonnen im Kopf; das Blatt wächst von dort an seinen Platz
   const ursprung = o.arg === 'tonnen' && m.kopfTonnen > 0 ? { x: (tonneX(0) + tonneX(m.kopfTonnen - 1)) / 2, y: KOPF_ABFALL.y } : DATUM;
   const s0 = 0.08;
@@ -210,15 +226,19 @@ function kalender(o, m, H) {
   if (m.leer) r.push(H.lage(H.h('div', 'd-klein inhalt', H.ebene, m.leer), L.x, L.titelY + 70 - 18));
   m.liste.forEach((g, i) => {
     const unten = i + 1 < m.liste.length ? m.liste[i + 1].strichY : g.arten[g.arten.length - 1].y + 16;
-    const f = flaeche(H, L.x - 20, g.strichY - 2, L.x1 - L.x + 40, unten - g.strichY + 2);
-    H.s('line', { x1: L.x, y1: g.strichY, x2: L.x1, y2: g.strichY, stroke: STRICH, 'stroke-width': 2 }, f.sv);
-    text(H, f.sv, L.x, g.kopfY, g.datum, { 'font-size': 24, 'font-weight': 700, fill: WEISS });
-    text(H, f.sv, L.x1, g.kopfY, g.wann, { 'text-anchor': 'end', 'font-size': 21, fill: g.bald ? WEISS : GRAU });
+    // eine Gruppe = ein Element (gestaffeltes Einblenden); darin alles als HTML, Koordinaten relativ zur Gruppe
+    const gx = L.x - 20;
+    const gy = g.strichY - 2;
+    const grp = H.lage(H.h('div', 'inhalt', H.ebene), gx, gy, L.x1 - L.x + 40, unten - g.strichY + 2);
+    const strich = H.lage(H.h('div', '', grp), L.x - gx, g.strichY - 1 - gy, L.x1 - L.x, 2);
+    strich.style.background = STRICH;
+    schrift(H, grp, L.x - gx, g.kopfY - gy, g.datum, 24, WEISS, 700, 'links');
+    schrift(H, grp, L.x1 - gx, g.kopfY - gy, g.wann, 21, g.bald ? WEISS : GRAU, 0, 'rechts', 200);
     for (const a of g.arten) {
-      tonneSvg(H, f.sv, L.x + 14, a.y, 0.72, a.farbe, 2.3);
-      text(H, f.sv, L.x + 34, a.y + 7, a.art, { 'font-size': 20, fill: m.alt ? GRAU : NAME });
+      tonneKlein(H, grp, L.x + 14 - gx, a.y - gy, 0.72, a.farbe, 2.3);
+      schrift(H, grp, L.x + 34 - gx, a.y + 7 - gy, a.art, 20, m.alt ? GRAU : NAME, 0, 'links');
     }
-    r.push(f.box);
+    r.push(grp);
   });
   return { ursprung };
 }

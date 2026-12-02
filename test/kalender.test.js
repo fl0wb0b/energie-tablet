@@ -202,7 +202,7 @@ async function zeichne(s, arg, kalSeite) {
     auf: () => {}, blendeEin: () => {}, wert: () => new El('div') };
   const m = Z.modell(s, 'kalender');
   const bau = Z.baue(o, m, null, H);
-  const texte = alle(ebene).filter((e) => e.name === 'text').map((e) => e.textContent);
+  const texte = alle(ebene).filter((e) => e.className === 'd-kalt').map((e) => e.textContent);
   return { Z, o, m, bau, ebene, texte, blatt: o.kalBlatt };
 }
 
@@ -211,16 +211,23 @@ test('Zeichnung Dezember: Titel, Wischhinweis, Wochentage, 31 Tage, heute umrand
   assert.deepEqual(bau.ursprung, { x: 640, y: 42 }, 'wächst aus der Datumsfläche');
   assert.ok(texte.includes('Dezember 2026') && texte.includes('wischen: Januar ›') && texte.includes('Termine bekannt bis Do 17.12.'));
   for (const w of ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']) assert.ok(texte.includes(w), w);
-  const tageText = alle(blatt).filter((e) => e.name === 'text' && e.attr['font-size'] === '22');
+  const tageText = alle(blatt).filter((e) => e.className === 'd-kalt' && e.style.fontSize === '22px');
   assert.equal(tageText.length, 31);
-  assert.deepEqual(tageText.filter((e) => e.attr.fill === '#4a4a4a').map((e) => e.textContent), ['1'], 'vergangen grau');
-  const rechtecke = alle(blatt).filter((e) => e.name === 'rect');
-  assert.deepEqual(rechtecke.map((r) => [r.attr.x, r.attr.y, r.attr.fill, r.attr.stroke]),
-    [['220', '194', 'none', '#fff'], ['396', '194', '#1c1c1c', 'none'], ['484', '194', '#1c1c1c', 'none'], ['308', '342', '#1c1c1c', 'none']]);
-  const tonnen = alle(blatt).filter((e) => e.name === 'g' && /scale\(0\.62\)/.test(e.attr.transform || ''));
-  assert.deepEqual(tonnen.map((g) => [g.attr.transform, g.attr.stroke]), [
-    ['translate(424 244) scale(0.62)', BIO], ['translate(448 244) scale(0.62)', GELB], ['translate(524 244) scale(0.62)', PAPIER],
-    ['translate(336 392) scale(0.62)', BIO], ['translate(360 392) scale(0.62)', REST]]);
+  assert.deepEqual(tageText.filter((e) => e.style.color === '#4a4a4a').map((e) => e.textContent), ['1'], 'vergangen grau');
+  assert.deepEqual(tageText.filter((e) => e.style.fontWeight === '700').map((e) => e.textContent), ['2', '4', '5', '17'], 'heute und Abholtage fett');
+  // Rahmen heute und dunkle Fläche der Abholtage als div (Lage im Kasten: Bühne minus 0 und 90; 1 px größer wegen der Strichmitte)
+  const rechtecke = alle(blatt).filter((e) => e.name === 'div' && e.className === '' && e.style.borderRadius);
+  assert.deepEqual(rechtecke.map((r) => [r.style.left, r.style.top, r.style.width, r.style.height, r.style.background || 'none', r.style.border || 'none']),
+    [['219px', '103px', '82px', '68px', 'none', '2px solid #fff'], ['395px', '103px', '82px', '68px', '#1c1c1c', 'none'],
+      ['483px', '103px', '82px', '68px', '#1c1c1c', 'none'], ['307px', '251px', '82px', '68px', '#1c1c1c', 'none']]);
+  assert.ok(rechtecke.every((r) => r.style.borderRadius === '15px' && r.style.boxSizing === 'border-box'));
+  // kleine Tonnen: je Tonne eine eigene SVG ohne Text, feste Größe, Mitte bei (x, y) des Auftrags (Kasten: y minus 90)
+  const tonnen = alle(blatt).filter((e) => e.name === 'svg');
+  const mitte = (v) => [+(parseFloat(v.style.left) + 16 * 0.62).toFixed(2), +(parseFloat(v.style.top) + 17 * 0.62).toFixed(2)];
+  assert.deepEqual(tonnen.map(mitte), [[424, 154], [448, 154], [524, 154], [336, 302], [360, 302]]);
+  assert.ok(tonnen.every((v) => v.attr.width === '19.84' && v.attr.height === '21.08' && v.attr.viewBox === '-16 -17 32 34'));
+  assert.deepEqual(tonnen.map((v) => alle(v).find((e) => e.name === 'g').attr.stroke), [BIO, GELB, PAPIER, BIO, REST]);
+  assert.ok(alle(blatt).filter((e) => e.name === 'svg').every((v) => alle(v).every((e) => e.name !== 'text')));
   // Liste: Überschrift und drei Gruppen erscheinen gestaffelt
   assert.equal(o.reihe.length, 4);
   // Überschrift als HTML-Text (als SVG-Text in eigener kleiner Fläche war sie am Fire-Tablet nur etwa 0,4-mal so groß, 02.12.2026)
@@ -229,6 +236,19 @@ test('Zeichnung Dezember: Titel, Wischhinweis, Wochentage, 31 Tage, heute umrand
   assert.deepEqual([o.reihe[0].style.left, o.reihe[0].style.top], ['760px', '113px']);
   assert.ok(!texte.includes('Nächste Abholungen'), 'kein SVG-Text');
   for (const t of ['Fr 04.12.', 'übermorgen', 'Gelbe Tonne', 'Sa 05.12.', 'in 3 Tagen', 'Do 17.12.', 'in 15 Tagen', 'Restabfall']) assert.ok(texte.includes(t), t);
+  // jede Gruppe ein Element mit Strich, Datum (24 px, fett, weiß), Abstand rechtsbündig (21 px, hell wenn bald), Tonnen und Namen
+  const gr = o.reihe[1];
+  assert.equal(gr.className, 'inhalt');
+  assert.deepEqual([gr.style.left, gr.style.top, gr.style.width, gr.style.height], ['740px', '158px', '470px', '126px']);
+  const [strich, datum, wann, ...rest] = gr.kinder;
+  assert.deepEqual([strich.style.left, strich.style.top, strich.style.width, strich.style.height, strich.style.background], ['20px', '1px', '430px', '2px', '#222']);
+  assert.deepEqual([datum.textContent, datum.style.fontSize, datum.style.fontWeight, datum.style.color, datum.style.left, datum.style.top], ['Fr 04.12.', '24px', '700', '#fff', '20px', '21px']);
+  assert.deepEqual([wann.textContent, wann.style.fontSize, wann.style.color, wann.style.textAlign, wann.style.left, wann.style.width], ['übermorgen', '21px', '#fff', 'right', '250px', '200px']);
+  assert.deepEqual(rest.map((e) => e.name), ['svg', 'div', 'svg', 'div']);
+  assert.deepEqual([rest[1].textContent, rest[1].style.fontSize, rest[1].style.color, rest[1].style.left], ['Bioabfall', '20px', '#cfcfcf', '54px']);
+  assert.equal(o.reihe[2].kinder[2].style.color, '#8e8e8e', 'nicht bald: grau');
+  assert.ok(o.reihe.slice(1).every((e) => alle(e).every((x) => x.name !== 'text')));
+  assert.ok(alle(ebene).every((e) => e.name !== 'text'), 'in der Kalender-Ansicht kein SVG-Text');
   // nur das Blatt (Titel bis letzte Zeile) zählt als Inhalt, der größere Kasten des Blatts nimmt keine Berührung an
   assert.equal(blatt.style.pointerEvents, 'none');
   assert.doesNotMatch(blatt.className, /inhalt/);
@@ -250,8 +270,9 @@ test('Zeichnung Januar (gewischt bzw. kalender:weiter): keine Abholtage, Hinweis
     const { texte, blatt, ebene, o } = await zeichne(stand(), arg, seite);
     assert.equal(o.kalSeite, 1);
     assert.ok(texte.includes('Januar 2027') && texte.includes('‹ Dezember') && texte.includes('Termine bekannt bis Do 17.12.'));
-    assert.equal(alle(blatt).filter((e) => e.name === 'rect').length, 0);
-    assert.equal(alle(blatt).filter((e) => e.name === 'text' && e.attr['font-size'] === '22').length, 31);
+    assert.equal(alle(blatt).filter((e) => e.style.borderRadius).length, 0);
+    assert.equal(alle(blatt).filter((e) => e.name === 'svg').length, 0, 'keine Tonnen im Januar');
+    assert.equal(alle(blatt).filter((e) => e.className === 'd-kalt' && e.style.fontSize === '22px').length, 31);
     assert.deepEqual(alle(ebene).filter((e) => e.dataset.tat === 'monat').map((e) => e.dataset.nr), ['0']);
   }
   const { bau } = await zeichne(stand(), 'tonnen');
@@ -268,7 +289,8 @@ test('Zeichnung ohne Termine: Blatt mit heute, rechts „keine Termine bekannt�
     [['d-klein d-kalkopf inhalt', 'Nächste Abholungen'], ['d-klein inhalt', 'keine Termine bekannt']]);
   assert.ok(!texte.includes('keine Termine bekannt'), 'HTML statt SVG-Text');
   assert.equal(m.meldung, 'Anzeige ohne Verbindung');
-  assert.deepEqual(alle(blatt).filter((e) => e.name === 'rect').map((r) => r.attr.stroke), ['#fff']);
+  assert.deepEqual(alle(blatt).filter((e) => e.style.borderRadius).map((r) => r.style.border), ['2px solid #fff']);
+  assert.ok(alle(blatt).every((e) => e.name !== 'text' && e.name !== 'svg'));
   assert.ok(!texte.some((t) => /bekannt bis/.test(t)));
 });
 
