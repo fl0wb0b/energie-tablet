@@ -10,6 +10,7 @@ const path = require('node:path');
 const J = JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', 'haus_modell.json'), 'utf8')); // unverändert aus paket3d/modell.json
 const BIN = fs.readFileSync(path.join(__dirname, '..', 'seite', 'bild', 'haus', 'modell.bin'));
 const R = () => import('../seite/haus3dmodell.mjs');
+const { pruefeGebacken, pruefeDaten } = require('./hilfen_3d.js');
 const lies = (n) => fs.readFileSync(path.join(__dirname, '..', 'seite', n), 'utf8');
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', `${n}.json`), 'utf8'));
 const ohneKommentare = (t) => t.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -408,7 +409,7 @@ test('Quelltext: WebGL von Hand; Bildschleife nur in haus3d.mjs, laufend nur in 
   // das Gerät: ein Puffer, dreimal gezeichnet, je verschoben an seinen Ort
   assert.match(w, /uniform vec3 uVersatz;/);
   assert.match(w, /vec3 p = aP \* 0\.001 \+ uVersatz \+ n \* uDick;/);
-  assert.match(w, /for \(const g of R\.MODELL\.geraete\) \{ gl\.uniform3fv\(o\.uVersatz, g\); teil\(st\.bGeraet, st\.v\.geraet\.anzahl\); \}/);
+  assert.match(w, /for \(const g of R\.MODELL\.geraete\) \{ gl\.uniform3fv\(o\.uVersatz, g\); teil\(st\.bGeraet, st\.gb \? st\.bAoGeraet : null, st\.v\.geraet\.anzahl\); \}/);
   const stelle = w.slice(w.indexOf('stelle(t) {'), w.indexOf('ende() { ende(); }'));
   assert.match(stelle, /if \(tot \|\| !aktiv \|\| !a\.standbild\) return;/);
   assert.match(stelle, /zeichne\(\{ haus: R\.stueckPhase\(T, Z\.dauer\), speicher: R\.stueckPhase\(T, Z\.speicherDauer\) \}\)/);
@@ -452,4 +453,32 @@ test('Lage: Szene und Zahlen der linken Spalte überdecken sich nicht; Zahlen wi
   assert.ok(Z.heute[0] + 130 < 572, 'links der rechten Spalte');
   assert.deepEqual(Z, { haupt: [150, 612], heute: [404, 626] });
   assert.match(det, /szene: \{ haupt: \[150, 612\], heute: \[404, 626\] \}/, 'wie die Wallbox');
+});
+
+// ---------- Gebackenes Licht (ao.bin je Ecke, Schattenbild der Scheibe)
+test('Gebackenes Licht: ao.bin hat je Ecke der modell.bin ein Byte (Gruppen „fest“, „geraet“; Scheibe frei), Schattenbild 512 × 512 Graustufen, Lage wie ao.json', async () => {
+  const { MODELL: M, SCHATTEN: S } = await R();
+  pruefeDaten({ name: 'haus', M, S });
+  const H = await import('../seite/haus3d.mjs');
+  assert.ok(H.AO_K > 0.2 && H.AO_K < 0.8 && H.SCHATTEN_K > 0.1 && H.SCHATTEN_K < 0.8 && H.SCHATTEN_AB >= 0.8 && H.SCHATTEN_AB < 1);
+});
+
+test('Gebackenes Licht: das Gerät trägt seine eigenen Werte (alle drei Orte), gezeichnet mit ao.bin und Schattenbild, ohne eines davon wie bisher', async () => {
+  const { MODELL: M } = await R();
+  await pruefeGebacken({ datei: 'haus3d.mjs', name: 'haus', extra: { szene: { staerke: 1, speicher: 'entlaedt' } }, mitSchatten: true,
+    erwartet: (ao) => [ao.subarray(0, M.ecken.fest), ao.subarray(M.ecken.fest, M.ecken.fest + M.ecken.geraet)] });
+});
+
+test('Quelltext: gebackenes Licht des Hauses – Verdeckung vor dem Leuchten, nicht auf Stahl; Gerät mit eigenem Puffer; Scheibe aus dem Schattenbild, sonst die Kästen', () => {
+  const w = ohneKommentare(lies('haus3d.mjs'));
+  assert.equal(J.stoffe.indexOf('stahl'), 5);
+  assert.match(w, /if \(uGebacken > 0\.5 && s != 5\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  c = mix\(c, em \* \(0\.85 \+ 0\.15 \* nv\), emA\);/);
+  assert.match(w, /if \(uGebacken > 0\.5\) c \*= mix\(\$\{SCHATTEN_K\.toFixed\(3\)\}, 1\.0, smoothstep\(\$\{SCHATTEN_AB\.toFixed\(3\)\}, 1\.0, texture2D\(uSchatten, vec2\(\(vP\.x - /);
+  assert.match(w, /else \{\s*float w = kasten\(vP\.xy, vec2\(0\.8, -0\.265\)/);
+  assert.match(w, /st\.bAo = aoPuffer\(gl, g\.ao\.subarray\(0, f\)\); st\.bAoGeraet = aoPuffer\(gl, g\.ao\.subarray\(f, f \+ st\.v\.geraet\.anzahl\)\);/);
+  assert.match(w, /const GB = gebacken\('haus', R\.MODELL\.bytes \/ R\.MODELL\.bytesJeEcke, true\);/);
+  assert.match(w, /Promise\.all\(\[ladeModell\(\), GB\.lade\(win\)\]\)\.then\(\(\[b, g\]\) => starte\(b, g\), \(\) => ende\(\)\);/);
+  const stelle = w.slice(w.indexOf('stelle(t) {'), w.indexOf('ende() { ende(); }'));
+  assert.match(stelle, /if \(tot \|\| !aktiv \|\| !a\.standbild\) return;\s*if \(!bereit\) \{ spaeter = t; return; \}/);
+  assert.doesNotMatch(w, /generateMipmap/);
 });
