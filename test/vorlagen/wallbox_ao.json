@@ -1,0 +1,22 @@
+{
+ "name": "wallbox",
+ "ecken": 91266,
+ "reichweite_m": 0.06,
+ "proben": 256,
+ "reihenfolge": [
+  "fest",
+  "stecker"
+ ],
+ "bedeutung": "je Ecke ein Byte, 0 = ganz verdeckt, 255 = frei; gleiche Reihenfolge wie modell.bin",
+ "schatten": {
+  "ebene": "y",
+  "tiefe": 0.061,
+  "mitte": [
+   0.0,
+   0.177
+  ],
+  "groesse": 0.8772,
+  "achsen": "u = (x − mitte.x) / groesse + 0,5 (nach rechts), v = (z − mitte.z) / groesse + 0,5 (nach oben, Bild oben)",
+  "werte": "linear (Raw)"
+ }
+}

@@ -11,6 +11,7 @@ const SEITE = path.join(TMP, 'seite');
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const STAND = { t: 1234567, ringe: [] };
 const WEBP = ['anlage', 'anlage_aus', 'luefter'];
+const GEBACKEN = ['wp', 'wallbox', 'netz', 'pv', 'haus', 'speicher'];
 
 let s;
 let tickWert;
@@ -107,6 +108,14 @@ test.before(async () => {
   fs.writeFileSync(path.join(SEITE, 'speicher3d.mjs'), 'export const s = 1;');
   fs.writeFileSync(path.join(SEITE, 'speicher3dmodell.mjs'), 'export const sm = 1;');
   fs.writeFileSync(path.join(SEITE, 'speicher3dprobe.mjs'), 'export const p = 1;');
+  // Gebackenes Licht: je Ansicht ao.bin, außer wp schatten.png, dazu Fremdes daneben (auch ein schatten.png bei wp)
+  GEBACKEN.forEach((n, i) => {
+    fs.writeFileSync(path.join(SEITE, 'bild', n, 'ao.bin'), Buffer.from([i, 255, 0, 128]));
+    fs.writeFileSync(path.join(SEITE, 'bild', n, 'schatten.png'), Buffer.concat([PNG, Buffer.from([i])]));
+    fs.writeFileSync(path.join(SEITE, 'bild', n, 'ao.json'), '{}');
+    fs.writeFileSync(path.join(SEITE, 'bild', n, 'schatten.webp'), Buffer.from([1]));
+  });
+  fs.writeFileSync(path.join(SEITE, 'bild', 'ao.bin'), Buffer.from([9]));
   fs.mkdirSync(path.join(SEITE, 'ton'), { recursive: true });
   fs.writeFileSync(path.join(SEITE, 'ton', 'muell.mp3'), Buffer.from([0xff, 0xfb, 1, 2]));
   fs.writeFileSync(path.join(SEITE, 'ton', 'fremd.mp3'), Buffer.from([0xff, 0xfb, 3]));
@@ -363,6 +372,33 @@ test('Anlage in 3D: genau ein Modell unter /bild/wp/modell.bin (application/octe
     assert.equal(m.status, 200, p);
     assert.equal(m.kopf['content-type'], 'text/javascript; charset=utf-8');
     assert.equal(m.text, t);
+  }
+});
+
+test('Gebackenes Licht der 3D-Ansichten: genau ao.bin je Ansicht (application/octet-stream) und schatten.png außer bei wp (image/png), sonst nichts', async () => {
+  for (const [i, n] of GEBACKEN.entries()) {
+    const a = await get(`/bild/${n}/ao.bin`);
+    assert.equal(a.status, 200, n);
+    assert.equal(a.kopf['content-type'], 'application/octet-stream');
+    assert.equal(a.kopf['cache-control'], 'no-cache');
+    assert.equal(a.kopf['x-content-type-options'], 'nosniff');
+    assert.deepEqual([...a.roh], [i, 255, 0, 128]);
+    const k = await anfrage('HEAD', `/bild/${n}/ao.bin`);
+    assert.equal(k.status, 200); assert.equal(k.roh.length, 0);
+    const s = await get(`/bild/${n}/schatten.png`);
+    if (n === 'wp') { assert.equal(s.status, 404, 'die Wärmepumpe hat kein Schattenbild'); continue; }
+    assert.equal(s.status, 200, n);
+    assert.equal(s.kopf['content-type'], 'image/png');
+    assert.equal(s.kopf['cache-control'], 'no-cache');
+    assert.deepEqual([...s.roh], [...PNG, i]);
+  }
+  for (const p of ['/bild/netz/ao.json', '/bild/netz/AO.bin', '/bild/netz/ao.bin/x', '/bild/netz//ao.bin', '/bild/netz/ao.bin%00', '/bild/netz/../netz/ao.bin',
+    '/bild/netz/%2e%2e/ao.bin', '/bild/netz/ao', '/bild/ao.bin', '/ao.bin', '/bild/stern/ao.bin', '/bild/akku/ao.bin', '/bild/netz/schatten.webp',
+    '/bild/netz/SCHATTEN.png', '/bild/netz/schatten.png/x', '/bild/netz//schatten.png', '/bild/wp/schatten.png', '/bild/schatten.png', '/schatten.png',
+    '/bild/netz/../pv/schatten.png', '/bild/pv/%2e%2e/netz/schatten.png', '/bild/wallbox/ao.bin?x/../../modell.bin']) {
+    const r = await get(p);
+    if (p.includes('?')) { assert.deepEqual([...r.roh], [GEBACKEN.indexOf('wallbox'), 255, 0, 128], 'Anfrageteil wird nicht Teil des Wegs'); continue; }
+    assert.equal(r.status, 404, p);
   }
 });
 

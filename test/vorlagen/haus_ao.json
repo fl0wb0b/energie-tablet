@@ -1,0 +1,22 @@
+{
+ "name": "haus",
+ "ecken": 33429,
+ "reichweite_m": 0.16,
+ "proben": 256,
+ "reihenfolge": [
+  "fest",
+  "geraet"
+ ],
+ "bedeutung": "je Ecke ein Byte, 0 = ganz verdeckt, 255 = frei; gleiche Reihenfolge wie modell.bin",
+ "schatten": {
+  "ebene": "z",
+  "hoehe": 0.0,
+  "mitte": [
+   0.0,
+   0.0
+  ],
+  "groesse": 2.8091,
+  "achsen": "u = (x − mitte.x) / groesse + 0,5 (nach rechts), v = (y − mitte.y) / groesse + 0,5 (nach hinten, Bild oben)",
+  "werte": "linear (Raw)"
+ }
+}

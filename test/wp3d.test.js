@@ -10,6 +10,7 @@ const path = require('node:path');
 const J = JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', 'wp_modell.json'), 'utf8')); // unverändert aus paket3d/modell.json
 const BIN = fs.readFileSync(path.join(__dirname, '..', 'seite', 'bild', 'wp', 'modell.bin'));
 const R = () => import('../seite/wp3dmodell.mjs');
+const { pruefeGebacken, pruefeDaten } = require('./hilfen_3d.js');
 const lies = (n) => fs.readFileSync(path.join(__dirname, '..', 'seite', n), 'utf8');
 const ohneKommentare = (t) => t.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 const nah = (a, b, tol, was) => assert.ok(Math.abs(a - b) <= tol, `${was}: ${a} statt ${b} (±${tol})`);
@@ -361,4 +362,85 @@ test('Quelltext: WebGL von Hand ohne Bibliothek; Bildschleife nur in wp3d.mjs; S
   // die Fläche nimmt keine Berührung an (der Kasten der Anlage fängt den Finger)
   assert.match(w, /pointerEvents: 'none'/);
   assert.match(w, /a\.box\.setPointerCapture\(e\.pointerId\)/);
+});
+
+// ---------- Gebackenes Licht (ao.bin je Ecke; die Wärmepumpe hat keine große Fläche und kein Schattenbild)
+test('Gebackenes Licht: ao.bin hat je Ecke der modell.bin ein Byte (Reihenfolge wie ao.json), kein Schattenbild; Stärke in Grenzen', async () => {
+  const { MODELL: M } = await R();
+  pruefeDaten({ name: 'wp', M, S: null });
+  const W = await import('../seite/wp3d.mjs');
+  assert.ok(W.AO_K > 0.2 && W.AO_K < 0.8, `AO_K ${W.AO_K}`);
+});
+
+test('Gebackenes Licht: mit ao.bin dämpft die Verdeckung je Ecke das Licht; ohne ao.bin zeichnet die Ansicht wie bisher (3D bleibt, nie das Bild)', async () => {
+  await pruefeGebacken({ datei: 'wp3d.mjs', name: 'wp', extra: { texte: {}, an: true, bewegt: true }, mitSchatten: false, erwartet: (ao) => [ao] });
+});
+
+test('Lader des gebackenen Lichts (gebacken() in wp3d.mjs): einmal je Seite, Rückfall null bei fehlender oder falscher Datei, Standbild synchron bzw. mit <img>', async () => {
+  const W = await import('../seite/wp3d.mjs');
+  const vorher = { fetch: globalThis.fetch, XHR: globalThis.XMLHttpRequest };
+  let holen = 0; let antwort = () => new Uint8Array(6);
+  globalThis.fetch = () => { holen++; const d = antwort(); return Promise.resolve(d ? { ok: true, arrayBuffer: () => Promise.resolve(d.buffer) } : { ok: false }); };
+  class Bild { set src(w) { this.weg = w; setImmediate(() => { this.naturalWidth = this.naturalHeight = Bild.mass; if (Bild.mass) this.onload(); else this.onerror(); }); } }
+  Bild.mass = 512;
+  try {
+    // ohne Schattenbild: nur ao.bin; Länge muss passen
+    const g0 = W.gebacken('test', 6, false);
+    const a = await g0.lade({ Image: Bild });
+    assert.equal(a.ao.length, 6); assert.equal(a.bild, null);
+    assert.equal(await g0.lade({ Image: Bild }), a, 'behalten'); assert.equal(holen, 1);
+    antwort = () => new Uint8Array(5);
+    const g1 = W.gebacken('test', 6, true);
+    assert.equal(await g1.lade({ Image: Bild }), null, 'falsche Länge'); assert.equal(g1.da, null);
+    antwort = () => new Uint8Array(6);
+    const b = await g1.lade({ Image: Bild });
+    assert.equal(b.ao.length, 6); assert.equal(b.bild.weg, '/bild/test/schatten.png'); assert.equal(holen, 3, 'nach Fehlschlag neu geladen');
+    for (const m of [0, 256]) { Bild.mass = m; assert.equal(await W.gebacken('test', 6, true).lade({ Image: Bild }), null, `Bild ${m}`); }
+    antwort = () => null;
+    assert.equal(await W.gebacken('test', 6, true).lade({ Image: Bild }), null, 'ao.bin fehlt');
+    assert.equal(await W.gebacken('test', 6, true).lade({}), null, 'ohne Image kein Wurf');
+    // Standbild: ao.bin synchron (XMLHttpRequest), das Bild als <img> im Kasten, danach wieder heraus; fertig genau einmal
+    let status = 200;
+    globalThis.XMLHttpRequest = class { open(m, w, asyn) { assert.equal(asyn, false); this.w = w; } overrideMimeType() {} send() { this.status = status; this.responseText = String.fromCharCode(1, 2, 3, 250, 251, 252); } };
+    const kasten = { kinder: [], appendChild(k) { this.kinder.push(k); k.parentNode = this; }, removeChild(k) { this.kinder = this.kinder.filter((x) => x !== k); k.parentNode = null; } };
+    const img = () => { const e = { style: {}, hoerer: {}, addEventListener(t, f) { this.hoerer[t] = f; }, parentNode: null }; return e; };
+    const doc = { createElement: (t) => { assert.equal(t, 'img'); return img(); } };
+    let rufe = [];
+    W.gebacken('test', 6, false).sofort(doc, kasten, (g) => rufe.push(g));
+    assert.equal(rufe.length, 1, 'ohne Schattenbild sofort'); assert.deepEqual([...rufe[0].ao], [1, 2, 3, 250, 251, 252]); assert.equal(kasten.kinder.length, 0);
+    rufe = [];
+    W.gebacken('test', 6, true).sofort(doc, kasten, (g) => rufe.push(g));
+    assert.equal(rufe.length, 0, 'wartet auf das Bild'); assert.equal(kasten.kinder.length, 1);
+    const e = kasten.kinder[0];
+    assert.equal(e.src, '/bild/test/schatten.png'); assert.equal(e.style.opacity, '0');
+    e.naturalWidth = e.naturalHeight = 512; e.hoerer.load(); e.hoerer.error();
+    assert.equal(rufe.length, 1, 'genau einmal'); assert.equal(rufe[0].bild, e); assert.equal(kasten.kinder.length, 0, 'wieder heraus');
+    rufe = [];
+    W.gebacken('test', 6, true).sofort(doc, kasten, (g) => rufe.push(g));
+    kasten.kinder[0].hoerer.error();
+    assert.deepEqual(rufe, [null]); assert.equal(kasten.kinder.length, 0);
+    rufe = []; status = 404;
+    W.gebacken('test', 6, true).sofort(doc, kasten, (g) => rufe.push(g));
+    assert.deepEqual(rufe, [null], 'ohne ao.bin sofort null'); assert.equal(kasten.kinder.length, 0, 'dann auch kein Bild');
+  } finally { globalThis.fetch = vorher.fetch; globalThis.XMLHttpRequest = vorher.XHR; }
+});
+
+test('Quelltext: gebackenes Licht der Wärmepumpe – Verdeckung nur mit uGebacken und vor dem Leuchten der Rohre; Standbild wartet; Lader und Hilfen geteilt', () => {
+  const w = ohneKommentare(lies('wp3d.mjs'));
+  assert.match(w, /if \(uGebacken > 0\.5\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  if \(s >= 6\) c = mix\(c, em \* \(0\.62 \+ 0\.22 \* nv\), uAn\);/);
+  assert.match(w, /attribute float aAO;[^`]*vA = aAO;/);
+  assert.match(w, /const GB = gebacken\('wp', R\.MODELL\.bytes \/ R\.MODELL\.bytesJeEcke, false\);/);
+  assert.match(w, /Promise\.all\(\[ladeModell\(\), GB\.lade\(win\)\]\)\.then\(\(\[b, g\]\) => starte\(b, g\), \(\) => ende\(\)\);/);
+  assert.match(w, /GB\.sofort\(doc, a\.box, /);
+  const stelle = w.slice(w.indexOf('stelle(t) {'), w.indexOf('ende() { ende(); texteHeim(); }'));
+  assert.match(stelle, /if \(tot \|\| !aktiv \|\| !a\.standbild\) return;\s*if \(!bereit\) \{ spaeter = t; return; \}/);
+  // geteilte Hilfen: Byte je Ecke normiert, Textur ein Kanal, linear, CLAMP, ohne Mipmaps, ohne Farbumrechnung
+  assert.match(w, /gl\.vertexAttribPointer\(i, 1, gl\.UNSIGNED_BYTE, true, 1, 0\)/);
+  assert.match(w, /gl\.texImage2D\(gl\.TEXTURE_2D, 0, gl\.LUMINANCE, gl\.LUMINANCE, gl\.UNSIGNED_BYTE, bild\)/);
+  assert.match(w, /gl\.pixelStorei\(gl\.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl\.NONE\)/);
+  for (const p of ['TEXTURE_WRAP_S', 'TEXTURE_WRAP_T']) assert.match(w, new RegExp(`gl\\.texParameteri\\(gl\\.TEXTURE_2D, gl\\.${p}, gl\\.CLAMP_TO_EDGE\\)`));
+  assert.match(w, /gl\.texParameteri\(gl\.TEXTURE_2D, gl\.TEXTURE_MIN_FILTER, gl\.LINEAR\)/);
+  assert.doesNotMatch(w, /generateMipmap/);
+  // die Übersicht (stern3d.mjs) bleibt ohne gebackenes Licht
+  assert.doesNotMatch(ohneKommentare(lies('stern3d.mjs')), /gebacken|aAO|ao\.bin|schatten\.png/);
 });

@@ -6,8 +6,9 @@
 // 2D-Fläche kopiert (Firefox ohne Fenster nimmt eine WebGL-Fläche sonst nicht auf).
 import * as R from './wp3dmodell.mjs';
 
-// ---------- Modell: einmal je Seite geladen und behalten (268 800 Bytes)
+// ---------- Modell: einmal je Seite geladen und behalten (268 800 Bytes), dazu die gebackene Verdeckung (ohne Schattenbild)
 let modell = null;
+const GB = gebacken('wp', R.MODELL.bytes / R.MODELL.bytesJeEcke, false);
 let laden = null;
 function ladeModell() {
   if (modell) return Promise.resolve(modell);
@@ -35,14 +36,110 @@ function ladeModellSofort() {
   } catch { return null; }
 }
 
+// ---------- Gebackenes Licht, gemeinsam für die sechs Detailansichten (vorab in Blender/Cycles gebacken; das Tablet rechnet dafür
+// nichts zusätzlich): ao.bin hat je Ecke der modell.bin ein Byte Umgebungsverdeckung (gleiche Reihenfolge und Anzahl, 0 = ganz
+// verdeckt, 255 = frei), schatten.png (nicht bei der Wärmepumpe) die Verdeckung der großen Fläche (Boden von oben, Wand von vorn) als
+// Graustufenbild 512 × 512 mit linearen Werten (Weiß = freier Himmel). Einmal je Seite geladen und behalten. Fehlt eines davon oder
+// passt es nicht, zeichnet die Ansicht wie ohne (mit den bisherigen Fälschungen), ohne Meldung; das 3D selbst bleibt.
+export const SCHATTEN_PX = 512;
+// Binärdatei synchron (Standbilder: das Bild muss beim Ladeereignis fertig sein; Binärdaten über x-user-defined); null, wenn sie fehlt
+export function binaerSofort(weg) {
+  try {
+    const x = new XMLHttpRequest();
+    x.open('GET', weg, false);
+    x.overrideMimeType('text/plain; charset=x-user-defined');
+    x.send();
+    if (x.status !== 200) return null;
+    const t = x.responseText; const u = new Uint8Array(t.length);
+    for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i) & 0xff;
+    return u;
+  } catch { return null; }
+}
+// Lader je Ansicht: ordner unter /bild, Eckenzahl des Modells, mit oder ohne Schattenbild
+export function gebacken(ordner, ecken, mitSchatten) {
+  const weg = { ao: `/bild/${ordner}/ao.bin`, bild: `/bild/${ordner}/schatten.png` };
+  const pruefe = (u) => { if (!u || u.length !== ecken) throw new Error(`ao.bin: ${u ? u.length : 0} statt ${ecken} Ecken`); return u; };
+  const bildOk = (b) => b.naturalWidth === SCHATTEN_PX && b.naturalHeight === SCHATTEN_PX;
+  let da = null; let laden = null;
+  return {
+    get da() { return da; },
+    // {ao, bild} oder null; lehnt nie ab. Nach einem Fehlschlag wird beim nächsten Öffnen neu geladen.
+    lade(win) {
+      if (da) return Promise.resolve(da);
+      if (!laden) {
+        const ao = Promise.resolve().then(() => fetch(weg.ao))
+          .then((a) => (a.ok ? a.arrayBuffer() : Promise.reject(new Error('ao.bin fehlt')))).then((b) => pruefe(new Uint8Array(b)));
+        const bild = !mitSchatten ? null : new Promise((ja, nein) => {
+          const b = new win.Image();
+          b.onload = () => (bildOk(b) ? ja(b) : nein(new Error('Schattenbild: falsche Maße')));
+          b.onerror = () => nein(new Error('Schattenbild fehlt'));
+          b.src = weg.bild;
+        });
+        laden = Promise.all([ao, bild]).then(([a, b]) => { da = { ao: a, bild: b }; return da; }, () => { laden = null; return null; });
+      }
+      return laden;
+    },
+    // Standbilder: ao.bin synchron; das Schattenbild als unsichtbares <img> im Kasten, damit es das Ladeereignis der Seite aufhält
+    // (die Aufnahme von Firefox ohne Fenster wartet darauf). fertig({ao, bild} | null) genau einmal, ohne Schattenbild sofort.
+    sofort(doc, kasten, fertig) {
+      let ao = null;
+      try { ao = pruefe(binaerSofort(weg.ao)); } catch { ao = null; }
+      if (!ao || !mitSchatten) { fertig(ao ? { ao, bild: null } : null); return; }
+      let b = null; let gerufen = false;
+      const fertigMit = (ok) => {
+        if (gerufen) return;
+        gerufen = true;
+        if (b && b.parentNode) b.parentNode.removeChild(b);
+        fertig(ok ? { ao, bild: b } : null);
+      };
+      try {
+        b = doc.createElement('img');
+        b.alt = '';
+        Object.assign(b.style, { position: 'absolute', left: '0px', top: '0px', width: '1px', height: '1px', opacity: '0', pointerEvents: 'none' });
+        b.addEventListener('load', () => fertigMit(bildOk(b)));
+        b.addEventListener('error', () => fertigMit(false));
+        b.src = weg.bild;
+        kasten.appendChild(b);
+      } catch { fertigMit(false); }
+    },
+  };
+}
+// Puffer der Verdeckung (ein Byte je Ecke) und Textur des Schattenbilds (ein Kanal, linear, ohne Mipmaps, CLAMP; keine
+// Farbumrechnung des Browsers, Bild oben = Textur t 0)
+export function aoPuffer(gl, ao) { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, ao, gl.STATIC_DRAW); return b; }
+export function schattenTextur(gl, bild) {
+  const t = gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.LUMINANCE, gl.LUMINANCE, gl.UNSIGNED_BYTE, bild);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+// Verdeckung an das Attribut aAO binden (UNSIGNED_BYTE, normiert: 0 … 1); ohne Puffer steht es überall auf 1 (frei)
+export function bindeAo(gl, ort, puffer) {
+  const i = ort.aAO;
+  if (!(i >= 0)) return;
+  if (puffer) { gl.bindBuffer(gl.ARRAY_BUFFER, puffer); gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, 1, gl.UNSIGNED_BYTE, true, 1, 0); }
+  else { gl.disableVertexAttribArray(i); gl.vertexAttrib1f(i, 1); }
+}
+
 // ---------- Programme
-const VS = `attribute vec3 aP; attribute vec3 aN; attribute float aS; uniform mat4 uVP; uniform mat4 uM; uniform float uDick;
-varying vec3 vP; varying vec3 vN; varying float vS;
-void main(){ vec3 n = normalize(mat3(uM) * aN); vec4 p = uM * vec4(aP * 0.001, 1.0); p.xyz += n * uDick; vP = p.xyz; vN = n; vS = aS; gl_Position = uVP * p; }`;
+const VS = `attribute vec3 aP; attribute vec3 aN; attribute float aS; attribute float aAO; uniform mat4 uVP; uniform mat4 uM; uniform float uDick;
+varying vec3 vP; varying vec3 vN; varying float vS; varying float vA;
+void main(){ vec3 n = normalize(mat3(uM) * aN); vec4 p = uM * vec4(aP * 0.001, 1.0); p.xyz += n * uDick; vP = p.xyz; vN = n; vS = aS; vA = aAO; gl_Position = uVP * p; }`;
 // Stoffe (Reihenfolge wie MODELL.stoffe): 0 anthrazit, 1 schwarz, 2 innen, 3 Flügel, 4 silber, 5 weiß, 6 Vorlauf, 7 Rücklauf.
 // Vier Lichter, Randlicht, leuchtende Rohre (uAn); Dunkel hinter den Lamellen vorn und hinter dem Gitter des Wärmetauschers
-// (hinten und links) ersetzt den Schatten, den Echtzeit-Licht nicht wirft. Ausgabe mit vorab multipliziertem Alpha.
-const FS = `precision highp float; varying vec3 vP; varying vec3 vN; varying float vS; uniform vec3 uAuge; uniform float uAn; uniform float uSchein;
+// (hinten und links) ersetzt den Schatten, den Echtzeit-Licht nicht wirft. Mit gebackenem Licht (uGebacken) dämpft die
+// Verdeckung je Ecke (vA) Umgebungs- und gerichtetes Licht auf mix(AO_K, 1, vA), nicht das Leuchten der Rohre.
+// Ausgabe mit vorab multipliziertem Alpha.
+export const AO_K = 0.4;
+const FS = `precision highp float; varying vec3 vP; varying vec3 vN; varying float vS; varying float vA; uniform vec3 uAuge; uniform float uAn; uniform float uSchein; uniform float uGebacken;
 vec3 licht(vec3 N, vec3 V, vec3 L, vec3 farbe, vec3 alb, float sp, float gz){ float d = max(dot(N, L), 0.0); vec3 H = normalize(L + V); float s = pow(max(dot(N, H), 0.0), gz) * sp * step(0.0, dot(N, L)); return farbe * (alb * d + vec3(s)); }
 void main(){
   vec3 N = normalize(vN); vec3 V = normalize(uAuge - vP); if (dot(N, V) < 0.0) N = -N;
@@ -64,6 +161,7 @@ void main(){
   c += vec3(0.5, 0.56, 0.65) * pow(1.0 - nv, 4.0) * (0.10 + sp * 0.35);
   if (vP.x > -0.46 && vP.x < 0.16 && vP.z > 0.09 && vP.z < 0.99 && vP.y < -0.12) c *= mix(1.0, 0.22, clamp((vP.y + 0.205) / 0.07, 0.0, 1.0));
   if (s == 4 && vP.x < 0.47 && vP.z > 0.1 && vP.z < 0.99 && (vP.y > 0.17 || (vP.x < -0.44 && vP.y > -0.2))) c *= 0.45 * (1.0 - 0.4 * smoothstep(0.78, 0.98, vP.z));
+  if (uGebacken > 0.5) c *= mix(${AO_K.toFixed(3)}, 1.0, vA);
   if (s >= 6) c = mix(c, em * (0.62 + 0.22 * nv), uAn);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }`;
@@ -113,7 +211,7 @@ export function erzeuge(a) {
     gl = cv.getContext('webgl', opt) || cv.getContext('experimental-webgl', opt);
   } catch { gl = null; }
   if (!gl) return null;
-  const st = { cv, gl, P: null, PB: null, PL: null, b: null, bBoden: null, bPunkte: null, teile: null };
+  const st = { cv, gl, P: null, PB: null, PL: null, b: null, bBoden: null, bPunkte: null, teile: null, bAo: null, gb: false };
   let lage = a.lage ? { ...R.ruhelage(), gier: a.lage.gier, nick: R.grenzeNick(a.lage.nick) } : R.ruhelage();
   if (a.standbild) lage = { ...lage, gier: a.standbild.gier, nick: a.standbild.nick };
   let bildDa = false; // zeigt der Aufrufer gerade das gerenderte Bild?
@@ -125,12 +223,12 @@ export function erzeuge(a) {
     if (raf) { win.cancelAnimationFrame(raf); raf = 0; }
     clearTimeout(wecker); wecker = 0;
     if (gl && !gl.isContextLost()) {
-      for (const b of [st.b, st.bBoden, st.bPunkte]) if (b) gl.deleteBuffer(b);
+      for (const b of [st.b, st.bBoden, st.bPunkte, st.bAo]) if (b) gl.deleteBuffer(b);
       for (const p of [st.P, st.PB, st.PL]) if (p) gl.deleteProgram(p.p);
       const ext = gl.getExtension('WEBGL_lose_context');
       if (ext) ext.loseContext();
     }
-    st.b = st.bBoden = st.bPunkte = st.P = st.PB = st.PL = null;
+    st.b = st.bBoden = st.bPunkte = st.bAo = st.P = st.PB = st.PL = null; st.gb = false;
     if (cv) { cv.width = 1; cv.height = 1; if (cv.parentNode) cv.parentNode.removeChild(cv); }
   }
   function texteHeim() {
@@ -161,12 +259,18 @@ export function erzeuge(a) {
     st.P = programm(gl, VS, FS);
     st.PB = programm(gl, VB, FB);
     st.PL = programm(gl, VL, FL);
+    st.P.ort.aAO = gl.getAttribLocation(st.P.p, 'aAO');
     st.b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, st.b); gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(buf), gl.STATIC_DRAW);
     const hk = R.MODELL.anker.hk;
     st.bBoden = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, st.bBoden);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([...boden(0, 0, 1.0, 0.75), ...boden(hk[0], 0, 0.85, 0.55)]), gl.STATIC_DRAW);
     st.bPunkte = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, st.bPunkte);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(R.PUNKTE * 2 * 6 * 6).byteLength, gl.DYNAMIC_DRAW);
+  }
+  // gebackene Verdeckung (g = {ao} oder null): nur, wenn sie ganz da ist; ein Fehler hier lässt das 3D wie ohne
+  function setzeGebacken(g) {
+    if (!g || tot || !gl || st.gb) return;
+    try { st.bAo = aoPuffer(gl, g.ao); st.gb = true; } catch { if (st.bAo) gl.deleteBuffer(st.bAo); st.bAo = null; st.gb = false; }
   }
 
   const laeuftSelbst = () => !a.standbild && a.bewegt && a.stufe() === 'voll';
@@ -195,6 +299,8 @@ export function erzeuge(a) {
     gl.enableVertexAttribArray(p.ort.aP); gl.vertexAttribPointer(p.ort.aP, 3, gl.SHORT, false, 10, 0);
     gl.enableVertexAttribArray(p.ort.aN); gl.vertexAttribPointer(p.ort.aN, 3, gl.BYTE, true, 10, 6);
     gl.enableVertexAttribArray(p.ort.aS); gl.vertexAttribPointer(p.ort.aS, 1, gl.UNSIGNED_BYTE, false, 10, 9);
+    bindeAo(gl, p.ort, st.gb ? st.bAo : null);
+    gl.uniform1f(p.ort.uGebacken, st.gb ? 1 : 0);
     gl.uniformMatrix4fv(p.ort.uVP, false, K.vp);
     gl.uniform3fv(p.ort.uAuge, K.auge);
     gl.uniform1f(p.ort.uAn, a.an ? 1 : 0);
@@ -207,11 +313,11 @@ export function erzeuge(a) {
     // Schein um die leuchtenden Rohre
     if (a.an) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
-      gl.uniform1f(p.ort.uSchein, 1); gl.uniform1f(p.ort.uDick, 0.03); gl.uniformMatrix4fv(p.ort.uM, false, R.EINHEIT);
+      gl.uniform1f(p.ort.uSchein, 1); gl.uniform1f(p.ort.uDick, 0.03); gl.uniformMatrix4fv(p.ort.uM, false, R.EINHEIT); bindeAo(gl, p.ort, null);
       gl.drawArrays(gl.TRIANGLES, st.teile.fest.erste, st.teile.fest.anzahl);
       gl.depthMask(true);
     }
-    gl.disableVertexAttribArray(p.ort.aN); gl.disableVertexAttribArray(p.ort.aS);
+    gl.disableVertexAttribArray(p.ort.aN); gl.disableVertexAttribArray(p.ort.aS); bindeAo(gl, p.ort, null);
     // Lage der Ankerpunkte: Texte wandern mit, Lichtpunkte laufen auf den Rohren
     const an = R.anker(K.vp);
     setzeTexte(R.textVersatz(an));
@@ -304,10 +410,11 @@ export function erzeuge(a) {
     weiter();
   }
 
-  // ---------- Start, sobald das Modell da ist
-  function starte(buf) {
+  // ---------- Start, sobald das Modell da ist (g: gebackene Verdeckung oder null)
+  function starte(buf, g) {
     if (tot) return;
     try { aufbauen(buf); } catch { ende(); zeigeBild(); return; }
+    setzeGebacken(g);
     cv.className = 'd-3d';
     const F = R.FLAECHE;
     Object.assign(cv.style, { position: 'absolute', pointerEvents: 'none', left: `${F.x - R.BILD.x}px`, top: `${F.y - R.BILD.y}px`, width: `${F.b}px`, height: `${F.h}px` });
@@ -323,15 +430,23 @@ export function erzeuge(a) {
   a.box.addEventListener('pointerup', los);
   a.box.addEventListener('pointercancel', los);
 
+  // Standbild: gezeichnet wird erst, wenn die gebackenen Werte da sind (oder sicher fehlen)
+  let bereit = true; let spaeter = null; let aussen = null;
   if (a.standbild || modell) {
     const buf = a.standbild ? ladeModellSofort() : modell;
-    if (buf) starte(buf); else { ende(); zeigeBild(); }
+    if (buf) {
+      starte(buf, a.standbild ? null : GB.da);
+      if (a.standbild) {
+        bereit = false;
+        GB.sofort(doc, a.box, (g) => { setzeGebacken(g); bereit = true; if (spaeter !== null && aussen) aussen.stelle(spaeter); });
+      } else if (!GB.da) GB.lade(win).then((g) => { if (g) { setzeGebacken(g); anstossen(); } });
+    } else { ende(); zeigeBild(); }
   } else {
     zeigeBild(); // bis das Modell da ist: das gerenderte Bild
-    ladeModell().then(starte, () => ende());
+    Promise.all([ladeModell(), GB.lade(win)]).then(([b, g]) => starte(b, g), () => ende());
   }
 
-  return {
+  aussen = {
     get aktiv() { return aktiv && !tot; },
     lage: () => ({ gier: lage.gier, nick: lage.nick }),
     // Stufe geändert: ein Bild, danach läuft die Schleife nur weiter, wenn sie darf
@@ -340,6 +455,7 @@ export function erzeuge(a) {
     // erfasst eine WebGL-Fläche nicht; ein Bild aus toDataURL verbietet die Inhaltsrichtlinie img-src 'self'), Kontext frei
     stelle(t) {
       if (tot || !aktiv || !a.standbild) return;
+      if (!bereit) { spaeter = t; return; } // die gebackenen Werte sind noch unterwegs
       try {
         zeichne(Math.max(0, t));
         const kopie = doc.createElement('canvas');
@@ -353,4 +469,5 @@ export function erzeuge(a) {
     },
     ende() { ende(); texteHeim(); },
   };
+  return aussen;
 }

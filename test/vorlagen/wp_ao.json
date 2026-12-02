@@ -1,0 +1,12 @@
+{
+ "name": "wp",
+ "ecken": 26880,
+ "reichweite_m": 0.14,
+ "proben": 256,
+ "reihenfolge": [
+  "fest",
+  "luefter"
+ ],
+ "bedeutung": "je Ecke ein Byte, 0 = ganz verdeckt, 255 = frei; gleiche Reihenfolge wie modell.bin",
+ "schatten": null
+}

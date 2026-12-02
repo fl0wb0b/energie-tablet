@@ -44,6 +44,12 @@ const NZ_MODELL = '/bild/netz/modell.bin'; // Netz in 3D (seite/bild/netz/modell
 const PV_MODELL = '/bild/pv/modell.bin'; // PV in 3D (seite/bild/pv/modell.bin), genau dieser eine Weg
 const HAUS_MODELL = '/bild/haus/modell.bin'; // Haus in 3D (seite/bild/haus/modell.bin), genau dieser eine Weg
 const SPEICHER_MODELL = '/bild/speicher/modell.bin'; // Speicher in 3D (seite/bild/speicher/modell.bin), genau dieser eine Weg
+// Gebackenes Licht der sechs 3D-Ansichten: je Ansicht genau ao.bin (Verdeckung je Ecke) und, außer bei der Wärmepumpe, schatten.png
+// (Schattenbild von Boden bzw. Wand) in seite/bild/<ansicht>, fester Weg je Datei
+const GEBACKEN = new Map([
+  ...['wp', 'wallbox', 'netz', 'pv', 'haus', 'speicher'].map((n) => [`/bild/${n}/ao.bin`, { ordner: n, datei: 'ao.bin', typ: 'application/octet-stream' }]),
+  ...['wallbox', 'netz', 'pv', 'haus', 'speicher'].map((n) => [`/bild/${n}/schatten.png`, { ordner: n, datei: 'schatten.png', typ: 'image/png' }]),
+]);
 const TON = /^\/ton\/([a-z0-9-]{1,40})\.mp3$/;
 const TOENE = new Set(['muell']); // mitgelieferte Töne in seite/ton
 const VORLAGE = /^\/vorlage\/([a-z0-9_]{1,40})\.json$/;
@@ -231,6 +237,10 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, klinge
     }
     if (weg === SPEICHER_MODELL) {
       return datei(req, res, path.join(seitenOrdner, 'bild', 'speicher', 'modell.bin'), 'application/octet-stream', { 'Cache-Control': 'no-cache' });
+    }
+    if (GEBACKEN.has(weg)) {
+      const g = GEBACKEN.get(weg);
+      return datei(req, res, path.join(seitenOrdner, 'bild', g.ordner, g.datei), g.typ, { 'Cache-Control': 'no-cache' });
     }
     if (weg === '/bild/eis.webp') { // Eisblock hinter einem eingefrorenen Raum der Übersicht
       return datei(req, res, path.join(seitenOrdner, 'bild', 'eis.webp'), 'image/webp', { 'Cache-Control': 'no-cache' });
