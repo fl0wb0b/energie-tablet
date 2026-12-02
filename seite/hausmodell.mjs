@@ -155,7 +155,8 @@ export function ueberblende(anteil, tag, dt, sofort) {
   const ziel = tag ? 1 : 0;
   if (sofort || !istZahl(anteil)) return ziel;
   const d = Math.max(0, istZahl(dt) ? dt : 0) / UEBERBLEND_S;
-  return anteil < ziel ? Math.min(ziel, anteil + d) : Math.max(ziel, anteil - d);
+  const neu = anteil < ziel ? Math.min(ziel, anteil + d) : Math.max(ziel, anteil - d);
+  return Math.abs(neu - ziel) < 1e-9 ? ziel : neu; // ohne Rest aus der Gleitkommarechnung ganz am Ziel
 }
 
 // ---------- Speichersegmente: Füllung je Segment von unten (wie die Speicher-Ansicht in 3D: bis zum Ladestand voll, das oberste

@@ -36,7 +36,8 @@
 #         und Wetterdienst, 768 × 480, doppelt groß, zwei Zeiten, Blitz, Öffnen und Schließen, Rückfall mit abgeschaltetem WebGL), we3_*.png;
 #         we3dfilm: we3_regen_sturm.mp4 und we3_heiter.mp4 (je 8 s mit 30 Bildern je Sekunde, dazu *_nah.mp4 nur die Szene)
 #         st3d: Übersicht als 3D-Bühne (Tag, Bezug, Einspeisung, Nacht, ohne Werte, Aufbau, Öffnen und Schließen, Rückfall), st3_*.png;
-#         st3dfilm: st3_film.mp4, 8 s mit 30 Bildern je Sekunde
+#         st3dfilm: st3_film.mp4, 8 s mit 30 Bildern je Sekunde (beide in Stellung Stern, &ansicht=stern)
+#         ha: Hausansicht der Übersicht (Nacht, Tag, 768 × 480, zwei Zeiten, Aufbau, ohne Werte, Stellung Stern, Öffnen), ha_*.png
 #         (Ausgabe mit AUSGABE=<Ordner>)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
@@ -607,32 +608,32 @@ we3dfilm() {
 # Wallbox (stand_laden), Einspeisung (stand_nz_einspeisung), Nacht ohne PV (stand_nacht), ohne Werte (stand_fehlt), Aufbau beim Laden, Tag doppelt groß,
 # Öffnen und Schließen der Ansichten „Speicher“ (2D) und „Wallbox“ (3D) mit &ablauf=1, Rückfall mit abgeschaltetem WebGL
 st3d() {
-  bild "$AUS/st3_tag.png" "/?vorlage=stand_tag#t=2.6" 0 & b0=$!
-  FENSTER=768,480 bild "$AUS/st3_tag_768.png" "/?vorlage=stand_tag#t=2.6" 1 & b1=$!
-  bild "$AUS/st3_bezug.png" "/?vorlage=stand_laden#t=2.6" 2 & b2=$!
-  bild "$AUS/st3_einspeisung.png" "/?vorlage=stand_nz_einspeisung#t=2.6" 3 & b3=$!
+  bild "$AUS/st3_tag.png" "/?vorlage=stand_tag&ansicht=stern#t=2.6" 0 & b0=$!
+  FENSTER=768,480 bild "$AUS/st3_tag_768.png" "/?vorlage=stand_tag&ansicht=stern#t=2.6" 1 & b1=$!
+  bild "$AUS/st3_bezug.png" "/?vorlage=stand_laden&ansicht=stern#t=2.6" 2 & b2=$!
+  bild "$AUS/st3_einspeisung.png" "/?vorlage=stand_nz_einspeisung&ansicht=stern#t=2.6" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
-  bild "$AUS/st3_nacht.png" "/?vorlage=stand_nacht#t=2.6" 0 & b0=$!
-  bild "$AUS/st3_fehlt.png" "/?vorlage=stand_fehlt#t=2.6" 1 & b1=$!
-  bild "$AUS/st3_aufbau.png" "/?vorlage=stand_tag#t=0.55" 2 & b2=$!
-  bild "$AUS/st3_tag_t2.png" "/?vorlage=stand_tag#t=5.37" 3 & b3=$!
+  bild "$AUS/st3_nacht.png" "/?vorlage=stand_nacht&ansicht=stern#t=2.6" 0 & b0=$!
+  bild "$AUS/st3_fehlt.png" "/?vorlage=stand_fehlt&ansicht=stern#t=2.6" 1 & b1=$!
+  bild "$AUS/st3_aufbau.png" "/?vorlage=stand_tag&ansicht=stern#t=0.55" 2 & b2=$!
+  bild "$AUS/st3_tag_t2.png" "/?vorlage=stand_tag&ansicht=stern#t=5.37" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
-  FENSTER=2560,1600 bild "$AUS/st3_tag_2x.png" "/?vorlage=stand_tag#t=2.6" 0
+  FENSTER=2560,1600 bild "$AUS/st3_tag_2x.png" "/?vorlage=stand_tag&ansicht=stern#t=2.6" 0
   local i=0 t
   for t in 0.5 0.53 0.58 0.7 3.3 3.55 3.64 3.7; do
-    bild "$AUS/st3_speicher_$t.png" "/?vorlage=stand_detail&zeige=speicher&ablauf=1#t=$t" $((i % 4)) & eval "b$((i % 4))=\$!"
+    bild "$AUS/st3_speicher_$t.png" "/?vorlage=stand_detail&zeige=speicher&ablauf=1&ansicht=stern#t=$t" $((i % 4)) & eval "b$((i % 4))=\$!"
     i=$((i + 1)); [ $((i % 4)) = 0 ] && wait $b0 $b1 $b2 $b3
   done
   for t in 0.5 0.58 3.3 3.64; do
-    bild "$AUS/st3_wallbox_$t.png" "/?vorlage=stand_laden&zeige=wallbox&ablauf=1#t=$t" $((i % 4)) & eval "b$((i % 4))=\$!"
+    bild "$AUS/st3_wallbox_$t.png" "/?vorlage=stand_laden&zeige=wallbox&ablauf=1&ansicht=stern#t=$t" $((i % 4)) & eval "b$((i % 4))=\$!"
     i=$((i + 1)); [ $((i % 4)) = 0 ] && wait $b0 $b1 $b2 $b3
   done
   # Rückfall: eigenes Profil mit abgeschaltetem WebGL (genau die 2D-Übersicht)
   for n in 8 9; do mkdir -p "$TMP/ffprofil$n"; echo 'user_pref("webgl.disabled", true);' > "$TMP/ffprofil$n/user.js"; done
-  bild "$AUS/st3_rueckfall.png" "/?vorlage=stand_tag#t=2.6" 9 & b0=$!
-  FENSTER=768,480 bild "$AUS/st3_rueckfall_768.png" "/?vorlage=stand_tag#t=2.6" 8 & b1=$!
+  bild "$AUS/st3_rueckfall.png" "/?vorlage=stand_tag&ansicht=stern#t=2.6" 9 & b0=$!
+  FENSTER=768,480 bild "$AUS/st3_rueckfall_768.png" "/?vorlage=stand_tag&ansicht=stern#t=2.6" 8 & b1=$!
   wait $b0 $b1
-  bild "$AUS/st3_rueckfall_speicher.png" "/?vorlage=stand_detail&zeige=speicher&ablauf=1#t=0.58" 9
+  bild "$AUS/st3_rueckfall_speicher.png" "/?vorlage=stand_detail&zeige=speicher&ablauf=1&ansicht=stern#t=0.58" 9
   ls -l "$AUS"/st3_*.png
 }
 
@@ -644,7 +645,7 @@ st3dfilm() {
     local n="$1" i t
     for ((i=n; i<N; i+=4)); do
       t=$(awk -v i="$i" -v f="$FPS" 'BEGIN{printf "%.4f", 4 + i/f}')
-      bild "$D/f_$(printf %03d "$i").png" "/?vorlage=stand_tag#t=$t" "$n"
+      bild "$D/f_$(printf %03d "$i").png" "/?vorlage=stand_tag&ansicht=stern#t=$t" "$n"
     done
   }
   arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
@@ -652,6 +653,38 @@ st3dfilm() {
   echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
   ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
     -c:v libx264 -crf 18 -movflags +faststart "$AUS/st3_film.mp4" && ls -l "$AUS/st3_film.mp4"
+}
+
+# Hausansicht der Übersicht (Grundstellung), ha_*.png: Nacht und Tag mit den Werten der Probe (Vorlagen stand_haus_nacht/_tag), beide mit
+# 768 × 480, Tag zu zwei weiteren Zeiten (Perlen an anderer Stelle), Aufbau nach dem Laden, Stellung Stern (&ansicht=stern), ohne Werte,
+# Öffnen und Schließen der Speicher- und der Wallbox-Ansicht aus dem Ding
+ha() {
+  bild "$AUS/ha_nacht.png" "/?vorlage=stand_haus_nacht#t=2.6" 0 & b0=$!
+  bild "$AUS/ha_tag.png" "/?vorlage=stand_haus_tag#t=2.6" 1 & b1=$!
+  FENSTER=768,480 bild "$AUS/ha_nacht_768.png" "/?vorlage=stand_haus_nacht#t=2.6" 2 & b2=$!
+  FENSTER=768,480 bild "$AUS/ha_tag_768.png" "/?vorlage=stand_haus_tag#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/ha_tag_t2.png" "/?vorlage=stand_haus_tag#t=3.3" 0 & b0=$!
+  bild "$AUS/ha_tag_t3.png" "/?vorlage=stand_haus_tag#t=4.05" 1 & b1=$!
+  bild "$AUS/ha_aufbau.png" "/?vorlage=stand_haus_tag#t=0.55" 2 & b2=$!
+  bild "$AUS/ha_fehlt.png" "/?vorlage=stand_fehlt#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/ha_stern_nacht.png" "/?vorlage=stand_haus_nacht&ansicht=stern#t=2.6" 0 & b0=$!
+  bild "$AUS/ha_stern_tag.png" "/?vorlage=stand_haus_tag&ansicht=stern#t=2.6" 1 & b1=$!
+  bild "$AUS/ha_laden.png" "/?vorlage=stand_laden#t=2.6" 2 & b2=$!
+  bild "$AUS/ha_einspeisung.png" "/?vorlage=stand_nz_einspeisung#t=2.6" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  local i=0 t
+  for t in 0.5 0.58 0.7 3.3 3.64; do
+    bild "$AUS/ha_speicher_$t.png" "/?vorlage=stand_detail&zeige=speicher&ablauf=1#t=$t" $((i % 4)) & eval "b$((i % 4))=\$!"
+    i=$((i + 1)); [ $((i % 4)) = 0 ] && wait $b0 $b1 $b2 $b3
+  done
+  for t in 0.58 3.64; do
+    bild "$AUS/ha_wallbox_$t.png" "/?vorlage=stand_laden&zeige=wallbox&ablauf=1#t=$t" $((i % 4)) & eval "b$((i % 4))=\$!"
+    i=$((i + 1)); [ $((i % 4)) = 0 ] && wait $b0 $b1 $b2 $b3
+  done
+  wait $b0 $b1 $b2 $b3 # nur die Bilder (ein bloßes wait wartete auch auf Dienst und Nachbildung)
+  ls -l "$AUS"/ha_*.png
 }
 
 V="vorlage=stand_detail"
@@ -871,6 +904,7 @@ case "${1:-alles}" in
   we3dfilm) sleep 4; we3dfilm stand_we_regen_sturm we3_regen_sturm; we3dfilm stand_we_heiter we3_heiter ;;
   st3d) sleep 4; st3d ;;
   st3dfilm) sleep 4; st3dfilm ;;
+  ha) sleep 4; ha ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;
@@ -879,6 +913,6 @@ case "${1:-alles}" in
   schfilm) schfilm ;;
   bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|kg|ka|kal|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|sp3d|sp3dfilm|we3d|we3dfilm|st3d|st3dfilm|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|kg|ka|kal|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|sp3d|sp3dfilm|we3d|we3dfilm|st3d|st3dfilm|ha|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2
