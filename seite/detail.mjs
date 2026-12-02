@@ -115,6 +115,25 @@ export const verdeckt = () => !!(offen && offen.verdeckt);
 export const istOffen = () => !!offen;
 // Nur für die Diagnosezeile: Art der offenen Ansicht (oder leer)
 export const offeneArt = () => (offen && offen.art) || '';
+// Nur für die Diagnosezeile (02.12.2026, Kalender am Fire-Tablet verkleinert und verschoben): Kasten des Monatsblatts und erste Gruppe
+// der Liste am Gerät – Größe und Lage in Entwurfspixeln, berechnetes transform, Animationen (Zustand@Zeit), zoom, Schriftgröße der Seite
+export function kastenDiagnose() {
+  try {
+    if (!offen || !offen.kalBlatt) return '';
+    const b = buehne.getBoundingClientRect();
+    const k = mass.k || 1;
+    const teil = (name, e) => {
+      if (!e) return '';
+      const r = e.getBoundingClientRect();
+      const cs = getComputedStyle(e);
+      const an = typeof e.getAnimations === 'function' ? e.getAnimations().map((a) => `${a.playState}@${Math.round(Number(a.currentTime) || 0)}`).join(',') : '?';
+      return ` | ${name} ${Math.round((r.left - b.left) / k)},${Math.round((r.top - b.top) / k)} ${Math.round(r.width / k)}×${Math.round(r.height / k)}`
+        + ` soll ${e.style.left},${e.style.top} ${e.style.width}×${e.style.height} tf ${cs.transform} an ${an || '-'} z ${cs.zoom || '-'}`;
+    };
+    const fs = getComputedStyle(document.documentElement).fontSize;
+    return `${teil('Blatt', offen.kalBlatt)}${teil('Gr1', offen.reihe && offen.reihe[1])} | fs ${fs} k ${k.toFixed(3)}`;
+  } catch (e) { return ' | Fehler'; }
+}
 
 // Neuer Stand: offene Ansicht läuft mit
 export function setzeStand(s) {

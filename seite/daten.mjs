@@ -339,7 +339,7 @@ function zeigeDiagnose() {
   const dpr = String(Math.round((window.devicePixelRatio || 1) * 100) / 100).replace('.', ',');
   const bps = aktuell === null ? '–' : Math.round(aktuell);
   zeile.textContent = `${window.innerWidth}×${window.innerHeight} · ${dpr} · ${kennung()} · ${bps} B/s · ${stufeJetzt()}`;
-  if (feld) feld.textContent = `${bps} B/s · längstes ${Math.round(lueckeZeige)} ms · ${stufeJetzt()}${drossel ? ' (gedrosselt)' : ''} · ${Detail.offeneArt() || 'Übersicht'}`;
+  if (feld) feld.textContent = `${bps} B/s · längstes ${Math.round(lueckeZeige)} ms · ${stufeJetzt()}${drossel ? ' (gedrosselt)' : ''} · ${Detail.offeneArt() || 'Übersicht'}${Detail.kastenDiagnose()}`;
 }
 
 function messung() {
