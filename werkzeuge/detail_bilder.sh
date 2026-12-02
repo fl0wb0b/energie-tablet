@@ -31,6 +31,9 @@
 #         von rechts, links, oben und hinten, zu zwei Zeiten, Öffnen und Schließen, die Aufbauten ohne Zellen, ohne Verlauf und ohne
 #         beides, doppelt groß, Rückfall mit abgeschaltetem WebGL in allen Aufbauten), sp3_*.png; sp3dfilm: sp3_flug.mp4, Kameraflug 8 s
 #         mit 30 Bildern je Sekunde, lädt
+#         we3d: Ansicht „Wetter“ mit Himmel in 3D (alle Wetterlagen, Tag und Nacht, schwacher und starker Wind, mit und ohne Verlauf
+#         und Wetterdienst, 768 × 480, doppelt groß, zwei Zeiten, Blitz, Öffnen und Schließen, Rückfall mit abgeschaltetem WebGL), we3_*.png;
+#         we3dfilm: we3_regen_sturm.mp4 und we3_heiter.mp4 (je 8 s mit 30 Bildern je Sekunde, dazu *_nah.mp4 nur die Szene)
 #         st3d: Übersicht als 3D-Bühne (Tag, Bezug, Einspeisung, Nacht, ohne Werte, Aufbau, Öffnen und Schließen, Rückfall), st3_*.png;
 #         st3dfilm: st3_film.mp4, 8 s mit 30 Bildern je Sekunde
 #         (Ausgabe mit AUSGABE=<Ordner>)
@@ -832,6 +835,6 @@ case "${1:-alles}" in
   schfilm) schfilm ;;
   bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|sp3d|sp3dfilm|st3d|st3dfilm|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|sp3d|sp3dfilm|we3d|we3dfilm|st3d|st3dfilm|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2
