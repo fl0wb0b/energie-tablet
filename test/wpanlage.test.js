@@ -33,8 +33,8 @@ test('WP_ANLAGE: Maße gleich anlage.json (Bild, Lüfterfeld, Vorlauf, Rücklauf
   assert.equal(A.lage.breite / A.bild.breite, 2 / 3);
 });
 
-test('Bilder in seite/bild/wp: genau die drei aus dem Paket, mit durchsichtigem Grund und den Maßen aus anlage.json', () => {
-  assert.deepEqual(fs.readdirSync(ORDNER).sort(), ['anlage.webp', 'anlage_aus.webp', 'luefter.webp']);
+test('Bilder in seite/bild/wp: genau die drei aus dem Paket (Rückfall der 3D-Ansicht) und das Modell, Bilder mit durchsichtigem Grund und den Maßen aus anlage.json', () => {
+  assert.deepEqual(fs.readdirSync(ORDNER).sort(), ['anlage.webp', 'anlage_aus.webp', 'luefter.webp', 'modell.bin']);
   assert.deepEqual(Object.values(J.bild.dateien).sort(), ['anlage.webp', 'anlage_aus.webp']);
   for (const n of ['anlage.webp', 'anlage_aus.webp']) assert.deepEqual(webp(path.join(ORDNER, n)), { b: J.bild.breite, h: J.bild.hoehe, alpha: true }, n);
   assert.equal(J.luefter.datei, 'luefter.webp');

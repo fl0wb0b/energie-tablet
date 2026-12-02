@@ -1,0 +1,79 @@
+{
+ "stoffe": [
+  "anthrazit",
+  "schwarz",
+  "innen",
+  "fluegel",
+  "silber",
+  "weiss",
+  "vorlauf",
+  "ruecklauf"
+ ],
+ "achse": [
+  -0.14999999999999997,
+  -0.16,
+  0.5405
+ ],
+ "dreiecke": {
+  "fest": 5956,
+  "luefter": 3004
+ },
+ "anker": {
+  "vor_von": [
+   0.49,
+   0,
+   0.78
+  ],
+  "vor_bis": [
+   2.63,
+   0,
+   0.78
+  ],
+  "rue_von": [
+   0.49,
+   0,
+   0.3
+  ],
+  "rue_bis": [
+   2.63,
+   0,
+   0.3
+  ],
+  "geraet": [
+   0,
+   0,
+   0
+  ],
+  "hk": [
+   3.05,
+   0,
+   0
+  ]
+ },
+ "ziel": [
+  1.5,
+  0,
+  0.52
+ ],
+ "kamera": [
+  2.2,
+  -8.6,
+  1.9
+ ],
+ "brennweite": 70,
+ "format": {
+  "bytes_je_ecke": 10,
+  "lage": "Int16 x3, Millimeter, Versatz 0",
+  "normale": "Int8 x3, 127 = 1, Versatz 6",
+  "stoff": "Uint8, Versatz 9",
+  "reihenfolge": [
+   "fest",
+   "luefter"
+  ],
+  "ecken": {
+   "fest": 17868,
+   "luefter": 9012
+  },
+  "bytes": 268800
+ }
+}

@@ -58,6 +58,14 @@ test.before(async () => {
   fs.writeFileSync(path.join(SEITE, 'bild', 'wp', 'fremd.webp'), Buffer.from([1]));
   fs.writeFileSync(path.join(SEITE, 'bild', 'wp', 'anlage.json'), '{}');
   fs.writeFileSync(path.join(SEITE, 'bild', 'anlage.webp'), Buffer.from([2]));
+  // Anlage in 3D: ein festes Modell, dazu Fremdes daneben
+  fs.writeFileSync(path.join(SEITE, 'bild', 'wp', 'modell.bin'), Buffer.from([7, 0, 255, 3]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'wp', 'modell.json'), '{}');
+  fs.writeFileSync(path.join(SEITE, 'bild', 'wp', 'fremd.bin'), Buffer.from([1]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'modell.bin'), Buffer.from([2]));
+  fs.writeFileSync(path.join(SEITE, 'wp3d.mjs'), 'export const w = 1;');
+  fs.writeFileSync(path.join(SEITE, 'wp3dmodell.mjs'), 'export const r = 1;');
+  fs.writeFileSync(path.join(SEITE, 'wp3dprobe.mjs'), 'export const p = 1;');
   fs.mkdirSync(path.join(SEITE, 'ton'), { recursive: true });
   fs.writeFileSync(path.join(SEITE, 'ton', 'muell.mp3'), Buffer.from([0xff, 0xfb, 1, 2]));
   fs.writeFileSync(path.join(SEITE, 'ton', 'fremd.mp3'), Buffer.from([0xff, 0xfb, 3]));
@@ -182,6 +190,27 @@ test('Bild: Anlagenbild der Wärmepumpe – genau drei WebP-Dateien unter festen
   for (const p of ['/bild/wp/fremd.webp', '/bild/wp/anlage.json', '/bild/anlage.webp', '/bild/wp/anlage.png', '/bild/wp/ANLAGE.webp', '/bild/wp/anlage.webp/x',
     '/bild/wp/../model3.png', '/bild/wp/%2e%2e/model3.png', '/bild/wp/', '/bild/wp', '/bild/wp/anlage', '/bild/wp//anlage.webp', '/bild/wp/anlage.webp%00']) {
     assert.equal((await get(p)).status, 404, p);
+  }
+});
+
+test('Anlage in 3D: genau ein Modell unter /bild/wp/modell.bin (application/octet-stream) und die beiden Module, sonst nichts', async () => {
+  const r = await get('/bild/wp/modell.bin');
+  assert.equal(r.status, 200);
+  assert.equal(r.kopf['content-type'], 'application/octet-stream');
+  assert.equal(r.kopf['cache-control'], 'no-cache');
+  assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+  assert.deepEqual([...r.roh], [7, 0, 255, 3]);
+  const k = await anfrage('HEAD', '/bild/wp/modell.bin');
+  assert.equal(k.status, 200); assert.equal(k.roh.length, 0);
+  for (const p of ['/bild/wp/modell.json', '/bild/wp/fremd.bin', '/bild/modell.bin', '/bild/wp/MODELL.bin', '/bild/wp/modell.bin/x', '/bild/wp//modell.bin',
+    '/bild/wp/modell.bin%00', '/bild/wp/../wp/modell.bin', '/bild/wp/%2e%2e/modell.bin', '/bild/wp/modell', '/modell.bin', '/wp3dprobe.mjs', '/bild/wp/wp3d.mjs']) {
+    assert.equal((await get(p)).status, 404, p);
+  }
+  for (const [p, t] of [['/wp3d.mjs', 'export const w = 1;'], ['/wp3dmodell.mjs', 'export const r = 1;']]) {
+    const m = await get(p);
+    assert.equal(m.status, 200, p);
+    assert.equal(m.kopf['content-type'], 'text/javascript; charset=utf-8');
+    assert.equal(m.text, t);
   }
 });
 

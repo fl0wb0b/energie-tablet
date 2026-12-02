@@ -31,12 +31,13 @@ const TYPEN = {
 };
 const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'daten.mjs', 'detail.mjs', 'detailmodell.mjs', 'schaltmodell.mjs',
   'detailzusatz.mjs', 'raeumemodell.mjs', 'abfallmodell.mjs', 'abfallkopf.mjs', 'ringtext.mjs', 'wallboxmodell.mjs', 'pvmodell.mjs', 'folge.mjs',
-  'klingel.mjs', 'klingelmodell.mjs']);
+  'klingel.mjs', 'klingelmodell.mjs', 'wp3d.mjs', 'wp3dmodell.mjs']);
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
 const BILDER = new Set(['model3', 'modely']); // mitgelieferte Bilder in seite/bild
 // Anlagenbild der Ansicht „Wärmepumpe“: genau diese drei Dateien in seite/bild/wp, fester Weg je Datei
 const WP_BILDER = new Map(['anlage', 'anlage_aus', 'luefter'].map((n) => [`/bild/wp/${n}.webp`, `${n}.webp`]));
+const WP_MODELL = '/bild/wp/modell.bin'; // Anlage in 3D (seite/bild/wp/modell.bin), genau dieser eine Weg
 const TON = /^\/ton\/([a-z0-9-]{1,40})\.mp3$/;
 const TOENE = new Set(['muell']); // mitgelieferte Töne in seite/ton
 const VORLAGE = /^\/vorlage\/([a-z0-9_]{1,40})\.json$/;
@@ -206,6 +207,9 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, klinge
     }
     if (WP_BILDER.has(weg)) {
       return datei(req, res, path.join(seitenOrdner, 'bild', 'wp', WP_BILDER.get(weg)), 'image/webp', { 'Cache-Control': 'no-cache' });
+    }
+    if (weg === WP_MODELL) {
+      return datei(req, res, path.join(seitenOrdner, 'bild', 'wp', 'modell.bin'), 'application/octet-stream', { 'Cache-Control': 'no-cache' });
     }
     if (weg === '/bild/eis.webp') { // Eisblock hinter einem eingefrorenen Raum der Übersicht
       return datei(req, res, path.join(seitenOrdner, 'bild', 'eis.webp'), 'image/webp', { 'Cache-Control': 'no-cache' });
