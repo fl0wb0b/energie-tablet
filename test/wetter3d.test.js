@@ -136,7 +136,7 @@ test('Umlauf: Wolken, die rechts hinausziehen, kommen links wieder herein – nu
   const wl = wolkenLage(Z, 0.3, 2);
   for (const t of niederschlag(Z, wl, 2)) {
     const oben = Math.max(...wl.filter((q) => q.ebene === t.ebene).map(basis));
-    assert.ok(t.v <= oben + 1e-9 && t.v >= UNTEN - 1e-9, `v ${t.v}`);
+    assert.ok(t.v <= oben + 1e-9 && t.v >= UNTEN - 0.013, `v ${t.v}`); // die Wolke schwankt um höchstens 0,012
   }
   // nur die vordere und die mittlere Ebene regnen
   assert.ok(niederschlag(Z, wl, 2).every((t) => t.ebene < 2));
@@ -157,6 +157,11 @@ test('Niederschlag: Tropfen fallen nach unten und laufen um; Menge je Lage; Schn
   assert.ok(zahlen('schnee').every((t) => t.form === 'punkt'));
   const eis = zahlen('eisregen');
   assert.ok(eis.some((t) => t.form === 'punkt') && eis.some((t) => t.form === 'strich'));
+  // Fallhöhe fest je Wolke: das leichte Auf und Ab der Wolke ändert das Tempo der Tropfen nicht (sonst sprängen sie nach langer Zeit)
+  const fern = zustand({ art: 'regen', wolken: 95, wind: 3 }, L);
+  const t1 = niederschlag(fern, wolkenLage(fern, 0, 600), 600); const t2 = niederschlag(fern, wolkenLage(fern, 0, 600.01), 600.01);
+  const dv = t1.map((t, i) => t.v - t2[i].v).filter((x) => x > 0 && x < 0.1);
+  assert.ok(dv.length > 0.9 * t1.length && Math.max(...dv) < 0.03, `nach 10 min noch gleichmäßig (${Math.max(...dv)})`);
   // in kurzer Zeit fällt fast jeder Tropfen ein Stück nach unten (die übrigen beginnen oben neu)
   const Z = zustand({ art: 'regen', wolken: 95, wind: 3 }, L);
   const wl = wolkenLage(Z, 0, 0);

@@ -191,13 +191,15 @@ export function zustand(szene, lagen) {
   const himmel = himmelVon(L.himmel, tag);
   const fall = L.fall && FALL[L.fall] ? { art: L.fall, ...FALL[L.fall] } : null;
   const f = ART[art].farbe;
+  const wolken = wolkenfeld(art, c, himmel, !!fall, schraeg);
   return {
     leer: false, laeuft: true, art, tag, alt: s.alt === true, wind, bedeckung: c,
     tempo: tempoVon(wind), schraeg,
     farbe: tag ? f.slice() : f.map((x, i) => x * NACHT[i]),
     himmel,
     sterne: !tag && himmel ? sternfeld(c, himmel) : [],
-    wolken: wolkenfeld(art, c, himmel, !!fall, schraeg),
+    wolken,
+    tropfen: tropfenfeld(wolken, fall),
     fall, blitz: L.blitz === true,
     nebel: L.nebel ? nebelfeld() : [],
   };
@@ -232,36 +234,50 @@ export function nebelLage(Z, weg) {
 // der Wolke (dort verdeckt) bis unter den Bildrand, mit dem Wind schräg, und beginnt wieder oben. Ergebnis je Teil: {ebene, form
 // ('strich' | 'punkt'), u, v (Mitte), r (halbe Länge bzw. Halbmesser), b (halbe Breite), du, dv (Richtung), deck, farbe}.
 export const basis = (w) => w.v - 0.12 * w.breite; // Unterkante, an der der Regen beginnt
+// Tropfen je Wolke einmal je Zustand festgelegt (Tempo, Phase, Lage im Vorhang, Schwanken, Größe): im Bild wird nur noch gerechnet,
+// wo sie gerade sind. Fallhöhe aus der ruhenden Wolke (ihr leichtes Auf und Ab ändert das Tempo nicht).
+function tropfenfeld(wolken, F) {
+  return wolken.map((w) => {
+    const aus = [];
+    if (!F || w.ebene > 1) return aus;
+    const L = basis(w) - UNTEN;
+    if (!(L > 0)) return aus;
+    const teil = (je, nr0, form, tempo, mass, deck, farbe) => {
+      for (let k = 0; k < je; k++) {
+        const z = (x) => zufall(23, w.nr, nr0 + k, x);
+        const sp = zw(0.85, 1.15, z(1));
+        aus.push({ form, L, takt: (tempo * ZUG[w.ebene] * sp) / L, phase: z(2), quer: (z(3) - 0.5) * 0.72 * w.breite, sp,
+          schwanken: form === 'flocke' ? [zw(2, 3.2, z(4)), z(5)] : null,
+          r: form === 'flocke' ? zw(mass[0], mass[1], z(6)) * ZUG[w.ebene] : form === 'korn' ? mass * ZUG[w.ebene] : null, deck, farbe });
+      }
+    };
+    if (F.form === 'flocke') teil(F.je[w.ebene], 0, 'flocke', F.tempo, F.groesse, F.deck, F.farbe);
+    else teil(F.je[w.ebene], 0, 'strich', F.tempo, null, F.deck, F.farbe);
+    if (F.koerner) teil(F.koerner.je[w.ebene], 100, 'korn', F.koerner.tempo, F.koerner.groesse, F.koerner.deck, F.koerner.farbe);
+    return aus;
+  });
+}
 export function niederschlag(Z, wl, T) {
   const aus = [];
-  if (!Z || Z.leer || !Z.fall) return aus;
+  if (!Z || Z.leer || !Z.fall || !Z.tropfen) return aus;
   const F = Z.fall;
-  const teil = (w, je, art, nr0, tempo, form, mass, deck, farbe) => {
-    const s0 = ZUG[w.ebene];
-    const b = basis(w); const L = b - UNTEN;
-    if (!(L > 0)) return;
-    for (let k = 0; k < je; k++) {
-      const z = (x) => zufall(23, w.nr, nr0 + k, x);
-      const sp = zw(0.85, 1.15, z(1));
-      const s = fract(z(2) + (T * tempo * s0 * sp) / L);
-      let du = Z.schraeg; let dv = -1;
-      let u = w.u + (z(3) - 0.5) * 0.72 * w.breite + Z.schraeg * s * L;
-      const v = b - s * L;
-      if (art === 'schnee') u += 0.02 * s0 * Math.sin(2 * Math.PI * (T / zw(2, 3.2, z(4)) + z(5)));
-      const l = Math.hypot(du, dv); du /= l; dv /= l;
-      const ein = Math.min(1, s / 0.08);
-      const g = form === 'flocke' ? zw(mass[0], mass[1], z(6)) * s0 : null;
-      aus.push(form === 'strich'
-        ? { ebene: w.ebene, form: 'strich', u, v, r: (F.laenge * s0 * sp) / 2, b: F.breite * s0, du, dv, deck: deck * ein * (w.ebene ? 0.7 : 1), farbe }
-        : { ebene: w.ebene, form: 'punkt', u, v, r: g || mass * s0, b: g || mass * s0, du: 0, dv: -1, deck: deck * ein * (w.ebene ? 0.75 : 1), farbe });
-    }
-  };
+  const l = Math.hypot(Z.schraeg, 1); const du = Z.schraeg / l; const dv = -1 / l;
   for (const w of wl) {
-    if (w.ebene > 1) continue;
-    const je = F.je[w.ebene];
-    if (F.form === 'flocke') teil(w, je, 'schnee', 0, F.tempo, 'flocke', F.groesse, F.deck, F.farbe);
-    else teil(w, je, F.art, 0, F.tempo, 'strich', null, F.deck, F.farbe);
-    if (F.koerner) teil(w, F.koerner.je[w.ebene], 'eis', 100, F.koerner.tempo, 'punkt', F.koerner.groesse, F.koerner.deck, F.koerner.farbe);
+    const liste = Z.tropfen[w.nr];
+    if (!liste || !liste.length) continue;
+    const s0 = ZUG[w.ebene]; const b = basis(w); const nah = w.ebene ? 0.7 : 1;
+    for (const t of liste) {
+      const s = fract(t.phase + T * t.takt);
+      let u = w.u + t.quer + Z.schraeg * s * t.L;
+      const v = b - s * t.L;
+      const ein = Math.min(1, s / 0.08);
+      if (t.form === 'strich') {
+        aus.push({ ebene: w.ebene, form: 'strich', u, v, r: (F.laenge * s0 * t.sp) / 2, b: F.breite * s0, du, dv, deck: t.deck * ein * nah, farbe: t.farbe });
+      } else {
+        if (t.schwanken) u += 0.02 * s0 * Math.sin(2 * Math.PI * (T / t.schwanken[0] + t.schwanken[1]));
+        aus.push({ ebene: w.ebene, form: 'punkt', u, v, r: t.r, b: t.r, du: 0, dv: -1, deck: t.deck * ein * (w.ebene ? 0.75 : 1), farbe: t.farbe });
+      }
+    }
   }
   return aus;
 }
