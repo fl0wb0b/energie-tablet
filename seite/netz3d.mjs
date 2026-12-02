@@ -83,7 +83,7 @@ void main(){
   else if (s == 1) { alb = vec3(0.12, 0.125, 0.13); sp = 0.08; gz = 26.0; }
   else if (s == 2) { alb = vec3(0.048, 0.050, 0.054); sp = 0.05; gz = 24.0; }
   else if (s == 3) { alb = vec3(0.022, 0.023, 0.026); sp = 0.05; gz = 20.0; }
-  else if (s == 4) { alb = vec3(0.026, 0.027, 0.029); sp = 0.008; gz = 5.0; }
+  else if (s == 4) { alb = vec3(0.013, 0.0135, 0.015); sp = 0.008; gz = 5.0; }
   else if (s == 5) { alb = vec3(0.06, 0.064, 0.07); sp = 0.2; gz = 36.0; }
   else if (s == 6) { alb = vec3(0.85, 0.47, 0.03); sp = 0.35; gz = 36.0; }
   else if (s == 7) { alb = vec3(0.02); sp = 0.2; gz = 30.0; em = orange; emA = uOrange; }
@@ -101,7 +101,7 @@ void main(){
     float r = length(vP.xy - vec2(-0.35, -0.3)); c *= mix(1.3, 0.6, smoothstep(0.1, 1.6, r));
     float d = min(min(kasten(vP.xy, vec2(0.45, 0.14), vec2(0.6, 0.27), 0.0), kasten(vP.xy, vec2(0.77, -0.18), vec2(0.24, 0.08), 0.0)),
       min(length(vP.xy - vec2(-0.78, 0.32)) - 0.06, kasten(vP.xy, vec2(-0.08, -0.62), vec2(0.07, 0.07), 0.0)));
-    c *= mix(0.45, 1.0, smoothstep(-0.01, 0.12, d));
+    c *= mix(0.6, 1.0, smoothstep(-0.03, 0.22, d));
   }
   c = mix(c, em * (0.8 + 0.2 * nv), emA);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
