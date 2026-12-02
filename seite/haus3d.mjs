@@ -114,7 +114,7 @@ void main(){
     vec3 r = reflect(-V, N);
     vec3 d1 = r - normalize(vec3(-3.0, 2.6, 2.2) - vP); float e1 = 0.5 * dot(d1, d1);
     vec3 d2 = r - normalize(vec3(1.2, 2.4, 3.6) - vP); float e2 = 0.5 * dot(d2, d2);
-    float g = smoothstep(0.055, 0.012, e1) * 0.85 + exp(-18.0 * e1) * 0.12 + smoothstep(0.05, 0.012, e2) * 0.22 + exp(-18.0 * e2) * 0.05;
+    float g = smoothstep(0.055, 0.012, e1) * 0.45 + exp(-18.0 * e1) * 0.10 + smoothstep(0.05, 0.012, e2) * 0.14 + exp(-18.0 * e2) * 0.04;   // gedämpft: von rechts sonst fast weiß
     float f = 0.05 + 0.6 * pow(1.0 - nv, 5.0);
     c += (vec3(0.86, 0.88, 0.92) * g + vec3(0.04, 0.05, 0.07) * f) * spiegel;
   }
