@@ -9,6 +9,7 @@ const path = require('node:path');
 const J = JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', 'wallbox_modell.json'), 'utf8')); // unverändert aus paket3d/modell.json
 const BIN = fs.readFileSync(path.join(__dirname, '..', 'seite', 'bild', 'wallbox', 'modell.bin'));
 const R = () => import('../seite/wb3dmodell.mjs');
+const { pruefeGebacken, pruefeDaten } = require('./hilfen_3d.js');
 const lies = (n) => fs.readFileSync(path.join(__dirname, '..', 'seite', n), 'utf8');
 const ohneKommentare = (t) => t.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 const nah = (a, b, tol, was) => assert.ok(Math.abs(a - b) <= tol, `${was}: ${a} statt ${b} (±${tol})`);
@@ -231,7 +232,7 @@ test('Zustand → Stecker, Kabel und Leuchten: aus ohne Stecker und dunkel, ange
   for (const x of [undefined, null, '', 'unsinn', 'laedt']) assert.equal(zustand(x).zustand, 'frei');
   // gezeichnet: Stecker und Kabel nur mit Z.stecker, Leuchten und Schein nur mit Z.leuchtet, Bogen und Lichtstücke nur mit Z.laedt
   const q = ohneKommentare(lies('wb3d.mjs'));
-  assert.match(q, /if \(Z\.stecker\) teil\(st\.b, st\.bL, t\.stecker\.erste, t\.stecker\.anzahl\);/);
+  assert.match(q, /if \(Z\.stecker\) teil\(st\.b, st\.bL, ba, t\.stecker\.erste, t\.stecker\.anzahl\);/);
   assert.match(q, /gl\.uniform1f\(o\.uLeucht, Z\.leuchtet \? 1 : 0\);/);
   assert.match(q, /gl\.uniform1f\(o\.uLaedt, Z\.laedt \? 1 : 0\);/);
   assert.match(q, /if \(Z\.leuchtet\) \{/);
@@ -352,4 +353,29 @@ test('Quelltext: WebGL von Hand; Bildschleife nur in wb3d.mjs und nur beim Laden
   assert.match(det, /const X = 572; const Y0 = 112; const Hges = 600;/);
   // der WP-Tab: einzige Änderung ist das Teilen von programm()
   assert.match(ohneKommentare(lies('wp3d.mjs')), /export function programm\(gl, vs, fs\) \{/);
+});
+
+// ---------- Gebackenes Licht (ao.bin je Ecke, Schattenbild der Wand)
+test('Gebackenes Licht: ao.bin hat je Ecke der modell.bin ein Byte (Wand frei), Schattenbild der Wand 512 × 512 Graustufen, Lage wie ao.json; Stärken in Grenzen', async () => {
+  const { MODELL: M, SCHATTEN: S } = await R();
+  pruefeDaten({ name: 'wallbox', M, S });
+  const W = await import('../seite/wb3d.mjs');
+  assert.ok(W.AO_K > 0.2 && W.AO_K < 0.8 && W.SCHATTEN_K > 0.1 && W.SCHATTEN_K < 0.8 && W.SCHATTEN_AB >= 0.8 && W.SCHATTEN_AB < 1);
+});
+
+test('Gebackenes Licht: mit ao.bin und Schattenbild gezeichnet (Stecker und Schein-Teilmengen richtig), ohne eines davon wie bisher (3D bleibt, nie der Ring)', async () => {
+  await pruefeGebacken({ datei: 'wb3d.mjs', name: 'wallbox', extra: { leuchtring: 'lädt' }, mitSchatten: true, erwartet: (ao) => [ao] });
+});
+
+test('Quelltext: gebackenes Licht der Wallbox – Verdeckung vor dem Leuchten, Wand aus dem Schattenbild, sonst das abgerundete Rechteck; Standbild wartet', () => {
+  const w = ohneKommentare(lies('wb3d.mjs'));
+  assert.match(w, /if \(uGebacken > 0\.5\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  if \(uLeucht > 0\.5 && s != 2\)/);
+  assert.match(w, /if \(s == 7 && vP\.y < 0\.09\) \{\s*if \(uGebacken > 0\.5\) c \*= mix\(\$\{SCHATTEN_K\.toFixed\(3\)\}, 1\.0, smoothstep\(\$\{SCHATTEN_AB\.toFixed\(3\)\}, 1\.0, texture2D\(uSchatten, vec2\(\(vP\.x - /);
+  assert.match(w, /else \{ vec2 q = abs\(vec2\(vP\.x - 0\.018, vP\.z - 0\.178\)\) - vec2\(0\.115, 0\.165\);/);
+  assert.match(w, /const GB = gebacken\('wallbox', R\.MODELL\.bytes \/ R\.MODELL\.bytesJeEcke, true\);/);
+  assert.match(w, /Promise\.all\(\[ladeModell\(\), GB\.lade\(win\)\]\)\.then\(\(\[b, g\]\) => starte\(b, g\), \(\) => ende\(\)\);/);
+  assert.match(w, /GB\.sofort\(doc, a\.box, /);
+  const stelle = w.slice(w.indexOf('stelle(t) {'), w.indexOf('ende() { ende(); }'));
+  assert.match(stelle, /if \(tot \|\| !aktiv \|\| !a\.standbild\) return;\s*if \(!bereit\) \{ spaeter = t; return; \}/);
+  assert.doesNotMatch(w, /generateMipmap/);
 });

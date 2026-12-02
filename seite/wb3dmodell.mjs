@@ -34,6 +34,10 @@ export const MODELL = Object.freeze({
   brennweite: 85, // mm bei 36 mm Bildbreite (Probebild)
 });
 
+// Schattenbild der Wand (seite/bild/wallbox/schatten.png; Zahlen aus dem Paket ao.json): die Wand von vorn, Textur-u = (x − mitte[0]) /
+// groesse + 0,5 nach rechts, v = (z − mitte[1]) / groesse + 0,5 nach oben (Bild oben = v 1); gilt auf der Vorderseite der Wand
+export const SCHATTEN = Object.freeze({ ebene: 'y', tiefe: 0.061, mitte: P3([0.0, 0.177]), groesse: 0.8772 });
+
 // Teile der Binärdatei: erste Ecke und Zahl der Ecken je Teil; wirft bei falscher Länge
 export function teileDesModells(laenge) {
   if (laenge !== MODELL.bytes) throw new Error(`Modell: ${laenge} statt ${MODELL.bytes} Bytes`);

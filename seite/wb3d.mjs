@@ -6,10 +6,11 @@
 // Kontext bleibt bzw. kommt der große Ring mit Symbol (Rückfall in detail.mjs). Für Standbilder (nur mit Vorlage und #t) steht ein
 // einziges Bild, auf eine gewöhnliche 2D-Fläche kopiert.
 import * as R from './wb3dmodell.mjs';
-import { programm } from './wp3d.mjs';
+import { programm, gebacken, aoPuffer, schattenTextur, bindeAo } from './wp3d.mjs';
 
-// ---------- Modell: einmal je Seite geladen und behalten (912 660 Bytes)
+// ---------- Modell: einmal je Seite geladen und behalten (912 660 Bytes), dazu Verdeckung und Schattenbild der Wand (gebacken)
 let modell = null;
+const GB = gebacken('wallbox', R.MODELL.bytes / R.MODELL.bytesJeEcke, true);
 let laden = null;
 function ladeModell() {
   if (modell) return Promise.resolve(modell);
@@ -73,15 +74,24 @@ export function scheinFlaeche() {
 }
 
 // ---------- Programm: ein Shader für alles; uSchein = 1 zeichnet den weichen Schein (aufgeblasen entlang der Normalen, addiert)
-const VS = `attribute vec3 aP; attribute vec3 aN; attribute float aS; attribute float aL; uniform mat4 uVP; uniform float uDick;
-varying vec3 vP; varying vec3 vN; varying float vS; varying float vL;
-void main(){ vec3 n = normalize(aN); vec3 p = aP * 0.001 + n * uDick; vP = p; vN = n; vS = aS; vL = aL; gl_Position = uVP * vec4(p, 1.0); }`;
+const VS = `attribute vec3 aP; attribute vec3 aN; attribute float aS; attribute float aL; attribute float aAO; uniform mat4 uVP; uniform float uDick;
+varying vec3 vP; varying vec3 vN; varying float vS; varying float vL; varying float vA;
+void main(){ vec3 n = normalize(aN); vec3 p = aP * 0.001 + n * uDick; vP = p; vN = n; vS = aS; vL = aL; vA = aAO; gl_Position = uVP * vec4(p, 1.0); }`;
 // Stoffe (Reihenfolge wie MODELL.stoffe): 0 blau, 1 dunkel, 2 Ring, 3 Dose, 4 Gummi, 5 Stecker, 6 Kabel, 7 Wand. Vier Lichter wie in
 // der Ansicht „Wärmepumpe“, Randlicht; der Leuchtring färbt seine Umgebung grün; hinter der Wallbox ist die Wand abgedunkelt (statt
 // eines Schattens). Bogen (Winkel um die Ringachse) und Lichtstücke (Lage auf dem Kabel) wie in wb3dmodell.mjs gerechnet.
-// Unten wird das Bild in uRand Pixeln dunkel (das Kabel läuft aus dem Bild).
-const FS = `precision highp float; varying vec3 vP; varying vec3 vN; varying float vS; varying float vL;
+// Mit gebackenem Licht (uGebacken) dämpft die Verdeckung je Ecke (vA) Umgebungs- und gerichtetes Licht auf mix(AO_K, 1, vA), nicht
+// das Leuchten (Ring, Lichtstücke, das Grün des Rings auf der Umgebung); die Wand nimmt ihr Dunkel aus dem Schattenbild statt aus
+// dem abgerundeten Rechteck: mix(SCHATTEN_K, 1, smoothstep(SCHATTEN_AB, 1, s)) – das Bild ist neben der Wallbox nur leicht dunkel
+// (meist 0,85 … 0,95), erst ab SCHATTEN_AB abwärts gilt es als voller Schatten. Unten wird das Bild in uRand Pixeln dunkel (das
+// Kabel läuft aus dem Bild).
+export const AO_K = 0.45;
+export const SCHATTEN_K = 0.3;
+export const SCHATTEN_AB = 0.9;
+const SW = R.SCHATTEN;
+const FS = `precision highp float; varying vec3 vP; varying vec3 vN; varying float vS; varying float vL; varying float vA;
 uniform vec3 uAuge; uniform float uLeucht; uniform float uLaedt; uniform float uBogen; uniform float uPhase; uniform float uSchein; uniform float uRand;
+uniform float uGebacken; uniform sampler2D uSchatten;
 uniform vec3 uRingM; uniform vec3 uRingX; uniform vec3 uRingY; uniform float uRingR;
 const float PI = 3.14159265;
 vec3 licht(vec3 N, vec3 V, vec3 L, vec3 farbe, vec3 alb, float sp, float gz){ float d = max(dot(N, L), 0.0); vec3 H = normalize(L + V); float s = pow(max(dot(N, H), 0.0), gz) * sp * step(0.0, dot(N, L)); return farbe * (alb * d + vec3(s)); }
@@ -118,7 +128,11 @@ void main(){
   c += vec3(0.5, 0.56, 0.65) * pow(1.0 - nv, 4.0) * (0.06 + sp * 0.3);
   // weiche Spiegelung eines großen Lichts oben (Abdeckung und Stecker)
   vec3 Rf = reflect(-V, N); if (s == 0 || s == 5) c += vec3(0.20, 0.22, 0.25) * sp * smoothstep(0.35, 0.95, Rf.z) * (0.35 + 0.65 * pow(1.0 - nv, 2.0));
-  if (s == 7 && vP.y < 0.09) { vec2 q = abs(vec2(vP.x - 0.018, vP.z - 0.178)) - vec2(0.115, 0.165); float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.045; c *= mix(0.22, 1.0, smoothstep(-0.03, 0.12, d)); }
+  if (s == 7 && vP.y < 0.09) {
+    if (uGebacken > 0.5) c *= mix(${SCHATTEN_K.toFixed(3)}, 1.0, smoothstep(${SCHATTEN_AB.toFixed(3)}, 1.0, texture2D(uSchatten, vec2((vP.x - ${SW.mitte[0].toFixed(4)}) / ${SW.groesse.toFixed(4)} + 0.5, 0.5 - (vP.z - ${SW.mitte[1].toFixed(4)}) / ${SW.groesse.toFixed(4)})).r));
+    else { vec2 q = abs(vec2(vP.x - 0.018, vP.z - 0.178)) - vec2(0.115, 0.165); float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - 0.045; c *= mix(0.22, 1.0, smoothstep(-0.03, 0.12, d)); }
+  }
+  if (uGebacken > 0.5) c *= mix(${AO_K.toFixed(3)}, 1.0, vA);
   if (uLeucht > 0.5 && s != 2) { vec3 L = uRingM + vec3(0.0, -0.02, 0.0) - vP; float dd = dot(L, L); c += gruen * alb * max(dot(N, normalize(L)), 0.0) * 0.005 / (dd + 0.0015); }
   c = mix(c, em * (0.78 + 0.22 * nv), emA);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)) * rand, 1.0);
@@ -138,7 +152,7 @@ export function erzeuge(a) {
   } catch { gl = null; }
   if (!gl) return null;
   const Z = R.zustand(a.leuchtring);
-  const st = { cv, gl, P: null, b: null, bL: null, bRing: null, bRingL: null, bKabel: null, bKabelL: null, bSchein: null, bScheinL: null, v: null };
+  const st = { cv, gl, P: null, b: null, bL: null, bRing: null, bRingL: null, bKabel: null, bKabelL: null, bSchein: null, bScheinL: null, v: null, bAo: null, tex: null, gb: false };
   let lage = a.lage ? { ...R.ruhelage(), gier: a.lage.gier, nick: R.grenzeNick(a.lage.nick) } : R.ruhelage();
   if (a.standbild) lage = { ...lage, gier: a.standbild.gier, nick: R.grenzeNick(a.standbild.nick) };
   let ringDa = false; // zeigt der Aufrufer gerade den Ring?
@@ -149,12 +163,13 @@ export function erzeuge(a) {
     if (raf) { win.cancelAnimationFrame(raf); raf = 0; }
     clearTimeout(wecker); wecker = 0;
     if (gl && !gl.isContextLost()) {
-      for (const b of [st.b, st.bL, st.bRing, st.bRingL, st.bKabel, st.bKabelL, st.bSchein, st.bScheinL]) if (b) gl.deleteBuffer(b);
+      for (const b of [st.b, st.bL, st.bRing, st.bRingL, st.bKabel, st.bKabelL, st.bSchein, st.bScheinL, st.bAo]) if (b) gl.deleteBuffer(b);
+      if (st.tex) gl.deleteTexture(st.tex);
       if (st.P) gl.deleteProgram(st.P.p);
       const ext = gl.getExtension('WEBGL_lose_context');
       if (ext) ext.loseContext();
     }
-    st.b = st.bL = st.bRing = st.bRingL = st.bKabel = st.bKabelL = st.bSchein = st.bScheinL = st.P = null;
+    st.b = st.bL = st.bRing = st.bRingL = st.bKabel = st.bKabelL = st.bSchein = st.bScheinL = st.bAo = st.tex = st.P = null; st.gb = false;
     if (cv) { cv.width = 1; cv.height = 1; if (cv.parentNode) cv.parentNode.removeChild(cv); }
   }
   function ende() {
@@ -180,16 +195,27 @@ export function erzeuge(a) {
     st.v = vorbereiten(buf);
     st.P = programm(gl, VS, FS);
     st.P.ort.aL = gl.getAttribLocation(st.P.p, 'aL');
+    st.P.ort.aAO = gl.getAttribLocation(st.P.p, 'aAO');
     st.b = puffer(new Uint8Array(buf)); st.bL = puffer(st.v.lage);
     st.bRing = puffer(st.v.ring.daten); st.bRingL = puffer(st.v.ring.lage);
     st.bKabel = puffer(st.v.kabel.daten); st.bKabelL = puffer(st.v.kabel.lage);
     st.bSchein = puffer(st.v.schein.daten); st.bScheinL = puffer(st.v.schein.lage);
   }
+  // gebackene Werte (g = {ao, bild} oder null): nur, wenn beide da sind; ein Fehler hier lässt das 3D wie ohne
+  function setzeGebacken(g) {
+    if (!g || !g.bild || tot || !gl || st.gb) return;
+    try { st.bAo = aoPuffer(gl, g.ao); st.tex = schattenTextur(gl, g.bild); st.gb = true; } catch {
+      if (st.bAo) gl.deleteBuffer(st.bAo);
+      if (st.tex) gl.deleteTexture(st.tex);
+      st.bAo = st.tex = null; st.gb = false;
+    }
+  }
 
   const laeuftSelbst = () => !a.standbild && Z.laedt && a.stufe() === 'voll';
 
-  // Modell: Lage Int16 (mm), Normale Int8 (normiert), Stoff Uint8; je Ecke 10 Bytes; dazu die Lage auf dem Kabel (Float32)
-  function teil(b, bl, erste, anzahl) {
+  // Modell: Lage Int16 (mm), Normale Int8 (normiert), Stoff Uint8; je Ecke 10 Bytes; dazu die Lage auf dem Kabel (Float32) und die
+  // Verdeckung (ein Byte je Ecke; ba = null: überall frei, so für die Schein-Teilmengen)
+  function teil(b, bl, ba, erste, anzahl) {
     const o = st.P.ort;
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.vertexAttribPointer(o.aP, 3, gl.SHORT, false, 10, 0);
@@ -197,6 +223,7 @@ export function erzeuge(a) {
     gl.vertexAttribPointer(o.aS, 1, gl.UNSIGNED_BYTE, false, 10, 9);
     gl.bindBuffer(gl.ARRAY_BUFFER, bl);
     gl.vertexAttribPointer(o.aL, 1, gl.FLOAT, false, 4, 0);
+    bindeAo(gl, o, ba);
     gl.drawArrays(gl.TRIANGLES, erste, anzahl);
   }
   function zeichne(T) {
@@ -219,19 +246,22 @@ export function erzeuge(a) {
     gl.uniform1f(o.uRand, 30 * m.h / R.FLAECHE.h);
     gl.uniform1f(o.uSchein, 0);
     gl.uniform1f(o.uDick, 0);
-    const t = st.v.teile;
-    teil(st.b, st.bL, t.fest.erste, t.fest.anzahl);
-    if (Z.stecker) teil(st.b, st.bL, t.stecker.erste, t.stecker.anzahl);
+    gl.uniform1f(o.uGebacken, st.gb ? 1 : 0);
+    if (st.gb) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, st.tex); gl.uniform1i(o.uSchatten, 0); }
+    const t = st.v.teile; const ba = st.gb ? st.bAo : null;
+    teil(st.b, st.bL, ba, t.fest.erste, t.fest.anzahl);
+    if (Z.stecker) teil(st.b, st.bL, ba, t.stecker.erste, t.stecker.anzahl);
     // weicher Schein um den Leuchtring (Kranz in der Ringebene, dazu eine dünne Schale) und um die Lichtstücke
     if (Z.leuchtet) {
       gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
       gl.uniform1f(o.uSchein, 1);
-      teil(st.bSchein, st.bScheinL, 0, st.v.schein.anzahl);
-      gl.uniform1f(o.uDick, 0.0015); teil(st.bRing, st.bRingL, 0, st.v.ring.anzahl);
-      if (Z.laedt) { gl.uniform1f(o.uDick, 0.005); teil(st.bKabel, st.bKabelL, 0, st.v.kabel.anzahl); }
+      teil(st.bSchein, st.bScheinL, null, 0, st.v.schein.anzahl);
+      gl.uniform1f(o.uDick, 0.0015); teil(st.bRing, st.bRingL, null, 0, st.v.ring.anzahl);
+      if (Z.laedt) { gl.uniform1f(o.uDick, 0.005); teil(st.bKabel, st.bKabelL, null, 0, st.v.kabel.anzahl); }
       gl.depthMask(true); gl.disable(gl.BLEND);
     }
     for (const x of [o.aN, o.aS, o.aL]) gl.disableVertexAttribArray(x);
+    bindeAo(gl, o, null);
   }
 
   // ---------- Bildschleife: nur solange etwas läuft; sonst ein Wecker für den Beginn der Rückkehr
@@ -289,10 +319,11 @@ export function erzeuge(a) {
     weiter();
   }
 
-  // ---------- Start, sobald das Modell da ist
-  function starte(buf) {
+  // ---------- Start, sobald das Modell da ist (g: gebackene Werte oder null)
+  function starte(buf, g) {
     if (tot) return;
     try { aufbauen(buf); } catch { ende(); zeigeRing(); return; }
+    setzeGebacken(g);
     cv.className = 'd-3d';
     const F = R.FLAECHE;
     Object.assign(cv.style, { position: 'absolute', pointerEvents: 'none', left: '0px', top: '0px', width: `${F.b}px`, height: `${F.h}px` });
@@ -308,15 +339,23 @@ export function erzeuge(a) {
   a.box.addEventListener('pointerup', los);
   a.box.addEventListener('pointercancel', los);
 
+  // Standbild: gezeichnet wird erst, wenn die gebackenen Werte da sind (oder sicher fehlen)
+  let bereit = true; let spaeter = null; let aussen = null;
   if (a.standbild || modell) {
     const buf = a.standbild ? ladeModellSofort() : modell;
-    if (buf) starte(buf); else { ende(); zeigeRing(); }
+    if (buf) {
+      starte(buf, a.standbild ? null : GB.da);
+      if (a.standbild) {
+        bereit = false;
+        GB.sofort(doc, a.box, (g) => { setzeGebacken(g); bereit = true; if (spaeter !== null && aussen) aussen.stelle(spaeter); });
+      } else if (!GB.da) GB.lade(win).then((g) => { if (g) { setzeGebacken(g); anstossen(); } });
+    } else { ende(); zeigeRing(); }
   } else {
     zeigeRing(); // bis das Modell da ist: der Ring
-    ladeModell().then(starte, () => ende());
+    Promise.all([ladeModell(), GB.lade(win)]).then(([b, g]) => starte(b, g), () => ende());
   }
 
-  return {
+  aussen = {
     get aktiv() { return aktiv && !tot; },
     zustand: Z,
     lage: () => ({ gier: lage.gier, nick: lage.nick }),
@@ -325,6 +364,7 @@ export function erzeuge(a) {
     // Standbild zur Zeit t (s): ein Bild, auf eine gewöhnliche 2D-Fläche kopiert, Kontext frei
     stelle(t) {
       if (tot || !aktiv || !a.standbild) return;
+      if (!bereit) { spaeter = t; return; } // das Schattenbild ist noch unterwegs
       try {
         zeichne(Math.max(0, t));
         const kopie = doc.createElement('canvas');
@@ -338,4 +378,5 @@ export function erzeuge(a) {
     },
     ende() { ende(); },
   };
+  return aussen;
 }
