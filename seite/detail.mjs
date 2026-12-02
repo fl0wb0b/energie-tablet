@@ -9,7 +9,7 @@
 // &dreh=<gier>,<nick> (Grad) stellt den Blickwinkel der Ansichten „Wärmepumpe“, „Wallbox“, „Netz“, „PV“ (Seite „Verlauf“), „Haus“
 // und „Speicher“.
 import { FARBE, tempFarbe, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
-import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, datumFlaeche, WALLBOX, wallboxSymbol } from './stern.mjs';
+import { ORT, teile, imKnoten, umschalten, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, datumFlaeche, WALLBOX, wallboxSymbol } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
 import * as WB from './wallboxmodell.mjs';
 import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE, VERLAUF_KOPF, markenRahmen, markenPlatz, WP_ANLAGE } from './detailmodell.mjs';
@@ -2816,9 +2816,11 @@ function treffer(p) {
   // Wetter im Kopf: Symbol, Temperatur und Wort zusammen, so hoch wie der Kopf
   const f = tippflaeche(kopfWetter());
   if (f && p.x >= f.x0 && p.x <= f.x1 && p.y >= f.y0 && p.y <= f.y1) { oeffne('wetter', null, false); return; }
+  // Umschalter „Haus · Stern“ oben links in der Fläche (stern.mjs); Ringe des Sterns bzw. Dinge der Hausansicht (Tippflächen aus teile())
+  if (umschalten(p)) return;
   for (const id in T.knoten) {
     const k = T.knoten[id];
-    if (Math.hypot(p.x - k.x, p.y - k.y) <= 80 && RINGE[id]) { oeffne(RINGE[id], null, false); return; }
+    if (imKnoten(k, p) && RINGE[id]) { oeffne(RINGE[id], null, false); return; }
   }
   // ganzer Block „Optimizer“ rechts in der Übersicht (endet bei y 696, die Temperaturzeile beginnt bei 700)
   const P = ORT.plan;

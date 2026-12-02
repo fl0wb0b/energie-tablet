@@ -5,6 +5,9 @@ import * as B from './bewegung.mjs';
 import { KNOPF, PREIS_X } from './schaltmodell.mjs';
 import * as AbfallKopf from './abfallkopf.mjs';
 import * as D3 from './stern3d.mjs'; // 3D-Bühne unter dem SVG (Ringe, Speichen, Perlen, Nabe); ohne WebGL bleibt alles 2D
+// Hausansicht links statt des Sterns (Grundstellung; Umschalter „Haus · Stern“): Zeichnung in hausansicht.mjs, Rechnung in hausmodell.mjs
+import * as Haus from './hausansicht.mjs';
+import { ANSICHTEN, leseAnsicht, merkeAnsicht, ansichtAusAdresse, imTipp } from './hausmodell.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const GRUEN = FARBE.gibt;
@@ -71,15 +74,20 @@ let S = null; // Zustand des aufgebauten Bildes
 export const ORT = { M, R, r, autoX: 778, autoY: AUTO_Y, autoB: AUTO_B, autoH: AUTO_H, autoRechts: X1,
   // Block „Optimizer“ (Tippfläche) und das kleine Schaubild darin
   plan: { x0: X0, y0: 436, x1: X1, y1: 696, px: PX, py: PY, pw: PW, ph: PH } };
+// In der Hausansicht kommen die Knoten aus den Dingen des Hauses: Ort am Ding (die Ansicht wächst von dort), der Punkt am Ding
+// verschwindet beim Öffnen, dazu die Tippflächen (tipp)
 export function teile() {
   if (!S) return null;
   const knoten = {};
+  const haus = hausAktiv() ? Haus.teile(S.haus) : null;
   for (const id in S.knoten) {
     const k = S.knoten[id];
-    knoten[id] = { x: k.x, y: k.y, g: k.g, ring: [k.kreis, k.bild] };
+    knoten[id] = haus && haus[id] ? haus[id] : { x: k.x, y: k.y, g: k.g, ring: [k.kreis, k.bild] };
   }
   return { knoten, autos: S.autos.map((a) => ({ g: a.g, bild: a.bild })), plan: { g: S.opt } };
 }
+// Tippen auf einen Knoten aus teile(): Ring des Sterns im Umkreis 80, Ding der Hausansicht über seine Tippflächen
+export const imKnoten = (k, p) => (k && k.tipp ? imTipp(k.tipp, p) : Math.hypot(p.x - k.x, p.y - k.y) <= 80);
 
 // Für die Ansichten „Räume“ und „Abfall“ (detailzusatz.mjs): Temperaturzeile unten rechts (Gruppe, Anzahl der Einträge,
 // Lage des Eintrags i: Mitte x, Grundlinie y, Schriftgröße)
@@ -94,6 +102,8 @@ export function aufbau(svg) {
   if (S && S.d3) { S.d3.ende(); S.d3 = null; }
   leere(svg);
   S = { svg, knoten: {}, autos: [], planJson: null, m: null, T: 99, stufe: 'aus', wG: {}, bw: [0, 0], jetzt: null };
+  // ---------- Hausansicht ganz unten (Grundbild der Fläche, Flüsse, Werte); ihr Umschalter kommt ganz nach oben (Ende von aufbau)
+  const hausGrund = el('g', { display: 'none' }, svg);
   // ---------- Fahrzeugbilder (unter allem anderen): freigestellt, ganz und unverzerrt im Feld
   for (let i = 0; i < 2; i++) {
     const g = el('g', { transform: `translate(778 ${AUTO_Y[i]})` }, svg);
@@ -188,7 +198,68 @@ export function aufbau(svg) {
   el('path', { d: 'M0,-11 L12,10 L-12,10 Z' }, S.warnZeichen);
   el('path', { d: 'M0,-3 L0,3 M0,6.5 L0,6.6' }, S.warnZeichen);
   S.warnText = [0, 1, 2].map(() => txt(70, 784, '', { 'font-size': WARN_SCHRIFT, fill: ORANGE }, S.warn));
+
+  // ---------- Hausansicht: gewählte Stellung (Adresse &ansicht=, sonst je Gerät gemerkt, sonst Haus); Szene im Standbild synchron
+  const hausOben = el('g', {}, svg);
+  S.ansicht = startAnsicht();
+  S.hausAn = false;
+  S.haus = null;
+  S.haus = Haus.erzeuge({ grund: hausGrund, oben: hausOben, standbild: istStandbild(), geaendert: hausGeaendert });
+  pruefeAnsicht();
 }
+
+// ---------- Hausansicht oder Stern
+const istStandbild = () => {
+  try { return typeof location !== 'undefined' && (/[#&]t=([0-9.]+)/.test(location.hash || '') || new URLSearchParams(location.search || '').has('vorlage')); } catch { return false; }
+};
+const speicher = () => window.localStorage; // Zugriff kann werfen (fängt hausmodell.mjs ab)
+function startAnsicht() {
+  let suche = '';
+  try { suche = typeof location !== 'undefined' ? location.search || '' : ''; } catch { suche = ''; }
+  return ansichtAusAdresse(suche) || leseAnsicht(speicher);
+}
+// Hausansicht sichtbar: gewählt und kein Rückfall (Szene oder nötiges Grundbild fehlt: dann der Stern, ohne Meldung)
+const hausAktiv = () => !!S && S.ansicht === 'haus' && Haus.zustand(S.haus) !== 'fehlt';
+// Szene geladen bzw. fehlt, Grundbild fehlt: neu entscheiden und ein Bild zeichnen (auch ohne Bilderschleife)
+function hausGeaendert() {
+  if (!S || !S.haus) return;
+  pruefeAnsicht();
+  if (S.m) { Haus.zeichne(S.haus, S.m); bewege(S.T, S.stufe); }
+}
+// Sichtbare Ansicht herstellen. Haus: die 3D-Bühne des Sterns läuft nicht (Kontext frei wie ruhe3d), die Teile des Sterns im SVG
+// sind verborgen; Stern: die Teile wieder da, die Bühne baut das nächste Bild auf.
+function pruefeAnsicht() {
+  const zustand = Haus.zustand(S.haus);
+  Haus.umschalter(S.haus, zustand !== 'fehlt', S.ansicht);
+  const an = hausAktiv();
+  if (an === S.hausAn) return;
+  S.hausAn = an;
+  if (an) {
+    if (S.d3) { S.d3.ende(); S.d3 = null; }
+    if (S.mit3d) zeige3d(false);
+  }
+  for (const id in S.knoten) { if (an) S.knoten[id].g.setAttribute('display', 'none'); else S.knoten[id].g.removeAttribute('display'); }
+  for (const e of [S.speichenG, S.punkteG, S.nabe]) { if (an || S.mit3d) e.setAttribute('display', 'none'); else e.removeAttribute('display'); }
+  Haus.zeige(S.haus, an);
+}
+// Umschalten (Tipp auf „Haus“ bzw. „Stern“): Stellung je Gerät merken, sofort zeigen
+export function setzeAnsicht(a) {
+  if (!S || !ANSICHTEN.includes(a)) return;
+  S.ansicht = a;
+  merkeAnsicht(speicher, a);
+  pruefeAnsicht();
+  if (S.m) bewege(S.T, S.stufe);
+}
+// Für detail.mjs (treffer): Tipp auf den Umschalter? Dann umschalten und true
+export function umschalten(p) {
+  if (!S || Haus.zustand(S.haus) === 'fehlt') return false;
+  const a = Haus.umschalterBei(S.haus, p);
+  if (!a) return false;
+  if (a !== S.ansicht) setzeAnsicht(a);
+  return true;
+}
+// Gezeigte Ansicht ('haus' | 'stern'), z. B. für Tests und Diagnose
+export const ansicht = () => (S ? (hausAktiv() ? 'haus' : 'stern') : null);
 
 // Wetter im Kopf: rechts neben der Datumsfläche, links von „Strom“. Symbol im Linienstil der Ringsymbole
 // (Sonne, Mond, Wolke, dazu Regen, Niesel, Schnee, Nebel, Blitz), in Farbe (Sonne gelb, Wolke hellgrau, Regen blau,
@@ -487,6 +558,7 @@ export function zeichne(m) {
   const fuss = typeof m.fusszeile === 'string' ? m.fusszeile : m.meldung;
   zeichneWarnung(m);
   text(S.meldung, m.warnung === true ? '' : fuss.length > MELDUNG_MAX ? `${fuss.slice(0, MELDUNG_MAX - 1)}…` : fuss);
+  Haus.zeichne(S.haus, m); // auch in Stellung „Stern“: beim Umschalten stimmt alles sofort
   bewege(S.T, S.stufe);
 }
 
@@ -565,6 +637,7 @@ export function zeigeZahlen(mZiel, mG) {
     S.bw[i] = bw;
     setze(z.balken, 'width', rund(bw).toFixed(1));
   });
+  Haus.zeigeZahlen(S.haus, mZiel, mG);
 }
 
 // Zustände der Punkte je Speiche von außen setzen (nur Film mit Lastfolge: rechnerisch hergeleitet, folge.mjs)
@@ -582,75 +655,80 @@ export function bewege(T, stufe) {
   if (!m) return;
   const voll = stufe === 'voll';
   const laufen = stufe !== 'aus';
-  if (!S.d3 && !S.ohne3d && !S.d3sperre) starte3d();
+  // Hausansicht oder Stern (mit 3D-Bühne); was beide teilen (Autos, Wetter, Plan), läuft danach
+  pruefeAnsicht();
+  if (S.hausAn) Haus.bewege(S.haus, T, stufe, dt, S.wG);
+  if (!S.hausAn && !S.d3 && !S.ohne3d && !S.d3sperre) starte3d();
   const d3 = S.d3 ? { ringe: {}, nabe: null } : null; // Zustand für die 3D-Bühne (aus demselben Modell wie das 2D-Bild)
-  for (const id in S.knoten) {
-    const k = S.knoten[id];
-    const ring = m.ringe[id];
-    const an = ring.zustand === 'gibt' || ring.zustand === 'nimmt';
-    const farbe = FARBE[ring.zustand];
-    const w = Math.abs(S.wG[id] || 0);
-    const ein = voll ? B.aufbau(T, k.nr) : 1;
-    const e = B.sanft(ein);
-    setze(k.g, 'opacity', rund(e));
-    setze(k.g, 'transform', ein >= 1 ? '' : `translate(${k.x} ${k.y}) scale(${rund(0.86 + 0.14 * e)}) translate(${-k.x} ${-k.y})`);
-    setze(k.linie, 'visibility', e > 0 ? 'visible' : 'hidden'); // keine Rundkappe als Punkt, solange nichts da ist
-    setze(k.linie, 'x2', rund(k.a.x + (M.x - k.a.x) * e));
-    setze(k.linie, 'y2', rund(k.a.y + (M.y - k.a.y) * e));
-    const strich = an ? rund(voll ? B.atmen(T, k.nr) : 5.8) : 5;
-    if (!S.mit3d) setze(k.kreis, 'stroke-width', strich);
-    // Laufende Punkte: der Zustand wird je Bild fortgeschrieben (stetig, auch wenn w gleitet); Stufe „aus“: ruhende Punkte,
-    // der Zustand beginnt danach neu
-    let pt;
-    if (laufen) {
-      k.pz = B.schritt(k.pz, { T, w, richtung: an && ein >= 1 ? ring.richtung : 0 });
-      pt = B.punkteAus(k.pz, w, k.len);
-    } else {
-      k.pz = null;
-      pt = an && ein >= 1 ? B.punkteStill(w, k.len, ring.richtung) : [];
+  if (!S.hausAn) {
+    for (const id in S.knoten) {
+      const k = S.knoten[id];
+      const ring = m.ringe[id];
+      const an = ring.zustand === 'gibt' || ring.zustand === 'nimmt';
+      const farbe = FARBE[ring.zustand];
+      const w = Math.abs(S.wG[id] || 0);
+      const ein = voll ? B.aufbau(T, k.nr) : 1;
+      const e = B.sanft(ein);
+      setze(k.g, 'opacity', rund(e));
+      setze(k.g, 'transform', ein >= 1 ? '' : `translate(${k.x} ${k.y}) scale(${rund(0.86 + 0.14 * e)}) translate(${-k.x} ${-k.y})`);
+      setze(k.linie, 'visibility', e > 0 ? 'visible' : 'hidden'); // keine Rundkappe als Punkt, solange nichts da ist
+      setze(k.linie, 'x2', rund(k.a.x + (M.x - k.a.x) * e));
+      setze(k.linie, 'y2', rund(k.a.y + (M.y - k.a.y) * e));
+      const strich = an ? rund(voll ? B.atmen(T, k.nr) : 5.8) : 5;
+      if (!S.mit3d) setze(k.kreis, 'stroke-width', strich);
+      // Laufende Punkte: der Zustand wird je Bild fortgeschrieben (stetig, auch wenn w gleitet); Stufe „aus“: ruhende Punkte,
+      // der Zustand beginnt danach neu
+      let pt;
+      if (laufen) {
+        k.pz = B.schritt(k.pz, { T, w, richtung: an && ein >= 1 ? ring.richtung : 0 });
+        pt = B.punkteAus(k.pz, w, k.len);
+      } else {
+        k.pz = null;
+        pt = an && ein >= 1 ? B.punkteStill(w, k.len, ring.richtung) : [];
+      }
+      // 3D-Bühne: Ring, Speiche und Perlen zeichnet sie; die 2D-Punkte bleiben dann unberührt (sie sind verborgen)
+      if (d3) {
+        // Ring der Bühne: verschwindet sofort, wenn eine Detailansicht aus ihm wächst (detail.mjs verbirgt den Kreis), und blendet nach
+        // dem Schließen in EINBLENDEN_S weich ein, solange die Bilder laufen (sonst und im Standbild sofort)
+        const verborgen = !!(k.kreis.style && k.kreis.style.visibility === 'hidden');
+        k.sicht = verborgen ? 0 : !laufen || S.d3standbild ? 1 : Math.min(1, (k.sicht === undefined ? 1 : k.sicht) + dt / EINBLENDEN_S);
+        d3.ringe[id] = { zustand: ring.zustand, an, e, strich, punkte: pt, sicht: k.sicht };
+      }
+      if (!S.mit3d) {
+        k.p.forEach((c, i) => {
+          const q = pt[i];
+          if (!q || !(q.deckkraft > 0)) { setze(c, 'opacity', 0); return; }
+          setze(c, 'transform', `translate(${rund(k.a.x + k.dx * (q.s + 4))} ${rund(k.a.y + k.dy * (q.s + 4))}) scale(${(q.radius / 5).toFixed(3)})`);
+          setze(c, 'fill', farbe);
+          setze(c, 'opacity', rund(q.deckkraft));
+        });
+      }
     }
-    // 3D-Bühne: Ring, Speiche und Perlen zeichnet sie; die 2D-Punkte bleiben dann unberührt (sie sind verborgen)
-    if (d3) {
-      // Ring der Bühne: verschwindet sofort, wenn eine Detailansicht aus ihm wächst (detail.mjs verbirgt den Kreis), und blendet nach
-      // dem Schließen in EINBLENDEN_S weich ein, solange die Bilder laufen (sonst und im Standbild sofort)
-      const verborgen = !!(k.kreis.style && k.kreis.style.visibility === 'hidden');
-      k.sicht = verborgen ? 0 : !laufen || S.d3standbild ? 1 : Math.min(1, (k.sicht === undefined ? 1 : k.sicht) + dt / EINBLENDEN_S);
-      d3.ringe[id] = { zustand: ring.zustand, an, e, strich, punkte: pt, sicht: k.sicht };
-    }
-    if (!S.mit3d) {
-      k.p.forEach((c, i) => {
-        const q = pt[i];
-        if (!q || !(q.deckkraft > 0)) { setze(c, 'opacity', 0); return; }
-        setze(c, 'transform', `translate(${rund(k.a.x + k.dx * (q.s + 4))} ${rund(k.a.y + k.dy * (q.s + 4))}) scale(${(q.radius / 5).toFixed(3)})`);
-        setze(c, 'fill', farbe);
-        setze(c, 'opacity', rund(q.deckkraft));
-      });
-    }
-  }
-  const nabeR = 9; // die Nabe pulsiert nicht (Nutzer 02.12.2026: „knoten bitte nicht animieren“); nur das Einblenden beim Laden bleibt
-  const nabeDeck = voll ? rund(grenz(T / 0.4, 0, 1)) : 1;
-  setze(S.nabe, 'r', nabeR);
-  setze(S.nabe, 'opacity', nabeDeck);
-  if (d3) d3.nabe = { r: nabeR, deckkraft: nabeDeck };
+    const nabeR = 9; // die Nabe pulsiert nicht (Nutzer 02.12.2026: „knoten bitte nicht animieren“); nur das Einblenden beim Laden bleibt
+    const nabeDeck = voll ? rund(grenz(T / 0.4, 0, 1)) : 1;
+    setze(S.nabe, 'r', nabeR);
+    setze(S.nabe, 'opacity', nabeDeck);
+    if (d3) d3.nabe = { r: nabeR, deckkraft: nabeDeck };
 
-  const pvAn = m.ringe.pv.zustand === 'gibt';
-  S.knoten.pv.strahl.forEach((l, i) => {
-    const w = (-150 + i * 30) * Math.PI / 180;
-    const a = 11.5;
-    const b = a + (pvAn ? (voll ? B.strahl(T, i) : 3.2) : 2.2);
-    setze(l, 'x1', rund(a * Math.cos(w))); setze(l, 'y1', rund(-2 + a * Math.sin(w)));
-    setze(l, 'x2', rund(b * Math.cos(w))); setze(l, 'y2', rund(-2 + b * Math.sin(w)));
-    setze(l, 'opacity', pvAn ? 1 : 0.45);
-  });
-  const akku = m.ringe.akku;
-  S.knoten.akku.balken.forEach((b, i) => setze(b, 'opacity', rund(B.akkuBalken(T, akku.soc, voll ? akku.richtung : 0, i))));
-  const wp = S.wG.wp || 0;
-  setze(S.knoten.wp.rad, 'transform', `rotate(${rund(voll ? B.luefterWinkel(wp, T) : 0)} -5 -0.5)`);
-  // Wallbox lädt: heller Bogen läuft im Leuchtring um (nur bei voll; sonst steht der Ring still in seiner Farbe, ohne Bogen)
-  const lr = S.knoten.wall.leuchtring;
-  const bogen = m.leuchtring === 'lädt' && voll;
-  setze(lr.bogen, 'opacity', bogen ? 1 : 0);
-  setze(lr.bogen, 'transform', `rotate(${bogen ? rund(WALLBOX.bogenStart + B.wallboxBogen(T)) : WALLBOX.bogenStart} ${WALLBOX.led.cx} ${WALLBOX.led.cy})`);
+    const pvAn = m.ringe.pv.zustand === 'gibt';
+    S.knoten.pv.strahl.forEach((l, i) => {
+      const w = (-150 + i * 30) * Math.PI / 180;
+      const a = 11.5;
+      const b = a + (pvAn ? (voll ? B.strahl(T, i) : 3.2) : 2.2);
+      setze(l, 'x1', rund(a * Math.cos(w))); setze(l, 'y1', rund(-2 + a * Math.sin(w)));
+      setze(l, 'x2', rund(b * Math.cos(w))); setze(l, 'y2', rund(-2 + b * Math.sin(w)));
+      setze(l, 'opacity', pvAn ? 1 : 0.45);
+    });
+    const akku = m.ringe.akku;
+    S.knoten.akku.balken.forEach((b, i) => setze(b, 'opacity', rund(B.akkuBalken(T, akku.soc, voll ? akku.richtung : 0, i))));
+    const wp = S.wG.wp || 0;
+    setze(S.knoten.wp.rad, 'transform', `rotate(${rund(voll ? B.luefterWinkel(wp, T) : 0)} -5 -0.5)`);
+    // Wallbox lädt: heller Bogen läuft im Leuchtring um (nur bei voll; sonst steht der Ring still in seiner Farbe, ohne Bogen)
+    const lr = S.knoten.wall.leuchtring;
+    const bogen = m.leuchtring === 'lädt' && voll;
+    setze(lr.bogen, 'opacity', bogen ? 1 : 0);
+    setze(lr.bogen, 'transform', `rotate(${bogen ? rund(WALLBOX.bogenStart + B.wallboxBogen(T)) : WALLBOX.bogenStart} ${WALLBOX.led.cx} ${WALLBOX.led.cy})`);
+  }
 
   S.autos.forEach((a, i) => {
     const z = S.autoText[i];
@@ -719,7 +797,10 @@ export function ruhe3d(ruht) {
   if (ruht) {
     S.d3sperre = true;
     if (S.d3) { S.d3.ende(); S.d3 = null; }
-  } else S.d3sperre = false;
+  } else {
+    S.d3sperre = false;
+    Haus.neuVersuch(S.haus); // Aufwachen nach einem Rückfall der Hausansicht: Szene bzw. Grundbild neu laden
+  }
 }
 
 function zeichneAutos(m) {
