@@ -9,11 +9,11 @@
 // &dreh=<gier>,<nick> (Grad) stellt den Blickwinkel der Ansichten „Wärmepumpe“, „Wallbox“, „Netz“, „PV“ (Seite „Verlauf“), „Haus“
 // und „Speicher“.
 import { FARBE, tempFarbe, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
-import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, WALLBOX, wallboxSymbol } from './stern.mjs';
+import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, datumFlaeche, WALLBOX, wallboxSymbol } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
 import * as WB from './wallboxmodell.mjs';
 import { baueDetail, form, wunsch as wunschLesen, STRICH, fenstermass, tippflaeche, MAX_SCHRITTE, VERLAUF_KOPF, markenRahmen, markenPlatz, WP_ANLAGE } from './detailmodell.mjs';
-import * as Z from './detailzusatz.mjs'; // Ansichten „Räume“ und „Abfall“ (eigene Datei)
+import * as Z from './detailzusatz.mjs'; // Ansichten „Räume“ und „Kalender“ (eigene Datei)
 import * as PM from './pvmodell.mjs'; // Ansicht „PV“, Seite „Felder“ (Rechnen, Texte, Farben)
 import { RINGLAGE, ZEILENABSTAND, wortImRing } from './ringtext.mjs';
 import * as WP3D from './wp3d.mjs'; // Ansicht „Wärmepumpe“ in echtem 3D (eigene Bildschleife dort)
@@ -39,6 +39,7 @@ const SPUR = '#262626';
 const WEISS = '#fff';
 const RUHE = FARBE.ruht;
 const KNOPF_RAND = '#3a3a3a';
+const DATUM_AN = '#2a2a2a'; // Datumsfläche im Kopf, solange der Kalender offen ist
 const NS = 'http://www.w3.org/2000/svg';
 const RAUS = 'cubic-bezier(.2,.8,.2,1)'; // schnell los, weich landen
 const WEICH = 'cubic-bezier(.45,0,.2,1)';
@@ -1099,6 +1100,27 @@ function wechslePvSeite(seite) {
   const kopf = (el) => el.classList && (el.classList.contains('d-zurueck') || el.classList.contains('d-titel') || el.classList.contains('d-umschalter'));
   if (stufe !== 'aus') {
     for (const el of o.aus) if (!kopf(el)) el.animate([{ opacity: 0 }, { opacity: el.style.opacity === '' ? 1 : Number(el.style.opacity) }], { duration: 240, easing: 'linear' });
+  }
+}
+
+// Kalender: Monat wechseln (Wischen oder Tipp auf den Hinweis): ohne Öffnen-Bewegung neu bauen, das Blatt gleitet kurz aus der
+// Richtung des Wischens herein
+function wechsleMonat(k) {
+  const o = offen;
+  if (!o || o.art !== 'kalender' || !o.bereit || o.zu || !Number.isInteger(k) || k < 0 || k >= Z.KALENDER_SEITEN || k === o.kalSeite) return;
+  const m = modellFuer('kalender');
+  const T = teile();
+  if (!m || !T) return;
+  const richtung = k > o.kalSeite ? 1 : -1;
+  for (const x of o.anims) x.cancel();
+  for (const x of o.schleifen) if (x.a) x.a.cancel();
+  o.kalSeite = k;
+  o.still = true;
+  try { baueAnsicht(o, m, T); } catch (e) { console.error('Detailansicht:', e); }
+  endzustand(uebersicht, [{ opacity: 0, transform: 'scale(0.9)' }]);
+  o.umkehr.push({ el: uebersicht, frames: [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0, transform: 'scale(0.9)' }] });
+  if (stufe !== 'aus' && o.kalBlatt) {
+    o.kalBlatt.animate([{ opacity: 0, transform: `translateX(${40 * richtung}px)` }, { opacity: 1, transform: 'translateX(0px)' }], { duration: 260, easing: RAUS });
   }
 }
 
@@ -2563,7 +2585,7 @@ BAU.optimizer = (o, m, T) => {
   return { ursprung: { x: P.px + P.pw / 2, y: P.py + P.ph / 2 } };
 };
 
-// ---------- Räume und Abfall: Zeichnung in detailzusatz.mjs mit den Bausteinen von hier
+// ---------- Räume und Kalender: Zeichnung in detailzusatz.mjs mit den Bausteinen von hier
 const HELFER = { ebene, h, s, lage, anim, auf, blendeEin, umkehrbar, wert, RAUS };
 for (const art of Z.ARTEN) BAU[art] = (o, m, T) => Z.baue(o, m, T, HELFER);
 
@@ -2598,7 +2620,7 @@ function baueAnsicht(o, m, T) {
   o.reihe.forEach((el, i) => auf(o, el, 300 + i * 55));
   o.spaeter.forEach(([el, d]) => auf(o, el, d, 10));
   // Meldung wie in der Übersicht (z. B. „Anzeige ohne Verbindung“, „Werte werden geholt“)
-  Z.kopfAus(o, HELFER); // Hinweis auf den Abholtermin im Kopf: dort stehen jetzt Zurück-Zeichen und Titel
+  Z.kopfAus(o, HELFER); // Tonnen des nächsten Abholtags im Kopf: dort stehen jetzt Zurück-Zeichen und Titel
   const meld = lage(h('div', 'd-meldung', ebene, m.meldung), 40, 770);
   o.felder.meldung = { text: meld };
   o.form = formFuer(m, o);
@@ -2628,6 +2650,10 @@ function oeffne(art, arg, gefroren) {
     if (!gefroren) { clearInterval(schaltTakt); schaltTakt = setInterval(pruefeAusstehend, 250); }
   }
   if (art === 'wallbox' && !gefroren && m.punkte.some((p) => p.steuerung)) { clearInterval(schaltTakt); schaltTakt = setInterval(wbPruefe, 250); }
+  if (art === 'kalender') {
+    o.datum = datumFlaeche();
+    if (o.datum) o.datum.setAttribute('fill', DATUM_AN);
+  }
   uebersicht.style.transformOrigin = `${bau.ursprung.x.toFixed(0)}px ${bau.ursprung.y.toFixed(0)}px`;
   umkehrbar(o, uebersicht, [{ opacity: 1, transform: 'scale(1)' }, { opacity: 0.25, transform: 'scale(0.95)', offset: 0.4 }, { opacity: 0, transform: 'scale(0.9)' }],
     { duration: 520, easing: 'cubic-bezier(.3,.6,.3,1)' });
@@ -2699,6 +2725,7 @@ function schliesse(gefroren) {
   o.zu = true;
   clearTimeout(wTimer);
   if (o.knopf) o.knopf.setAttribute('stroke', KNOPF_RAND);
+  if (o.datum) o.datum.setAttribute('fill', FL);
   o.verdeckt = false;
   uebersicht.style.visibility = '';
   if (!gefroren && stufe === 'aus') { aufraeumen(); return []; }
@@ -2735,6 +2762,7 @@ function aufraeumen() {
   ebene.textContent = '';
   ebene.hidden = true;
   if (o.knopf) o.knopf.setAttribute('stroke', KNOPF_RAND);
+  if (o.datum) o.datum.setAttribute('fill', FL);
   clearInterval(schaltTakt);
   schaltTakt = 0;
   offen = null;
@@ -2762,8 +2790,9 @@ function treffer(p) {
   // ganzer Block „Optimizer“ rechts in der Übersicht (endet bei y 696, die Temperaturzeile beginnt bei 700)
   const P = ORT.plan;
   if (p.x >= P.x0 - 10 && p.x <= P.x1 + 20 && p.y >= P.y0 && p.y <= P.y1) { oeffne('optimizer', null, false); return; }
-  // Hinweis auf den Abholtermin im Kopf links → „Abfall“; Temperaturzeile unten rechts → „Räume“
-  if (Z.imAbfall(p, stand)) { oeffne('abfall', null, false); return; }
+  // Tonnen im Kopf links oder Datum und Uhrzeit → „Kalender“ (wächst aus dem Angetippten); Temperaturzeile unten rechts → „Räume“
+  if (Z.imAbfall(p, stand)) { oeffne('kalender', 'tonnen', false); return; }
+  if (Z.imDatum(p, stand)) { oeffne('kalender', 'datum', false); return; }
   if (Z.imRaeume(p, stand)) { oeffne('raeume', null, false); return; }
   const autos = Array.isArray(stand.autos) ? stand.autos : [];
   for (let i = 0; i < ORT.autoY.length; i++) {
@@ -2797,6 +2826,11 @@ buehne.addEventListener('pointerup', (e) => {
       const neu = m ? PM.nachbar(m.pvFelder, offen.pvSeite, dx) : null;
       if (neu) wechslePvSeite(neu);
     }
+    // ebenso im Kalender: nächster Monat und zurück
+    if (offen && offen.art === 'kalender' && offen.bereit && !offen.zu && Math.abs(dx) >= 60 * mass.k && Math.abs(dx) > 1.5 * Math.abs(dy)) {
+      const k = Z.kalenderNachbar(offen.kalSeite, dx);
+      if (k !== null) wechsleMonat(k);
+    }
     return;
   }
   // Knopf „Schalten“ im Kopf (der Kopf nimmt selbst keine Berührung an): öffnet den Bereich, auch aus einer anderen Ansicht
@@ -2811,8 +2845,9 @@ buehne.addEventListener('pointerup', (e) => {
   if (offen) {
     if (!offen.bereit || offen.zu) return;
     const ziel = e.target instanceof Element ? e.target : null;
-    const tat = (offen.art === 'schalten' || offen.art === 'wallbox' || offen.art === 'pv') && ziel ? ziel.closest('[data-tat]') : null;
+    const tat = (offen.art === 'schalten' || offen.art === 'wallbox' || offen.art === 'pv' || offen.art === 'kalender') && ziel ? ziel.closest('[data-tat]') : null;
     if (tat && offen.art === 'schalten') { schaltTipp(tat.dataset.tat, Number(tat.dataset.nr)); return; }
+    if (tat && offen.art === 'kalender') { if (tat.dataset.tat === 'monat') wechsleMonat(Number(tat.dataset.nr)); return; }
     if (tat && offen.art === 'pv') { if (tat.dataset.tat === 'pvseite') wechslePvSeite(tat.dataset.seite); return; }
     if (tat) { wbTipp(tat.dataset.tat, Number(tat.dataset.nr), tat.dataset.modus); return; }
     const zurueck = ziel && ziel.closest('.d-zurueck');

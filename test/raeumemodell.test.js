@@ -104,7 +104,7 @@ test('Tippfläche der Temperaturzeile: ganze Zeile unten rechts, mindestens 80 p
 test('Quelltext: Ansicht „Räume“ bewegt nur transform und opacity, Text nur über textContent, eingebunden in detail.mjs', () => {
   const js = ohneKommentare(lies('detailzusatz.mjs'));
   const von = js.indexOf('function raeume(');
-  const bis = js.indexOf('function abfall(');
+  const bis = js.indexOf('function kalender(');
   assert.ok(von > 0, 'Abschnitt Räume gefunden');
   const teil = js.slice(von, bis > von ? bis : undefined);
   const ERLAUBT = new Set(['transform', 'opacity', 'offset', 'duration', 'delay', 'easing', 'iterations', 'fill']);

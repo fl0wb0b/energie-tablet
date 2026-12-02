@@ -1,5 +1,5 @@
 'use strict';
-// Symbol „Klingel aus“ in der Kopfleiste: Rechenregel (seite/modell.mjs), Lage im Kopf und Platz für den Abfallhinweis.
+// Symbol „Klingel aus“ in der Kopfleiste: Rechenregel (seite/modell.mjs), Lage im Kopf und Abstand zum Abfallhinweis.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -33,12 +33,12 @@ test('baue: klingelAus kommt aus stand.schalter', async () => {
   assert.equal(baue(null).klingelAus, false);
 });
 
-test('Abfallhinweis: höchstens 350 breit, solange das Symbol da ist, sonst 400', async () => {
+test('Abfallhinweis (Tonnen und Tag, ohne Artname): endet immer vor dem Symbol, nichts muss gestaucht werden', async () => {
   const A = await import('../seite/abfallkopf.mjs');
-  assert.equal(A.KOPF_ABFALL.breite, 400);
-  assert.equal(A.breiteMax(false), 400);
-  assert.equal(A.breiteMax(true), 350);
-  assert.equal(A.KOPF_ABFALL.textX + A.breiteMax(true), 420);
+  const { TONNEN_MAX } = await import('../seite/abfallmodell.mjs');
+  // längster Tag „morgen“ (22 px fett, großzügig 0,62 × Schrift je Zeichen) hinter sechs Tonnen
+  assert.ok(A.textX(TONNEN_MAX) + 6 * A.KOPF_ABFALL.schrift * 0.62 < 434.7);
+  assert.equal(A.breiteMax, undefined, 'keine Stauchung mehr');
 });
 
 test('Quelltext: Symbol in der Kopf-Ebene an festem Platz, ohne Antippen, Text/Zeitgeber/Abruf unverändert', () => {

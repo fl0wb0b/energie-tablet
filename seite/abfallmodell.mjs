@@ -1,11 +1,13 @@
 // Abfallkalender: reine Funktionen ohne DOM. Stand (abfall: {termine: [{art, tag, in_tagen, sorte}], alt}) → Hinweis im
-// Kopf (links) und Modell der Ansicht „Abfall“. Gezeichnet in abfallkopf.mjs (Kopf) und detailzusatz.mjs (Ansicht).
+// Kopf (links: die Tonnen des nächsten Abholtags und der Tag). Gezeichnet in abfallkopf.mjs; der Kalender hinter Datum und
+// Tonnen kommt aus kalendermodell.mjs (gezeichnet in detailzusatz.mjs). Dazu die Regel für den Ton am Abholmorgen.
 
 export const FARBEN = { rest: '#8e8e8e', bio: '#9a6a3a', gelb: '#e8c53a', papier: '#4a90d9', sonst: '#ffffff' };
+export const GRAU = '#8e8e8e'; // alter Kalender: Tonnen und Tag grau
 const TAG_KURZ = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 const TAG = /^(\d{4})-(\d{2})-(\d{2})$/;
-export const ARTEN_MAX = 28; // länger: erste Art und „+n“
-export const LISTE_MAX = 6; // weitere Termine in der Ansicht
+export const TONNEN_MAX = 6; // höchstens so viele Tonnen nebeneinander im Kopf (mehr Arten an einem Tag: die ersten sechs)
+export const HELL_TAGE = 2; // bis zur Abholung höchstens so viele Tage: Tonnen leuchten, Tag hell
 // Tippfläche des Hinweises im Kopf (Bühnenmaß): linker Teil des Kopfes bis vor die Datumsfläche, so hoch wie der Kopf
 export const TIPP = { x0: 0, x1: 480, y0: 0, y1: 86 };
 
@@ -20,8 +22,8 @@ export const TONNE = [
 
 const istObjekt = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 
-// Gültige Termine aus dem Stand (in der Reihenfolge des Stands)
-function termineAus(a) {
+// Gültige Termine aus dem Stand (in der Reihenfolge des Stands; der Dienst liefert sie nach Tag sortiert)
+export function termineAus(a) {
   if (!istObjekt(a) || !Array.isArray(a.termine)) return [];
   return a.termine.filter((x) => istObjekt(x) && typeof x.art === 'string' && x.art !== '' && typeof x.tag === 'string' && TAG.test(x.tag)
     && Number.isInteger(x.in_tagen) && x.in_tagen >= 0)
@@ -37,44 +39,24 @@ export function datumText(tag) {
 }
 export const wochentag = (tag) => datumText(tag).split(' ')[0];
 
-// „heute“, „morgen“, „in 4 Tagen“
-export const wannText = (n) => (n === 0 ? 'heute' : n === 1 ? 'morgen' : `in ${n} Tagen`);
+// „heute“, „morgen“, „übermorgen“, „in 4 Tagen“
+export const wannText = (n) => (n === 0 ? 'heute' : n === 1 ? 'morgen' : n === 2 ? 'übermorgen' : `in ${n} Tagen`);
 
-// Hinweis im Kopf: nächster Termin („heute Restabfall“, „morgen Papier“, sonst „Do Bioabfall“); mehrere Arten am selben
-// Tag mit „ + “ (zu lang: erste Art und „+n“). Heute und morgen hell, später grau; ohne Termine null.
+// Hinweis im Kopf: die Tonnen des nächsten Abholtags in der Farbe ihrer Sorte (alle Arten dieses Tages in der Reihenfolge des
+// Stands, höchstens TONNEN_MAX) und der Tag („heute“, „morgen“, sonst Wochentag kurz). stufe: 'hell' bis HELL_TAGE Tage vor
+// der Abholung (Tonnen leuchten, Tag weiß), sonst 'gedaempft'; alter Kalender: 'alt' (Tonnen und Tag grau). Ohne Termine null.
 export function hinweis(a) {
   const t = termineAus(a);
   if (!t.length) return null;
   const erster = t[0];
-  const arten = t.filter((x) => x.tag === erster.tag).map((x) => x.art);
-  let text = arten.join(' + ');
-  if (arten.length > 1 && text.length > ARTEN_MAX) text = `${arten[0]} +${arten.length - 1}`;
+  const alt = a.alt === true;
+  const farben = t.filter((x) => x.tag === erster.tag).slice(0, TONNEN_MAX).map((x) => (alt ? GRAU : FARBEN[x.sorte]));
   const wann = erster.in_tagen === 0 ? 'heute' : erster.in_tagen === 1 ? 'morgen' : wochentag(erster.tag);
-  return { farbe: FARBEN[erster.sorte], wann, arten: text, hell: erster.in_tagen <= 1 && a.alt !== true };
+  return { farben, wann, stufe: alt ? 'alt' : erster.in_tagen <= HELL_TAGE ? 'hell' : 'gedaempft' };
 }
 
 export const imHinweis = (p, stand) => !!p && p.x >= TIPP.x0 && p.x <= TIPP.x1 && p.y >= TIPP.y0 && p.y <= TIPP.y1
   && hinweis(stand && stand.abfall) !== null;
-
-// Modell der Ansicht „Abfall“: der nächste Termin groß, die folgenden als Liste; ohne Termine null
-export function modell(stand) {
-  const a = stand && stand.abfall;
-  const t = termineAus(a);
-  if (!t.length) return null;
-  const alt = a.alt === true;
-  const eintrag = (x) => ({ art: x.art, sorte: x.sorte, farbe: FARBEN[x.sorte], datum: datumText(x.tag), wann: wannText(x.in_tagen), bald: x.in_tagen <= 1 });
-  const form = JSON.stringify({ a: 'abfall', t: t.slice(0, LISTE_MAX + 1).map((x) => [x.art, x.tag, x.in_tagen, x.sorte]), alt });
-  return {
-    art: 'abfall',
-    titel: 'Abfall',
-    naechster: eintrag(t[0]),
-    liste: t.slice(1, LISTE_MAX + 1).map(eintrag),
-    alt,
-    ueberschrift: alt ? 'Nächste Abholungen · Kalender nicht aktuell' : 'Nächste Abholungen',
-    werte: {},
-    form,
-  };
-}
 
 // Kurzer Ton am Abholtag: Regel (tonFaellig) und die kleine Abfolge „Aufwachen → erster frischer Stand“ (tonSchritt).
 export const TON_PAUSE_MS = 60000; // so lange nach einem Ton kein zweiter (Schutz gegen doppelte Einschalt-Zeichen)

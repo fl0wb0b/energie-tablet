@@ -1,18 +1,23 @@
-// Hinweis auf den nächsten Abholtermin im Kopf links (in der Übersicht ist dort frei): Tonne im Linienstil in der Farbe
-// der Sorte, daneben „morgen Papier“. Heute und morgen hell, spätere Tage grau wie eine Bezeichnung; ohne Termine leer.
-// In den Detailansichten blendet detailzusatz.mjs die Gruppe aus (dort stehen Zurück-Zeichen und Titel). Text nur über
-// textContent; zu lang für den Platz bis zur Datumsfläche: auf die Breite gestaucht.
-import { TONNE } from './abfallmodell.mjs';
+// Hinweis auf den nächsten Abholtag im Kopf links (in der Übersicht ist dort frei): die Tonnen dieses Tages im Linienstil in
+// der Farbe ihrer Sorte nebeneinander, dahinter der Tag („heute“, „morgen“, sonst Wochentag kurz), kein Artname. Bis zwei
+// Tage vor der Abholung leuchten die Tonnen leicht und der Tag ist weiß, sonst gedämpft und grau; alter Kalender: alles grau.
+// Der Schein sind zwei breite, schwache Striche unter jeder Tonne (kein Filter). Ohne Termine leer. In den Detailansichten
+// blendet detailzusatz.mjs die Gruppe aus (dort stehen Zurück-Zeichen und Titel). Text nur über textContent.
+import { TONNE, TONNEN_MAX } from './abfallmodell.mjs';
 
 const NS = 'http://www.w3.org/2000/svg';
 const GRAU = '#8e8e8e';
 const WEISS = '#fff';
-// Mitte und Maßstab der Tonne, Anfang und größte Breite des Textes (Bühnenmaß; die Datumsfläche beginnt bei 490)
-export const KOPF_ABFALL = { x: 44, y: 41, k: 1.05, textX: 70, textY: 50, breite: 400 };
+// Mitte und Maßstab der ersten Tonne, Abstand der Tonnen, Abstand des Tages hinter der letzten Tonne, Grundlinie und Schrift
+// (Bühnenmaß; rechts davon das Symbol „Klingel aus“ ab x 434, die Datumsfläche ab x 490)
+export const KOPF_ABFALL = { x: 44, y: 41, k: 1.05, abstand: 34, textAbstand: 26, textY: 50, schrift: 22 };
+// Schein: Breite und Deckkraft der beiden Striche unter der Tonne (Einheiten der Tonne); gedämpfte Tonnen: Deckkraft
+export const SCHEIN = [{ breite: 11, deckkraft: 0.07 }, { breite: 7.4, deckkraft: 0.13 }, { breite: 4.4, deckkraft: 0.3 }];
+export const GEDAEMPFT = 0.8;
 
-// Größte Breite des Textes: mit dem Symbol „Klingel aus“ (links neben der Datumsfläche) endet er bei x = 420
-export const KOPF_ABFALL_MIT_KLINGEL = 350;
-export const breiteMax = (mitKlingel) => (mitKlingel ? KOPF_ABFALL_MIT_KLINGEL : KOPF_ABFALL.breite);
+// Mitte der Tonne i und Anfang des Tages bei n Tonnen
+export const tonneX = (i) => KOPF_ABFALL.x + i * KOPF_ABFALL.abstand;
+export const textX = (n) => tonneX(Math.max(1, n) - 1) + KOPF_ABFALL.textAbstand;
 
 const el = (n, a, p) => {
   const e = document.createElementNS(NS, n);
@@ -20,40 +25,44 @@ const el = (n, a, p) => {
   if (p) p.appendChild(e);
   return e;
 };
+const tonnenPfade = (g) => { for (const d of TONNE) el('path', { d }, g); };
 
 export function aufbau(kopf) {
   const K = KOPF_ABFALL;
   const g = el('g', { display: 'none' }, kopf);
-  const sym = el('g', { transform: `translate(${K.x} ${K.y}) scale(${K.k})`, fill: 'none', stroke: WEISS, 'stroke-width': 2.3,
-    'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
-  for (const d of TONNE) el('path', { d }, sym);
-  const t = el('text', { x: K.textX, y: K.textY, 'font-size': 21 }, g);
-  const wann = el('tspan', { 'font-weight': 700 }, t);
-  const art = el('tspan', { 'font-weight': 400 }, t);
-  return { g, sym, t, wann, art, h: null, breite: KOPF_ABFALL.breite, mitKlingel: false };
+  const tonnen = [];
+  for (let i = 0; i < TONNEN_MAX; i++) {
+    const t = el('g', { display: 'none', transform: `translate(${tonneX(i)} ${K.y}) scale(${K.k})`, fill: 'none', stroke: WEISS,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, g);
+    // Deckkraft je Strich-Gruppe: Überschneidungen der Pfade werden nicht doppelt hell
+    const schein = SCHEIN.map((s) => { const x = el('g', { 'stroke-width': s.breite, opacity: s.deckkraft }, t); tonnenPfade(x); return x; });
+    tonnenPfade(el('g', { 'stroke-width': 2.3 }, t));
+    tonnen.push({ g: t, schein });
+  }
+  const t = el('text', { x: textX(1), y: K.textY, 'font-size': K.schrift, 'font-weight': 700, fill: WEISS }, g);
+  return { g, tonnen, t, h: null };
 }
 
-// h aus abfallmodell.hinweis() oder null; teil.mitKlingel: das Symbol „Klingel aus“ steht im Kopf (dann weniger Platz)
+const gleich = (a, b) => !!a && !!b && a.wann === b.wann && a.stufe === b.stufe && a.farben.length === b.farben.length
+  && a.farben.every((f, i) => f === b.farben[i]);
+
+// h aus abfallmodell.hinweis() oder null
 export function zeichne(teil, h) {
   if (!teil) return;
   const vorher = teil.h;
-  const breite = breiteMax(teil.mitKlingel === true);
-  const gleichBreit = teil.breite === breite;
   teil.h = h;
-  teil.breite = breite;
   teil.g.setAttribute('display', h ? 'inline' : 'none');
-  if (!h) return;
-  if (vorher && vorher.farbe === h.farbe && vorher.wann === h.wann && vorher.arten === h.arten && vorher.hell === h.hell && gleichBreit) return;
-  teil.sym.setAttribute('stroke', h.farbe);
-  teil.t.setAttribute('fill', h.hell ? WEISS : GRAU);
-  teil.wann.textContent = h.wann;
-  teil.art.textContent = ` ${h.arten}`;
-  teil.t.removeAttribute('textLength');
-  teil.t.removeAttribute('lengthAdjust');
-  try {
-    if (teil.t.getComputedTextLength() > breite) {
-      teil.t.setAttribute('textLength', breite);
-      teil.t.setAttribute('lengthAdjust', 'spacingAndGlyphs');
-    }
-  } catch { /* ohne Messung bleibt er unverändert */ }
+  if (!h || gleich(vorher, h)) return;
+  const hell = h.stufe === 'hell';
+  const n = Math.min(h.farben.length, teil.tonnen.length);
+  teil.tonnen.forEach((x, i) => {
+    x.g.setAttribute('display', i < n ? 'inline' : 'none');
+    if (i >= n) return;
+    x.g.setAttribute('stroke', h.farben[i]);
+    x.g.setAttribute('opacity', h.stufe === 'gedaempft' ? String(GEDAEMPFT) : '1');
+    for (const s of x.schein) s.setAttribute('display', hell ? 'inline' : 'none');
+  });
+  teil.t.setAttribute('x', String(textX(n)));
+  teil.t.setAttribute('fill', hell ? WEISS : GRAU);
+  teil.t.textContent = h.wann;
 }

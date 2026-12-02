@@ -108,7 +108,7 @@ export function aufbau(svg) {
   // ---------- Kopf (eigene Ebene #kopf, damit er mit dem Wetter stehen bleibt, wenn eine Detailansicht offen ist)
   const kopfSvg = (typeof document !== 'undefined' && document.getElementById('kopf')) || svg;
   if (kopfSvg !== svg) leere(kopfSvg);
-  el('rect', { x: 490, y: 16, width: 300, height: 52, rx: 26, fill: FL }, kopfSvg);
+  S.datum = el('rect', { x: 490, y: 16, width: 300, height: 52, rx: 26, fill: FL }, kopfSvg); // Datumsfläche (öffnet den Kalender)
   S.kopf = txt(640, 50, '', { 'text-anchor': 'middle', 'font-size': 23, 'font-weight': 700, fill: WEISS }, kopfSvg);
   const preis = el('text', { x: 1240, y: 50, 'text-anchor': 'end', 'font-size': 21, fill: GRAU }, kopfSvg);
   el('tspan', {}, preis).textContent = 'Strom ';
@@ -298,6 +298,8 @@ function wetterAufbau(svg) {
 
 // Für den Bereich „Schalten“: Kreis des Knopfs im Kopf (hell, solange der Bereich offen ist)
 export const schaltKnopf = () => (S && S.knopfKreis ? S.knopfKreis : null);
+// Für den Kalender: Datumsfläche im Kopf (etwas heller, solange der Kalender offen ist)
+export const datumFlaeche = () => (S && S.datum ? S.datum : null);
 
 // Für die Wetter-Ansicht: Umriss des Wetters im Kopf (Bühnenmaß, der Kopf ist 1:1), Mitte des Symbols und die Gruppe;
 // ohne Wetter im Kopf null
@@ -480,8 +482,7 @@ export function zeichne(m) {
   zeichneTemperaturen(m);
   zeichneWetter(m);
   setze(S.klingelAus, 'display', m.klingelAus ? 'inline' : 'none');
-  S.abfall.mitKlingel = m.klingelAus === true; // der Abfallhinweis hält Abstand zum Symbol
-  AbfallKopf.zeichne(S.abfall, m.abfall);
+  AbfallKopf.zeichne(S.abfall, m.abfall); // Tonnen und Tag enden weit vor dem Symbol „Klingel aus“
   if (S.d3) S.d3.messen(); // die Bühne misst bei jedem neuen Stand nach (Fenster des WebViews)
   const fuss = typeof m.fusszeile === 'string' ? m.fusszeile : m.meldung;
   zeichneWarnung(m);

@@ -1,22 +1,24 @@
-// Zusätzliche Detailansichten („Räume“, „Abfall“): Modell aus eigenen reinen Modulen, Zeichnung hier mit den Bausteinen aus
+// Zusätzliche Detailansichten („Räume“, „Kalender“): Modell aus eigenen reinen Modulen, Zeichnung hier mit den Bausteinen aus
 // detail.mjs (H: ebene, h, s, lage, anim, auf, blendeEin, umkehrbar, wert, RAUS). Bewegt wird ausschließlich transform
-// und opacity (Web Animations), Text nur über textContent. Öffnen, Mitlaufen und Schließen macht detail.mjs.
+// und opacity (Web Animations), Text nur über textContent. Öffnen, Mitlaufen, Blättern und Schließen macht detail.mjs.
 import * as RM from './raeumemodell.mjs';
 import * as AM from './abfallmodell.mjs';
+import * as KM from './kalendermodell.mjs';
 import { zusatzTeile } from './stern.mjs';
-import { KOPF_ABFALL } from './abfallkopf.mjs';
+import { KOPF_ABFALL, tonneX } from './abfallkopf.mjs';
 
 const GRAU = '#8e8e8e';
 const WEISS = '#fff';
 const SPUR = '#3a3a3a';
 const FL = '#1c1c1c';
-const RAND = '#262626';
 
-export const ARTEN = ['raeume', 'abfall'];
+export const ARTEN = ['raeume', 'kalender'];
+export const KALENDER_SEITEN = KM.SEITEN;
+export const kalenderNachbar = KM.nachbar;
 
 // Modell je Art (null: Ansicht gibt es gerade nicht); Meldung wie in den übrigen Ansichten
 export function modell(stand, art) {
-  const m = art === 'raeume' ? RM.modell(stand) : art === 'abfall' ? AM.modell(stand) : null;
+  const m = art === 'raeume' ? RM.modell(stand) : art === 'kalender' ? KM.modell(stand) : null;
   if (!m) return null;
   const mel = stand && Array.isArray(stand.meldungen) ? stand.meldungen : [];
   m.meldung = typeof mel[0] === 'string' ? mel[0] : '';
@@ -25,8 +27,10 @@ export function modell(stand, art) {
 
 // Tippen in der Übersicht: Temperaturzeile unten rechts → „Räume“ (nur mit Räumen im Stand)
 export const imRaeume = (p, stand) => RM.imTempZeile(p) && RM.modell(stand) !== null;
-// Hinweis auf den Abholtermin im Kopf links → „Abfall“ (nur, wenn er zu sehen ist)
+// Tonnen im Kopf links → „Kalender“ (nur, wenn sie zu sehen sind)
 export const imAbfall = (p, stand) => AM.imHinweis(p, stand);
+// Datum und Uhrzeit im Kopf → „Kalender“ (immer, sobald der Stand eine Zeit hat; auch ohne Abfallkalender)
+export const imDatum = (p, stand) => KM.imDatum(p) && KM.modell(stand) !== null;
 
 // Jede Ansicht: der Hinweis im Kopf links tritt zurück (dort stehen Zurück-Zeichen und Titel) und kommt beim Schließen wieder
 export function kopfAus(o, H) {
@@ -40,7 +44,7 @@ export function kopfAus(o, H) {
 
 export function baue(o, m, T, H) {
   if (m.art === 'raeume') return raeume(o, m, H);
-  if (m.art === 'abfall') return abfall(o, m, H);
+  if (m.art === 'kalender') return kalender(o, m, H);
   return null;
 }
 
@@ -130,77 +134,86 @@ function raeume(o, m, H) {
   return { ursprung: { x: 1015, y: 740 } };
 }
 
-// ---------- Abfall: die Tonne aus dem Kopf wächst zu einem Ring (nächster Termin groß), rechts die folgenden Termine
-function tonne(H, eltern, groesse, farbe, breite = 2.3) {
-  const sv = H.s('svg', { viewBox: '-24 -24 48 48', width: groesse, height: groesse }, eltern);
-  H.lage(sv, 0, 0);
-  const g = H.s('g', { fill: 'none', stroke: farbe, 'stroke-width': breite, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, sv);
+
+// ---------- Kalender: links das Monatsblatt (wächst aus der Datumsfläche bzw. den Tonnen im Kopf; Wischen blättert zum nächsten
+// Monat und zurück), rechts die nächsten Abholungen je Tag. Maße und Farben nach der Probe (kalender.html); kein 3D.
+const DUNKEL = '#6e6e6e'; // Wochenende im Kopf des Blatts, Hinweise
+const VERGANGEN = '#4a4a4a';
+const NAME = '#cfcfcf';
+const STRICH = '#222';
+const DATUM = { x: 640, y: 42 }; // Mitte der Datumsfläche im Kopf
+const KB = { x: 0, y: 90, b: 700, h: 620 }; // Fläche des Blatts (Bühnenmaß)
+
+// Tonne im Linienstil (Einheiten wie im Kopf) an x/y in eine SVG-Gruppe
+function tonneSvg(H, eltern, x, y, k, farbe, breite) {
+  const g = H.s('g', { transform: `translate(${x} ${y}) scale(${k})`, fill: 'none', stroke: farbe, 'stroke-width': breite,
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, eltern);
   for (const d of AM.TONNE) H.s('path', { d }, g);
-  return sv;
+  return g;
+}
+function text(H, eltern, x, y, inhalt, a) {
+  const t = H.s('text', { x, y, ...a }, eltern);
+  t.textContent = inhalt;
+  return t;
+}
+// Fläche mit eigener SVG im Bühnenmaß (viewBox = Lage), als Kasten in der Ebene
+function flaeche(H, x, y, b, hh) {
+  const box = H.lage(H.h('div', 'inhalt', H.ebene), x, y, b, hh);
+  const sv = H.s('svg', { viewBox: `${x} ${y} ${b} ${hh}`, width: b, height: hh }, box);
+  H.lage(sv, 0, 0);
+  return { box, sv };
 }
 
-const ABFALL = { cx: 250, cy: 318, R: 150, X: 572, Y: 156, ZEILE: 94 };
-function abfall(o, m, H) {
-  const A = ABFALL;
-  const n = m.naechster;
-  // Held: Ring mit der Tonne in der Farbe der Sorte, aus der Tonne im Kopf
-  const D = (2 * A.R * 60) / 54;
-  const box = H.lage(H.h('div', 'd-held inhalt', H.ebene), A.cx - D / 2, A.cy - D / 2, D, D);
-  const sv = H.s('svg', { viewBox: '-60 -60 120 120', width: D, height: D }, box);
+function kalender(o, m, H) {
+  const B = KM.BLATT;
+  const L = KM.LISTE;
+  if (!Number.isInteger(o.kalSeite)) o.kalSeite = o.arg === 'weiter' ? 1 : 0;
+  o.kalSeite = Math.max(0, Math.min(KM.SEITEN - 1, o.kalSeite));
+  const b = m.monate[o.kalSeite];
+  // Blatt: Titel, Hinweis zum Wischen, Wochentage, Tage; unter dem Blatt „Termine bekannt bis …“
+  const box = H.lage(H.h('div', 'd-held inhalt', H.ebene), KB.x, KB.y, KB.b, KB.h);
+  const sv = H.s('svg', { viewBox: `${KB.x} ${KB.y} ${KB.b} ${KB.h}`, width: KB.b, height: KB.h }, box);
   H.lage(sv, 0, 0);
-  H.s('circle', { r: 54, fill: FL }, sv);
-  const rand = H.s('circle', { r: 54, fill: 'none', stroke: n.farbe, 'stroke-width': 5, opacity: m.alt ? 0.5 : 1 }, sv);
-  const IG = 120;
-  const ic = H.lage(H.h('div', '', box), D / 2 - IG / 2, D / 2 - IG / 2, IG, IG);
-  tonne(H, ic, IG, n.farbe, 2);
-  const K = KOPF_ABFALL;
-  const s0 = 16 / A.R;
-  H.umkehrbar(o, box, [{ transform: `translate(${(K.x - A.cx).toFixed(1)}px, ${(K.y - A.cy).toFixed(1)}px) scale(${s0.toFixed(4)})` },
-    { transform: 'translate(0px, 0px) scale(1)' }], { duration: 720, easing: H.RAUS });
-  const f0 = K.k / ((IG / 48) * s0);
-  H.umkehrbar(o, ic, [{ transform: `scale(${f0.toFixed(4)})` }, { transform: 'scale(1.45)' }], { duration: 720, easing: H.RAUS });
-  H.umkehrbar(o, rand, [{ opacity: 0 }, { opacity: m.alt ? 0.5 : 1 }], { duration: 300, delay: 300, easing: 'linear' });
-  o.zuletzt.push({ el: box, frames: [{ opacity: 1 }, { opacity: 0 }] });
-  const kopf = zusatzTeile();
-  if (kopf && kopf.abfall) {
-    o.ausKopf.push(kopf.abfall);
-    o.zuletzt.push({ el: kopf.abfall, frames: [{ opacity: 0 }, { opacity: 1 }] });
+  text(H, sv, B.x, B.titelY, b.titel, { 'font-size': 30, 'font-weight': 700, fill: WEISS });
+  text(H, sv, B.wischX, B.titelY, b.wisch, { 'text-anchor': 'end', 'font-size': 18, fill: DUNKEL });
+  KM.WOCHE.forEach((w, i) => text(H, sv, B.spalte0 + i * B.spalte, B.wochenY, w, { 'text-anchor': 'middle', 'font-size': 17, fill: i >= 5 ? DUNKEL : GRAU }));
+  for (const z of b.zellen) {
+    if (z.heute || z.abholung) {
+      H.s('rect', { x: z.x - B.zelleB / 2, y: z.y, width: B.zelleB, height: B.zelleH, rx: 14, fill: z.abholung ? FL : 'none',
+        stroke: z.heute ? WEISS : 'none', 'stroke-width': 2 }, sv);
+    }
+    text(H, sv, z.x, z.y + B.zahlDy, String(z.d), { 'text-anchor': 'middle', 'font-size': 22, 'font-weight': z.heute || z.abholung ? 700 : 400,
+      fill: z.vergangen ? VERGANGEN : WEISS });
+    z.farben.forEach((f, i) => tonneSvg(H, sv, z.x - (B.tonneAbstand * (z.farben.length - 1)) / 2 + i * B.tonneAbstand, z.y + B.tonneDy, B.tonneK, f, 2.6));
   }
-  // unter dem Ring: wann groß, Bezeichnung, Datum
+  if (b.bekannt) text(H, sv, B.x, b.bekanntY, b.bekannt, { 'font-size': 18, fill: DUNKEL });
+  // Ursprung: Mitte der Datumsfläche bzw. der Tonnen im Kopf; das Blatt wächst von dort an seinen Platz
+  const ursprung = o.arg === 'tonnen' && m.kopfTonnen > 0 ? { x: (tonneX(0) + tonneX(m.kopfTonnen - 1)) / 2, y: KOPF_ABFALL.y } : DATUM;
+  const s0 = 0.08;
+  H.umkehrbar(o, box, [{ transform: `translate(${(ursprung.x - KB.x - KB.b / 2).toFixed(1)}px, ${(ursprung.y - KB.y - KB.h / 2).toFixed(1)}px) scale(${s0})`, opacity: 0 },
+    { opacity: 1, offset: 0.35 }, { transform: 'translate(0px, 0px) scale(1)', opacity: 1 }], { duration: 720, easing: H.RAUS });
+  o.kalBlatt = box;
+  // Tippfläche über dem Hinweis zum Wischen: blättert ebenso
+  const wt = H.lage(H.h('div', 'inhalt', H.ebene), B.wischX - 220, B.titelY - 34, 240, 48);
+  wt.dataset.tat = 'monat';
+  wt.dataset.nr = String(b.wischZiel);
+  // rechts: Überschrift, je Abholtag eine Gruppe (Strich, Tag und Datum groß, Abstand rechts, darunter je Art Tonne und Name)
   const r = o.reihe;
-  const grau = m.alt; // der nächste Termin ist der Hauptwert: hell, nur bei altem Kalender grau
-  const wann = H.lage(H.h('div', 'd-schaltwert inhalt', H.ebene, n.wann), A.cx - 240, A.cy + A.R + 34, 480);
-  wann.style.fontSize = '62px';
-  wann.style.lineHeight = '62px';
-  wann.style.fontWeight = '800';
-  if (grau) wann.style.color = GRAU;
-  r.push(wann);
-  const art = H.lage(H.h('div', 'd-zeilenname d-mittig inhalt', H.ebene, n.art), A.cx - 240, A.cy + A.R + 114, 480);
-  art.style.fontSize = '28px';
-  if (m.alt) art.style.color = GRAU;
-  r.push(art);
-  r.push(H.lage(H.h('div', 'd-klein d-mittig inhalt', H.ebene, n.datum), A.cx - 240, A.cy + A.R + 156, 480));
-  // rechts: die folgenden Termine
-  r.push(H.lage(H.h('div', 'd-klein inhalt', H.ebene, m.ueberschrift), A.X, 104));
-  if (!m.liste.length) r.push(H.lage(H.h('div', 'd-klein inhalt', H.ebene, 'keine weiteren Termine im Kalender'), A.X, A.Y + 20));
-  m.liste.forEach((e, i) => {
-    const y = A.Y + i * A.ZEILE;
-    if (i > 0) { const st = H.lage(H.h('div', 'd-strich', H.ebene), A.X, y - 18, 1240 - A.X); H.blendeEin(o, st, 420, 400); }
-    const ring = H.lage(H.h('div', 'd-kappe inhalt', H.ebene), A.X, y + 2, 56, 56);
-    ring.style.background = FL;
-    ring.style.border = `3px solid ${RAND}`;
-    const ic2 = H.lage(H.h('div', '', ring), 3, 3, 44, 44);
-    tonne(H, ic2, 44, m.alt ? GRAU : e.farbe, 2.2);
-    r.push(ring);
-    const t = H.lage(H.h('div', 'd-zeilenname inhalt', H.ebene, e.art), A.X + 80, y + 6);
-    if (m.alt) t.style.color = GRAU;
-    r.push(t);
-    r.push(H.lage(H.h('div', 'd-klein inhalt', H.ebene, e.datum), A.X + 80, y + 38));
-    const w = H.lage(H.h('div', 'd-zeilenname inhalt', H.ebene, e.wann), 1240 - 300, y + 18, 300);
-    w.style.textAlign = 'right';
-    w.style.fontSize = '26px';
-    if (m.alt || !e.bald) { w.style.color = GRAU; w.style.fontWeight = '400'; }
-    r.push(w);
+  const kopf = flaeche(H, L.x - 20, L.titelY - 30, L.x1 - L.x + 40, 40 + (m.leer ? 80 : 0));
+  text(H, kopf.sv, L.x, L.titelY, m.ueberschrift, { 'font-size': 19, fill: GRAU });
+  if (m.leer) text(H, kopf.sv, L.x, L.titelY + 70, m.leer, { 'font-size': 20, fill: GRAU });
+  r.push(kopf.box);
+  m.liste.forEach((g, i) => {
+    const unten = i + 1 < m.liste.length ? m.liste[i + 1].strichY : g.arten[g.arten.length - 1].y + 16;
+    const f = flaeche(H, L.x - 20, g.strichY - 2, L.x1 - L.x + 40, unten - g.strichY + 2);
+    H.s('line', { x1: L.x, y1: g.strichY, x2: L.x1, y2: g.strichY, stroke: STRICH, 'stroke-width': 2 }, f.sv);
+    text(H, f.sv, L.x, g.kopfY, g.datum, { 'font-size': 24, 'font-weight': 700, fill: WEISS });
+    text(H, f.sv, L.x1, g.kopfY, g.wann, { 'text-anchor': 'end', 'font-size': 21, fill: g.bald ? WEISS : GRAU });
+    for (const a of g.arten) {
+      tonneSvg(H, f.sv, L.x + 14, a.y, 0.72, a.farbe, 2.3);
+      text(H, f.sv, L.x + 34, a.y + 7, a.art, { 'font-size': 20, fill: m.alt ? GRAU : NAME });
+    }
+    r.push(f.box);
   });
-  return { ursprung: { x: K.x, y: K.y } };
+  return { ursprung };
 }

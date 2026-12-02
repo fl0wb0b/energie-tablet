@@ -811,7 +811,12 @@ export function wunsch(text) {
     if (t === 'akku') return { art: 'speicher' };
     if (t === 'wall') return { art: 'wallbox' };
     if (t === 'schalten') return { art: 'schalten' }; // neunte Ansicht (Modell in schaltmodell.mjs)
-    if (t === 'raeume' || t === 'abfall') return { art: t }; // Ansichten „Räume“ und „Abfall“ (raeumemodell.mjs, abfallmodell.mjs)
+    if (t === 'raeume') return { art: t }; // Ansicht „Räume“ (raeumemodell.mjs)
+    // Kalender (kalendermodell.mjs): aus der Datumsfläche; „:tonnen“ aus den Tonnen im Kopf, „:weiter“ gleich mit dem nächsten
+    // Monat; „abfall“ (die frühere Ansicht) öffnet ihn aus den Tonnen
+    if (t === 'kalender' || t === 'kalender:datum') return { art: 'kalender', arg: 'datum' };
+    if (t === 'kalender:tonnen' || t === 'abfall') return { art: 'kalender', arg: 'tonnen' };
+    if (t === 'kalender:weiter') return { art: 'kalender', arg: 'weiter' };
     if (t.startsWith('auto:') && t.length > 5) return { art: 'auto', arg: t.slice(5) };
     if (t === 'pv:felder' || t === 'pv:verlauf') return { art: 'pv', arg: t.slice(3) }; // Seite der Ansicht „PV“
     return ARTEN.includes(t) && t !== 'auto' ? { art: t } : null;
