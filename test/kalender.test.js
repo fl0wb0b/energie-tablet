@@ -223,7 +223,12 @@ test('Zeichnung Dezember: Titel, Wischhinweis, Wochentage, 31 Tage, heute umrand
     ['translate(336 392) scale(0.62)', BIO], ['translate(360 392) scale(0.62)', REST]]);
   // Liste: Überschrift und drei Gruppen erscheinen gestaffelt
   assert.equal(o.reihe.length, 4);
-  for (const t of ['Nächste Abholungen', 'Fr 04.12.', 'übermorgen', 'Gelbe Tonne', 'Sa 05.12.', 'in 3 Tagen', 'Do 17.12.', 'in 15 Tagen', 'Restabfall']) assert.ok(texte.includes(t), t);
+  // Überschrift als HTML-Text (als SVG-Text in eigener kleiner Fläche war sie am Fire-Tablet nur etwa 0,4-mal so groß, 02.12.2026)
+  assert.equal(o.reihe[0].className, 'd-klein d-kalkopf inhalt');
+  assert.equal(o.reihe[0].textContent, 'Nächste Abholungen');
+  assert.deepEqual([o.reihe[0].style.left, o.reihe[0].style.top], ['760px', '113px']);
+  assert.ok(!texte.includes('Nächste Abholungen'), 'kein SVG-Text');
+  for (const t of ['Fr 04.12.', 'übermorgen', 'Gelbe Tonne', 'Sa 05.12.', 'in 3 Tagen', 'Do 17.12.', 'in 15 Tagen', 'Restabfall']) assert.ok(texte.includes(t), t);
   // nur das Blatt (Titel bis letzte Zeile) zählt als Inhalt, der größere Kasten des Blatts nimmt keine Berührung an
   assert.equal(blatt.style.pointerEvents, 'none');
   assert.doesNotMatch(blatt.className, /inhalt/);
@@ -259,8 +264,9 @@ test('Zeichnung ohne Termine: Blatt mit heute, rechts „keine Termine bekannt�
   const s = stand([]);
   s.meldungen = ['Anzeige ohne Verbindung'];
   const { texte, o, m, blatt } = await zeichne(s, 'datum');
-  assert.ok(texte.includes('keine Termine bekannt'));
-  assert.equal(o.reihe.length, 1);
+  assert.deepEqual(o.reihe.map((e) => [e.className, e.textContent]),
+    [['d-klein d-kalkopf inhalt', 'Nächste Abholungen'], ['d-klein inhalt', 'keine Termine bekannt']]);
+  assert.ok(!texte.includes('keine Termine bekannt'), 'HTML statt SVG-Text');
   assert.equal(m.meldung, 'Anzeige ohne Verbindung');
   assert.deepEqual(alle(blatt).filter((e) => e.name === 'rect').map((r) => r.attr.stroke), ['#fff']);
   assert.ok(!texte.some((t) => /bekannt bis/.test(t)));

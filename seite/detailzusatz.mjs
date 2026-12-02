@@ -203,10 +203,11 @@ function kalender(o, m, H) {
   wt.dataset.nr = String(b.wischZiel);
   // rechts: Überschrift, je Abholtag eine Gruppe (Strich, Tag und Datum groß, Abstand rechts, darunter je Art Tonne und Name)
   const r = o.reihe;
-  const kopf = flaeche(H, L.x - 20, L.titelY - 30, L.x1 - L.x + 40, 40 + (m.leer ? 80 : 0));
-  text(H, kopf.sv, L.x, L.titelY, m.ueberschrift, { 'font-size': 19, fill: GRAU });
-  if (m.leer) text(H, kopf.sv, L.x, L.titelY + 70, m.leer, { 'font-size': 20, fill: GRAU });
-  r.push(kopf.box);
+  // Überschrift und „keine Termine“ als HTML-Text wie früher in der Ansicht „Abfall“: als SVG-Text in einer eigenen, nur 40 px hohen
+  // Fläche erschien die Überschrift am Fire-Tablet (Fully, Android-WebView) nur etwa 0,4-mal so groß (02.12.2026, am PC nicht nachstellbar)
+  // (Grundlinie bei Outfit mit Zeilenhöhe 1 etwa 0,87 Schriftgrößen unter der Oberkante: 19 px → 17, 20 px → 18; pixelgleich zum SVG-Text)
+  r.push(H.lage(H.h('div', 'd-klein d-kalkopf inhalt', H.ebene, m.ueberschrift), L.x, L.titelY - 17));
+  if (m.leer) r.push(H.lage(H.h('div', 'd-klein inhalt', H.ebene, m.leer), L.x, L.titelY + 70 - 18));
   m.liste.forEach((g, i) => {
     const unten = i + 1 < m.liste.length ? m.liste[i + 1].strichY : g.arten[g.arten.length - 1].y + 16;
     const f = flaeche(H, L.x - 20, g.strichY - 2, L.x1 - L.x + 40, unten - g.strichY + 2);
