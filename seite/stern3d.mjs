@@ -76,18 +76,21 @@ void main(){
   gl_FragColor = vec4(c, 1.0);
 }`;
 // Boden: fast schwarz und glänzend; im hellen Bereich (Ausblenden um BODEN_LICHT wie im Probebild) nach rechts hinten heller
-// (breiter Glanz des Kantenlichts, Stärke und Breite aus dem Probebild angepasst; am Rand des Bereichs dadurch eine helle Sichel), unter
+// (weiches Spiegelbild des Kantenlichts, Stärke und Breite aus dem Probebild angepasst; am Rand des Bereichs eine helle Sichel), unter
 // leuchtenden Ringen ein farbiger Fleck; außerhalb ganz schwarz (und vor der rechten Spalte sicher schwarz). Wird additiv über
 // die Spiegelbilder gelegt. Feines Rauschen gegen Stufen im dunklen Verlauf.
 const VB = `attribute vec3 aP; uniform mat4 uVP; uniform mat4 uM; varying vec3 vP;
 void main(){ vec4 p = uM * vec4(aP, 1.0); vP = p.xyz; gl_Position = uVP * p; }`;
 const FB = `precision highp float; varying vec3 vP;
-uniform vec3 uNabe; uniform vec3 uBodenLicht; uniform vec2 uAus; uniform vec2 uRand; uniform float uR; uniform vec3 uAuge; uniform vec3 uL2;
+uniform vec3 uNabe; uniform vec3 uBodenLicht; uniform vec2 uAus; uniform vec2 uRand; uniform float uR; uniform vec3 uAuge;
+uniform vec3 uKc; uniform vec3 uKn; uniform vec3 uKx; uniform vec3 uKy; uniform float uKh;
 uniform vec4 uRing[6]; uniform vec3 uRingFarbe[6];
 void main(){
   float m = (1.0 - clamp((length(vP.xy - uBodenLicht.xy) - uAus.x) / (uAus.y - uAus.x), 0.0, 1.0)) * (1.0 - smoothstep(uRand.x, uRand.y, gl_FragCoord.x));
-  vec3 H = normalize(normalize(uL2 - vP) + normalize(uAuge - vP));
-  vec3 c = vec3(0.0011, 0.00115, 0.0013) + vec3(1.0, 1.04, 1.18) * exp(-160.0 * (1.0 - H.z));
+  // Spiegelbild des Kantenlichts: Abstand des gespiegelten Strahls vom Quadrat, weich (Rauheit des Bodens)
+  vec3 D = normalize(vP - uAuge); vec3 Rr = vec3(D.xy, -D.z); float dn = dot(Rr, uKn); float k = 0.0;
+  if (dn < -0.0001) { float t = dot(uKc - vP, uKn) / dn; vec3 Q = vP + Rr * t - uKc; vec2 q = max(abs(vec2(dot(Q, uKx), dot(Q, uKy))) - uKh, 0.0); k = exp(-length(q) / 0.42); }
+  vec3 c = vec3(0.0011, 0.00115, 0.0013) + vec3(0.165, 0.17, 0.19) * k;
   for (int i = 0; i < 6; i++) {
     vec4 r = uRing[i];
     if (r.w > 0.0) { float e = length(vP.xy - r.xy) / r.z; float g = max(e - 0.9, 0.0) / 0.6; c += uRingFarbe[i] * r.w * exp(-g * g); }
@@ -276,7 +279,7 @@ export function erzeuge(a) {
         stoff(0, [0, 0, 0], 0, d, ringLicht(k, f, d)); teil(st.g.metall, M.metall);
         stoff(f.leuchtet ? 2 : 3, f.lin, 1, d); teil(st.g.band, M.band);
       }
-      if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 0.85, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
+      if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 1.0, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
     }
     const nb = SZ.nabe;
     stoff(7, [0, 0, 0], 0, z.nabe.deckkraft); teil(st.g.kugel, R.teilMatrix(nb.mitte, 0, nb.r, nb.r, nb.r));
@@ -286,12 +289,14 @@ export function erzeuge(a) {
     nutze(b, ['aP']);
     gemeinsam(b, false);
     u1(b, 'uR', R.STERN.R * R.S0);
+    const KF = R.KANTENFLAECHE;
+    u3(b, 'uKc', KF.mitte); u3(b, 'uKn', KF.n); u3(b, 'uKx', KF.x); u3(b, 'uKy', KF.y); u1(b, 'uKh', KF.halb);
     u2(b, 'uRand', [(690 - R.FLAECHE.x) * mass.f, (R.FLAECHE.b - R.FLAECHE.x) * mass.f]);
     const ringe = new Float32Array(24); const farben = new Float32Array(18);
     R.IDS.forEach((id, i) => {
       const k = SZ.knoten[id]; const r = z.ringe[id]; const f = R.farbe(r.zustand);
       ringe.set([k.ring.mitte[0], k.ring.mitte[1], k.ring.rr, f.leuchtet ? r.e * r.sicht : 0], i * 4);
-      farben.set(f.lin.map((c) => c * 0.012), i * 3);
+      farben.set(f.lin.map((c) => c * 0.006), i * 3);
     });
     if (b.ort['uRing[0]']) gl.uniform4fv(b.ort['uRing[0]'], ringe);
     if (b.ort['uRingFarbe[0]']) gl.uniform3fv(b.ort['uRingFarbe[0]'], farben);
@@ -312,14 +317,14 @@ export function erzeuge(a) {
         stoff(0, [0, 0, 0], 0, d, licht); teil(st.g.metall, M.metall);
         stoff(1, [0, 0, 0], 0, d, licht); teil(st.g.scheibe, M.innen);
       }
-      if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 0.85, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
+      if (r.e > 0) { stoff(r.an ? 4 : 5, f.lin, 1.0, 1); teil(st.g.rohr, R.speicheMatrix(k.speiche, r.e)); }
     }
     stoff(6, [0, 0, 0], 0, z.nabe.deckkraft); teil(st.g.scheibe, R.teilMatrix(nb.scheibe, 0, nb.scheibeR, nb.scheibeR, nb.scheibeH));
     // Schein längs der leuchtenden Speichen (auf dem Boden, additiv)
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
     for (const id of R.IDS) {
       const k = SZ.knoten[id]; const r = z.ringe[id];
-      if (r.an && r.e > 0) { stoff(9, R.farbe(r.zustand).lin, 0.22, 1); teil(st.g.streifen, R.speicheScheinMatrix(k.speiche, r.e)); }
+      if (r.an && r.e > 0) { stoff(9, R.farbe(r.zustand).lin, 0.3, 1); teil(st.g.streifen, R.speicheScheinMatrix(k.speiche, r.e)); }
     }
     gl.depthMask(true); gl.disable(gl.BLEND);
   }
@@ -356,7 +361,7 @@ export function erzeuge(a) {
     for (const id of R.IDS) {
       const k = SZ.knoten[id]; const r = z.ringe[id]; const f = R.farbe(r.zustand);
       if (!(r.sicht > 0) || !(r.e > 0) || !f.leuchtet) continue;
-      stoff(8, f.lin, 0.2 * R.bandStaerke(r.strich), r.e * r.sicht); teil(st.g.schein, R.ringMatrizen(k.ring, r.e).schein);
+      stoff(8, f.lin, 0.13 * R.bandStaerke(r.strich), r.e * r.sicht); teil(st.g.schein, R.ringMatrizen(k.ring, r.e).schein);
     }
     // Perlen und Nabe
     let n = 0;

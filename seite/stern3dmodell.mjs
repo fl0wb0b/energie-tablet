@@ -94,18 +94,22 @@ export const LICHT = Object.freeze({
   haupt: Object.freeze([nb[0] - 5, nb[1] - 7, 11]),
   kante: Object.freeze([nb[0] + 2, nb[1] + 9, 5]),
   auf: Object.freeze([nb[0] + 9, nb[1] - 3, 3]),
-  hauptGroesse: 14, // Quadrat; sein Spiegelbild im Boden ist der helle weiche Fleck links
+  hauptGroesse: 14, kanteGroesse: 5, // Quadrate wie in der Probe
 });
 // Richtungen von der Nabe zu den Lichtern (für Perlen und Nabe, die in Bildschirmlage gezeichnet werden) und die Achsen der Kamera
 export const RICHTUNG = Object.freeze({ haupt: Object.freeze(norm(sub(LICHT.haupt, nb))), kante: Object.freeze(norm(sub(LICHT.kante, nb))), auf: Object.freeze(norm(sub(LICHT.auf, nb))) });
 export const ACHSEN = Object.freeze({ rechts: Object.freeze(RECHTS), oben: Object.freeze(OBEN), zurKamera: Object.freeze(VOR.map((v) => -v)) });
-// Achsen der großen Fläche: Normale zur Nabe, x waagrecht, y so weit wie möglich nach oben
-export const HAUPTFLAECHE = (() => {
-  const n = norm(sub(nb, LICHT.haupt));
+// Flächenlicht als Quadrat (wie in der Probe zur Nabe gedreht): Normale zur Nabe, x waagrecht, y so weit wie möglich nach oben
+function flaechenLicht(ort, groesse) {
+  const n = norm(sub(nb, ort));
   const x = norm([n[1], -n[0], 0]);
   const y = [x[1] * n[2] - x[2] * n[1], x[2] * n[0] - x[0] * n[2], x[0] * n[1] - x[1] * n[0]];
-  return Object.freeze({ mitte: LICHT.haupt, n: Object.freeze(n), x: Object.freeze(x), y: Object.freeze(y.map((v) => (y[2] < 0 ? -v : v))), halb: LICHT.hauptGroesse / 2 });
-})();
+  return Object.freeze({ mitte: ort, n: Object.freeze(n), x: Object.freeze(x), y: Object.freeze(y.map((v) => (y[2] < 0 ? -v : v))), halb: groesse / 2 });
+}
+export const HAUPTFLAECHE = flaechenLicht(LICHT.haupt, LICHT.hauptGroesse);
+// Das Kantenlicht (Quadrat 5) spiegelt sich weich im glänzenden Boden: seine Ecke liegt knapp rechts hinter dem hellen Bereich und
+// macht dessen oberen rechten Rand hell (Sichel im Probebild)
+export const KANTENFLAECHE = flaechenLicht(LICHT.kante, LICHT.kanteGroesse);
 
 // ---------- Lage der Knoten in 2D wie stern.mjs (Mitte, Richtung zur Nabe, Beginn der Speiche, Länge)
 export function knoten2d(id) {
