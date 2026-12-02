@@ -79,8 +79,13 @@ float schein(vec2 q){ float g = 0.0;
   return g; }
 float band(float z){ if (uSchimmer < -1.0) return 0.0; float t = (z - uSchimmer) / 0.035; return exp(-t * t); }
 void main(){
-  vec3 N0 = normalize(vN); vec3 N = N0; vec3 V = normalize(uAuge - vP); if (dot(N, V) < 0.0) N = -N;
-  int s = int(vS + 0.5); float nv = max(dot(N, V), 0.0);
+  int s = int(vS + 0.5);
+  vec3 N0 = normalize(vN);
+  // Frontplatte: ihre Fläche ist im Modell mit der Rundung der Kanten weich verbunden (gemittelte Normalen über lange, schmale
+  // Dreiecke); die Fläche selbst wird eben gerechnet, sonst glänzt sie fleckig und an der Kante wellig
+  if (s == 3 && N0.y < -0.8) N0 = vec3(0.0, -1.0, 0.0);
+  vec3 N = N0; vec3 V = normalize(uAuge - vP); if (dot(N, V) < 0.0) N = -N;
+  float nv = max(dot(N, V), 0.0);
   if (uSchein > 0.5) {
     if (s != 8) discard;
     float a = uLampe * 0.6 * pow(nv, 1.5); gl_FragColor = vec4(pow(uFarbe, vec3(1.0 / 2.2)) * a, a); return;
@@ -89,18 +94,19 @@ void main(){
   if (s == 0) { alb = vec3(0.013, 0.0135, 0.015); sp = 0.008; gz = 5.0; rand = 0.3; }
   else if (s == 1) { alb = vec3(0.022, 0.023, 0.026); sp = 0.08; gz = 24.0; }
   else if (s == 2) { alb = vec3(0.045, 0.047, 0.052); sp = 0.14; gz = 34.0; spiegel = 0.35; }
-  else if (s == 3) { alb = vec3(0.014, 0.015, 0.017); sp = 0.10; gz = 70.0; spiegel = 0.6; }
-  else if (s == 4) { alb = vec3(0.020, 0.022, 0.024); sp = 0.12; gz = 50.0; }
+  else if (s == 3) { alb = vec3(0.0025, 0.0027, 0.0031); sp = 0.07; gz = 28.0; spiegel = 0.15; }
+  else if (s == 4) { alb = vec3(0.013, 0.0145, 0.016); sp = 0.10; gz = 50.0; }
   else if (s == 5) { alb = vec3(0.010, 0.010, 0.011); sp = 0.22; gz = 50.0; }
   else if (s == 6) { alb = vec3(0.55, 0.02, 0.02); sp = 0.30; gz = 46.0; }
   else if (s == 7) { alb = vec3(0.012, 0.012, 0.013); sp = 0.28; gz = 30.0; }
   else if (s == 8) { alb = vec3(0.02); sp = 0.2; gz = 30.0; emA = uLampe; }
-  vec3 c = alb * mix(vec3(0.05, 0.05, 0.06), vec3(0.16, 0.17, 0.19), N.z * 0.5 + 0.5);
-  c += licht(N, V, normalize(vec3(-2.6, -3.6, 3.4) - vP), vec3(0.62), alb, sp, gz);
-  c += licht(N, V, normalize(vec3(3.2, -3.0, 1.2) - vP), vec3(0.15, 0.16, 0.18), alb, sp, gz);
-  c += licht(N, V, normalize(vec3(-3.0, 2.6, 2.2) - vP), vec3(0.50, 0.55, 0.63), alb, sp, gz);
-  c += licht(N, V, normalize(vec3(1.2, 2.4, 3.6) - vP), vec3(0.36), alb, sp, gz);
-  c += vec3(0.5, 0.56, 0.65) * pow(1.0 - nv, 4.0) * (0.04 + sp * 0.25) * rand;
+  vec3 c = alb * mix(vec3(0.02, 0.02, 0.025), vec3(0.06, 0.065, 0.075), N.z * 0.5 + 0.5);
+  vec3 LK = normalize(vec3(-3.0, 2.6, 2.2) - vP);
+  c += licht(N, V, normalize(vec3(-2.6, -3.6, 3.4) - vP), vec3(0.27), alb, sp, gz);
+  c += licht(N, V, normalize(vec3(3.2, -3.0, 1.2) - vP), vec3(0.094, 0.10, 0.11), alb, sp, gz);
+  c += licht(N, V, LK, vec3(0.40, 0.44, 0.50), alb, sp, gz);
+  c += licht(N, V, normalize(vec3(1.2, 2.4, 3.6) - vP), vec3(0.40), alb, sp, gz);
+  c += vec3(0.5, 0.56, 0.65) * pow(1.0 - nv, 4.0) * (0.02 + sp * 0.15) * rand;
   if (spiegel > 0.0) {
     // Spiegelbild der Flächenlichter (Haupt vorn links, Kantenlichter hinten) als weiche Scheiben um ihre Richtungen (1 − cos als
     // halbes Abstandsquadrat), dazu ein schwacher Himmel
@@ -127,10 +133,17 @@ void main(){
     c = mix(c, hell * (0.9 + 0.1 * nv), an);
   }
   if (s == 0) {
-    // Scheibe: zur Mitte hin weich heller, nach außen dunkler; unter dem Block weich dunkler (statt Schatten)
-    float r = length(vP.xy - vec2(0.0, 0.0)); c *= mix(1.3, 0.6, smoothstep(0.08, 1.15, r));
+    // Scheibe (fast schwarz, Albedo 0,013): ihr matter Glanz kommt wie im Probebild vom Kantenlicht hinten links, bei flachem Blick
+    // stärker; im Lichtschatten des Blocks (zur Seite vorn rechts) weich gedämpft, unter dem Block weich dunkler (statt Schatten),
+    // zum Rand hin etwas dunkler
+    vec3 H = normalize(LK + V); float fr = 0.35 + 0.65 * pow(1.0 - nv, 3.0);
+    vec2 q = vP.xy - vec2(0.0, 0.1); float ts = dot(q, vec2(0.755, -0.655)); float us = abs(dot(q, vec2(0.655, 0.755)));
+    float schatten = (1.0 - smoothstep(0.12 + 0.2 * ts, 0.34 + 0.45 * ts, us)) * smoothstep(-0.12, 0.12, ts) * (1.0 - smoothstep(0.5, 1.7, ts));
+    vec3 HO = normalize(normalize(vec3(1.2, 2.4, 3.6) - vP) + V);
+    c += (vec3(0.8, 0.88, 1.0) * 0.115 * exp(-5.0 * (1.0 - max(dot(N, H), 0.0))) * (1.0 - 0.75 * schatten) + vec3(0.028) * exp(-5.0 * (1.0 - max(dot(N, HO), 0.0)))) * fr;
+    float r = length(vP.xy); c *= mix(1.1, 0.85, smoothstep(0.1, 1.05, r));
     float k = kasten(vP.xy, vec2(0.0, 0.1), vec2(0.31, 0.15), 0.03);
-    c *= mix(0.5, 1.0, smoothstep(-0.02, 0.24, k));
+    c *= mix(0.55, 1.0, smoothstep(-0.02, 0.2, k));
   }
   c = mix(c, em * (0.85 + 0.15 * nv), emA);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
@@ -150,7 +163,7 @@ export function linear(hex) {
   return [1, 3, 5].map((i) => Math.pow(parseInt(h.slice(i, i + 2), 16) / 255, 2.2));
 }
 export const breite = (nr) => R.MODELL.kabel[nr].dicke * 1.7; // halbe Breite eines Lichtstücks (m): etwas breiter als das Kabel
-const vorKabel = (nr) => R.MODELL.kabel[nr].dicke + 0.003; // Abstand vor der Mittellinie zur Kamera hin (auf der Oberfläche)
+const vorKabel = (nr) => R.MODELL.kabel[nr].dicke + 0.007; // Abstand vor der Mittellinie zur Kamera hin (knapp über der Oberfläche: in den Bögen der Kabel verdeckt sonst das Kabel selbst Teile des Stücks)
 
 // Lichtstücke als Dreiecke (je Ecke 9 Zahlen: Lage, längs/quer, Farbe, Helligkeit), aus Zustand Z, Phase und Kamera K: auf beiden
 // Kabeln in der Farbe des Bogens, entlädt vom Pol nach vorn, lädt nach hinten zum Pol

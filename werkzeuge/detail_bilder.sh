@@ -27,6 +27,10 @@
 #         hs3d: Ansicht „Haus“ in 3D (viel Verbrauch + Speicher entlädt, wenig + lädt, ohne Werte in der Ausgangslage, viel mit
 #         768 × 480, von rechts, links, oben und hinten, zu zwei Zeiten, Öffnen und Schließen, Rückfall mit abgeschaltetem WebGL),
 #         hs3_*.png; hs3dfilm: hs3_flug.mp4, Kameraflug 8 s mit 30 Bildern je Sekunde
+#         sp3d: Ansicht „Speicher“ in 3D (lädt, entlädt, ruht, ohne Wert, fast leer, voll in der Ausgangslage, entlädt mit 768 × 480,
+#         von rechts, links, oben und hinten, zu zwei Zeiten, Öffnen und Schließen, die Aufbauten ohne Zellen, ohne Verlauf und ohne
+#         beides, doppelt groß, Rückfall mit abgeschaltetem WebGL in allen Aufbauten), sp3_*.png; sp3dfilm: sp3_flug.mp4, Kameraflug 8 s
+#         mit 30 Bildern je Sekunde, lädt
 #         (Ausgabe mit AUSGABE=<Ordner>)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
@@ -427,6 +431,66 @@ hs3dfilm() {
     -c:v libx264 -crf 18 -movflags +faststart "$AUS/hs3_flug.mp4" && ls -l "$AUS/hs3_flug.mp4"
 }
 
+# Ansicht „Speicher“ in 3D, sp3_*.png (Vorlagen: stand_detail lädt 1,9 kW bei 68 % mit Verlauf und Zellwerten; stand_sp3d_entlaedt
+# 4,5 kW bei 62 %; stand_sp3d_ruht 62 %; stand_sp3d_ohne ohne Ladestand und Leistung; stand_sp3d_leer 4 %, entlädt 350 W;
+# stand_sp3d_voll 100 %; Aufbauten stand_sp3d_ohne_zellen, stand_detail_ohne_plan, stand_sp3d_ohne_beides)
+sp3d() {
+  local W="&zeige=speicher"
+  bild "$AUS/sp3_laedt.png" "/?vorlage=stand_detail$W#t=4" 0 & b0=$!
+  bild "$AUS/sp3_entlaedt.png" "/?vorlage=stand_sp3d_entlaedt$W#t=4" 1 & b1=$!
+  bild "$AUS/sp3_ruht.png" "/?vorlage=stand_sp3d_ruht$W#t=4" 2 & b2=$!
+  bild "$AUS/sp3_ohne.png" "/?vorlage=stand_sp3d_ohne$W#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/sp3_leer.png" "/?vorlage=stand_sp3d_leer$W#t=4" 0 & b0=$!
+  bild "$AUS/sp3_voll.png" "/?vorlage=stand_sp3d_voll$W#t=4" 1 & b1=$!
+  FENSTER=768,480 bild "$AUS/sp3_entlaedt_768.png" "/?vorlage=stand_sp3d_entlaedt$W#t=4" 2 & b2=$!
+  bild "$AUS/sp3_laedt_t2.png" "/?vorlage=stand_detail$W#t=5.3" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/sp3_rechts.png" "/?vorlage=stand_sp3d_entlaedt$W&dreh=55,10#t=4" 0 & b0=$!
+  bild "$AUS/sp3_links.png" "/?vorlage=stand_sp3d_entlaedt$W&dreh=-60,10#t=4" 1 & b1=$!
+  bild "$AUS/sp3_oben.png" "/?vorlage=stand_sp3d_entlaedt$W&dreh=0,55#t=4" 2 & b2=$!
+  bild "$AUS/sp3_hinten.png" "/?vorlage=stand_sp3d_entlaedt$W&dreh=180,10#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/sp3_entlaedt_t2.png" "/?vorlage=stand_sp3d_entlaedt$W#t=5.3" 0 & b0=$!
+  bild "$AUS/sp3_oeffnen.png" "/?vorlage=stand_sp3d_entlaedt$W&ablauf=1#t=0.8" 1 & b1=$!
+  bild "$AUS/sp3_schliessen.png" "/?vorlage=stand_sp3d_entlaedt$W&ablauf=1#t=3.25" 2 & b2=$!
+  FENSTER=2560,1600 bild "$AUS/sp3_entlaedt_2x.png" "/?vorlage=stand_sp3d_entlaedt$W#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/sp3_ohne_zellen.png" "/?vorlage=stand_sp3d_ohne_zellen$W#t=4" 0 & b0=$!
+  bild "$AUS/sp3_ohne_verlauf.png" "/?vorlage=stand_detail_ohne_plan$W#t=4" 1 & b1=$!
+  bild "$AUS/sp3_ohne_beides.png" "/?vorlage=stand_sp3d_ohne_beides$W#t=4" 2 & b2=$!
+  wait $b0 $b1 $b2
+  # Rückfall: eigene Profile mit abgeschaltetem WebGL (der große Ring mit Bogen wie bisher), in allen vier Aufbauten
+  for n in 6 7 8 9; do mkdir -p "$TMP/ffprofil$n"; echo 'user_pref("webgl.disabled", true);' > "$TMP/ffprofil$n/user.js"; done
+  bild "$AUS/sp3_rueckfall.png" "/?vorlage=stand_sp3d_entlaedt$W#t=4" 9 & b0=$!
+  bild "$AUS/sp3_rueckfall_ohne_zellen.png" "/?vorlage=stand_sp3d_ohne_zellen$W#t=4" 8 & b1=$!
+  bild "$AUS/sp3_rueckfall_ohne_verlauf.png" "/?vorlage=stand_detail_ohne_plan$W#t=4" 7 & b2=$!
+  bild "$AUS/sp3_rueckfall_ohne_beides.png" "/?vorlage=stand_sp3d_ohne_beides$W#t=4" 6 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  ls -l "$AUS"/sp3_*.png
+}
+
+# Kameraflug beim Laden: kurz nach links, einmal ganz herum, dabei hinauf und wieder herab (8 s ab 4 s nach dem Öffnen)
+sp3dfilm() {
+  local FPS=30 N=240 D="$TMP/sp3dfilm"
+  mkdir -p "$D"
+  arbeiter() {
+    local n="$1" i t g k
+    for ((i=n; i<N; i+=4)); do
+      read -r t g k < <(awk -v i="$i" -v f="$FPS" 'function gl(x){return x*x*(3-2*x)} function zw(a,b){x=(t8-a)/(b-a); if(x<0)x=0; if(x>1)x=1; return gl(x)}
+        BEGIN{pi=atan2(0,-1); T=i/f; t8=T/8; if(t8>1)t8=1;
+        g=(0.5*sin(pi*zw(0.03,0.24))-2*pi*zw(0.28,0.9))*180/pi; k=0.5*sin(pi*zw(0.14,0.94))*180/pi;
+        printf "%.4f %.3f %.3f", 4+T, g, k}')
+      bild "$D/f_$(printf %03d "$i").png" "/?vorlage=stand_detail&zeige=speicher&dreh=$g,$k#t=$t" "$n"
+    done
+  }
+  arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
+  wait $a0 $a1 $a2 $a3
+  echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/sp3_flug.mp4" && ls -l "$AUS/sp3_flug.mp4"
+}
+
 V="vorlage=stand_detail"
 bilder() {
   bild "$AUS/detail_uebersicht.png" "/?$V#t=2.6" 0 & b0=$!
@@ -637,6 +701,8 @@ case "${1:-alles}" in
   pv3dfilm) sleep 4; pv3dfilm ;;
   hs3d) sleep 4; hs3d ;;
   hs3dfilm) sleep 4; hs3dfilm ;;
+  sp3d) sleep 4; sp3d ;;
+  sp3dfilm) sleep 4; sp3dfilm ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;
@@ -645,6 +711,6 @@ case "${1:-alles}" in
   schfilm) schfilm ;;
   bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|hs3d|hs3dfilm|sp3d|sp3dfilm|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2
