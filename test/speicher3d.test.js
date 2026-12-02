@@ -10,6 +10,7 @@ const path = require('node:path');
 const J = JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', 'speicher_modell.json'), 'utf8')); // unverändert aus paket3d/modell.json
 const BIN = fs.readFileSync(path.join(__dirname, '..', 'seite', 'bild', 'speicher', 'modell.bin'));
 const R = () => import('../seite/speicher3dmodell.mjs');
+const { pruefeGebacken, pruefeDaten } = require('./hilfen_3d.js');
 const lies = (n) => fs.readFileSync(path.join(__dirname, '..', 'seite', n), 'utf8');
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', `${n}.json`), 'utf8'));
 const ohneKommentare = (t) => t.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -529,4 +530,29 @@ test('Lage: Szene und Zahlen der linken Spalte überdecken sich nicht, in allen 
     if (art === 'zellen') { assert.deepEqual(z.zelleMin, [z.inhalt[0], 680]); assert.deepEqual(z.zelleMax, [z.leistung[0], 680]); }
   }
   assert.deepEqual(KA, { mit: { x: 0, q: 1 }, zellen: { x: 16, q: 0.94 }, ohne: { x: 410, q: 0.85 } });
+});
+
+// ---------- Gebackenes Licht (ao.bin je Ecke, Schattenbild der Scheibe)
+test('Gebackenes Licht: ao.bin hat je Ecke der modell.bin ein Byte (Scheibe frei), Schattenbild 512 × 512 Graustufen, Lage wie ao.json; Stärken in Grenzen', async () => {
+  const { MODELL: M, SCHATTEN: S } = await R();
+  pruefeDaten({ name: 'speicher', M, S });
+  const P = await import('../seite/speicher3d.mjs');
+  assert.ok(P.AO_K > 0.2 && P.AO_K < 0.8 && P.SCHATTEN_K > 0.1 && P.SCHATTEN_K < 0.8 && P.SCHATTEN_AB >= 0.8 && P.SCHATTEN_AB < 1);
+});
+
+test('Gebackenes Licht: gezeichnet mit ao.bin und Schattenbild (Schein der Lampe ohne), ohne eines davon wie bisher (3D bleibt, nie der Ring)', async () => {
+  await pruefeGebacken({ datei: 'speicher3d.mjs', name: 'speicher', extra: { szene: { stand: 0.62, fluss: 'entlaedt', staerke: 0.3 } }, mitSchatten: true, erwartet: (ao) => [ao] });
+});
+
+test('Quelltext: gebackenes Licht des Speichers – Verdeckung vor der Ladestandsanzeige; Dunkel unter dem Block aus dem Schattenbild, Lichtschatten im Glanz bleibt; Standbild wartet', () => {
+  const w = ohneKommentare(lies('speicher3d.mjs'));
+  assert.match(w, /if \(uGebacken > 0\.5\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  if \(s == 4 \|\| \(s == 3 && N0\.y < -0\.3\)\) \{/);
+  assert.match(w, /if \(uGebacken > 0\.5\) c \*= mix\(\$\{SCHATTEN_K\.toFixed\(3\)\}, 1\.0, smoothstep\(\$\{SCHATTEN_AB\.toFixed\(3\)\}, 1\.0, texture2D\(uSchatten, vec2\(\(vP\.x - /);
+  assert.match(w, /else \{\s*float k = kasten\(vP\.xy, vec2\(0\.0, 0\.1\), vec2\(0\.31, 0\.15\), 0\.03\);/);
+  assert.match(w, /float schatten = \(1\.0 - smoothstep\(0\.12 \+ 0\.2 \* ts, 0\.34 \+ 0\.45 \* ts, us\)\)/);
+  assert.match(w, /const GB = gebacken\('speicher', R\.MODELL\.bytes \/ R\.MODELL\.bytesJeEcke, true\);/);
+  assert.match(w, /Promise\.all\(\[ladeModell\(\), GB\.lade\(win\)\]\)\.then\(\(\[b, g\]\) => starte\(b, g\), \(\) => ende\(\)\);/);
+  const stelle = w.slice(w.indexOf('stelle(t) {'), w.indexOf('ende() { ende(); }'));
+  assert.match(stelle, /if \(tot \|\| !aktiv \|\| !a\.standbild\) return;\s*if \(!bereit\) \{ spaeter = t; return; \}/);
+  assert.doesNotMatch(w, /generateMipmap/);
 });

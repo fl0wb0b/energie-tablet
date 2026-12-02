@@ -8,10 +8,11 @@
 // bei verlorenem Kontext bleibt bzw. kommt der große Ring mit Bogen (Rückfall in detail.mjs). Für Standbilder (nur mit Vorlage und #t)
 // steht ein einziges Bild, auf eine 2D-Fläche kopiert.
 import * as R from './speicher3dmodell.mjs';
-import { programm } from './wp3d.mjs';
+import { programm, gebacken, aoPuffer, schattenTextur, bindeAo } from './wp3d.mjs';
 
-// ---------- Modell: einmal je Seite geladen und behalten (269 640 Bytes)
+// ---------- Modell: einmal je Seite geladen und behalten (269 640 Bytes), dazu Verdeckung und Schattenbild der Scheibe (gebacken)
 let modell = null;
+const GB = gebacken('speicher', R.MODELL.bytes / R.MODELL.bytesJeEcke, true);
 let laden = null;
 function ladeModell() {
   if (modell) return Promise.resolve(modell);
@@ -54,9 +55,9 @@ export function vorbereiten(buf) {
 
 // ---------- Programme
 const SG = R.MODELL.segmente;
-const VS = `attribute vec3 aP; attribute vec3 aN; attribute float aS; uniform mat4 uVP; uniform float uDick;
-varying vec3 vP; varying vec3 vN; varying float vS;
-void main(){ vec3 n = normalize(aN); vec3 p = aP * 0.001 + n * uDick; vP = p; vN = n; vS = aS; gl_Position = uVP * vec4(p, 1.0); }`;
+const VS = `attribute vec3 aP; attribute vec3 aN; attribute float aS; attribute float aAO; uniform mat4 uVP; uniform float uDick;
+varying vec3 vP; varying vec3 vN; varying float vS; varying float vA;
+void main(){ vec3 n = normalize(aN); vec3 p = aP * 0.001 + n * uDick; vP = p; vN = n; vS = aS; vA = aAO; gl_Position = uVP * vec4(p, 1.0); }`;
 // Stoffe (Reihenfolge wie MODELL.stoffe, Farben aus szene.py): 0 Boden, 1 dunkel (Sockel, Schalter), 2 Gehäuse, 3 Front (glänzend
 // schwarz), 4 Segment (dunkel; leuchtend bis zum Stand), 5 schwarz (Griffe, Minuspol, Anzeige), 6 rot (Pluspol), 7 Kabel, 8 Lampe.
 // Vier Lichter wie die Flächenlichter der Probe (Haupt links vorn, Aufhellung rechts, zwei Kantenlichter von hinten), als Punkte an
@@ -64,9 +65,18 @@ void main(){ vec3 n = normalize(aN); vec3 p = aP * 0.001 + n * uDick; vP = p; vN
 // Abstands, nicht pow() nahe 1). Segmente: Füllung je Segment aus uFuell, die Kante des angefangenen auf einen Bildpunkt geglättet
 // (uPx = Breite eines Bildpunkts je Meter Abstand), Schein auf der Front und den dunklen Segmenten weich mit dem Abstand zur
 // leuchtenden Fläche, Schimmer als helles Band um uSchimmer (z; unter −1: aus). Auf der Scheibe weiches Licht zur Mitte und weiches
-// Dunkel unter dem Block (statt Schatten). uSchein = 1 zeichnet den Schein der Lampe.
-const FS = `precision highp float; varying vec3 vP; varying vec3 vN; varying float vS;
+// Dunkel unter dem Block (statt Schatten). Mit gebackenem Licht (uGebacken) dämpft die Verdeckung je Ecke (vA) Umgebungs- und
+// gerichtetes Licht auf mix(AO_K, 1, vA), vor der Ladestandsanzeige (ihr Leuchten und ihr Schein bleiben); die Scheibe nimmt das
+// Dunkel unter dem Block aus dem Schattenbild (mix(SCHATTEN_K, 1, smoothstep(SCHATTEN_AB, 1, s))) statt aus dem Kasten. Der Lichtschatten
+// des Blocks im Glanz der Scheibe bleibt (er hängt an der Richtung des Kantenlichts, das Schattenbild nicht). uSchein = 1 zeichnet den
+// Schein der Lampe.
+export const AO_K = 0.45;
+export const SCHATTEN_K = 0.4;
+export const SCHATTEN_AB = 0.9;
+const SB = R.SCHATTEN;
+const FS = `precision highp float; varying vec3 vP; varying vec3 vN; varying float vS; varying float vA;
 uniform vec3 uAuge; uniform float uSchein; uniform float uLampe; uniform vec3 uFarbe; uniform float uFuell[10]; uniform float uSchimmer; uniform float uPx;
+uniform float uGebacken; uniform sampler2D uSchatten;
 const float SX0 = ${R.SEG_X0.toFixed(4)}; const float SB = ${SG.breite.toFixed(4)}; const float SU = ${SG.unten.toFixed(4)}; const float SS = ${SG.schritt.toFixed(4)}; const float SH = ${SG.hoehe.toFixed(4)};
 vec3 licht(vec3 N, vec3 V, vec3 L, vec3 farbe, vec3 alb, float sp, float gz){ float d = max(dot(N, L), 0.0); vec3 H = normalize(L + V); float c = max(dot(N, H), 0.0);
   float s = exp(-gz * (1.0 - c)) * sp * step(0.0, dot(N, L)); return farbe * (alb * d + vec3(s)); }
@@ -119,6 +129,7 @@ void main(){
     float f = 0.05 + 0.6 * pow(1.0 - nv, 5.0);
     c += (vec3(0.86, 0.88, 0.92) * g + vec3(0.04, 0.05, 0.07) * f) * spiegel;
   }
+  if (uGebacken > 0.5) c *= mix(${AO_K.toFixed(3)}, 1.0, vA);
   if (s == 4 || (s == 3 && N0.y < -0.3)) {
     // Ladestandsanzeige: leuchtend bis zur Füllung des Segments (von links), Kante auf einen Bildpunkt geglättet; der Schimmer hellt auf
     float an = 0.0;
@@ -142,8 +153,11 @@ void main(){
     vec3 HO = normalize(normalize(vec3(1.2, 2.4, 3.6) - vP) + V);
     c += (vec3(0.8, 0.88, 1.0) * 0.115 * exp(-5.0 * (1.0 - max(dot(N, H), 0.0))) * (1.0 - 0.75 * schatten) + vec3(0.028) * exp(-5.0 * (1.0 - max(dot(N, HO), 0.0)))) * fr;
     float r = length(vP.xy); c *= mix(1.1, 0.85, smoothstep(0.1, 1.05, r));
-    float k = kasten(vP.xy, vec2(0.0, 0.1), vec2(0.31, 0.15), 0.03);
-    c *= mix(0.55, 1.0, smoothstep(-0.02, 0.2, k));
+    if (uGebacken > 0.5) c *= mix(${SCHATTEN_K.toFixed(3)}, 1.0, smoothstep(${SCHATTEN_AB.toFixed(3)}, 1.0, texture2D(uSchatten, vec2((vP.x - ${SB.mitte[0].toFixed(4)}) / ${SB.groesse.toFixed(4)} + 0.5, 0.5 - (vP.y - ${SB.mitte[1].toFixed(4)}) / ${SB.groesse.toFixed(4)})).r));
+    else {
+      float k = kasten(vP.xy, vec2(0.0, 0.1), vec2(0.31, 0.15), 0.03);
+      c *= mix(0.55, 1.0, smoothstep(-0.02, 0.2, k));
+    }
   }
   c = mix(c, em * (0.85 + 0.15 * nv), emA);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
@@ -215,7 +229,7 @@ export function erzeuge(a) {
   } catch { gl = null; }
   if (!gl) return null;
   let Z = R.zustand(a.szene);
-  const st = { cv, gl, P: null, PL: null, b: null, bLampe: null, bDyn: null, dynGroesse: 0, v: null };
+  const st = { cv, gl, P: null, PL: null, b: null, bLampe: null, bDyn: null, dynGroesse: 0, v: null, bAo: null, tex: null, gb: false };
   let lage = a.lage ? { ...R.ruhelage(), gier: a.lage.gier, nick: R.grenzeNick(a.lage.nick) } : R.ruhelage();
   if (a.standbild) lage = { ...lage, gier: a.standbild.gier, nick: R.grenzeNick(a.standbild.nick) };
   let ringDa = false; // zeigt der Aufrufer gerade den Ring?
@@ -227,12 +241,13 @@ export function erzeuge(a) {
     if (raf) { win.cancelAnimationFrame(raf); raf = 0; }
     clearTimeout(wecker); wecker = 0;
     if (gl && !gl.isContextLost()) {
-      for (const b of [st.b, st.bLampe, st.bDyn]) if (b) gl.deleteBuffer(b);
+      for (const b of [st.b, st.bLampe, st.bDyn, st.bAo]) if (b) gl.deleteBuffer(b);
+      if (st.tex) gl.deleteTexture(st.tex);
       for (const p of [st.P, st.PL]) if (p) gl.deleteProgram(p.p);
       const ext = gl.getExtension('WEBGL_lose_context');
       if (ext) ext.loseContext();
     }
-    st.b = st.bLampe = st.bDyn = st.P = st.PL = null;
+    st.b = st.bLampe = st.bDyn = st.bAo = st.tex = st.P = st.PL = null; st.gb = false;
     if (cv) { cv.width = 1; cv.height = 1; if (cv.parentNode) cv.parentNode.removeChild(cv); }
   }
   function ende() {
@@ -259,21 +274,33 @@ export function erzeuge(a) {
     st.v = vorbereiten(buf);
     st.P = programm(gl, VS, FS);
     st.PL = programm(gl, VL, FL);
+    st.P.ort.aAO = gl.getAttribLocation(st.P.p, 'aAO');
     st.b = puffer(st.v.fest.daten);
     st.bLampe = puffer(st.v.lampe.daten);
     st.bDyn = gl.createBuffer();
+  }
+  // gebackene Werte (g = {ao, bild} oder null): nur, wenn beide da sind; ein Fehler hier lässt das 3D wie ohne
+  function setzeGebacken(g) {
+    if (!g || !g.bild || tot || !gl || st.gb || !st.v) return;
+    try { st.bAo = aoPuffer(gl, g.ao.subarray(0, st.v.fest.anzahl)); st.tex = schattenTextur(gl, g.bild); st.gb = true; } catch {
+      if (st.bAo) gl.deleteBuffer(st.bAo);
+      if (st.tex) gl.deleteTexture(st.tex);
+      st.bAo = st.tex = null; st.gb = false;
+    }
   }
 
   // läuft selbst nur in Stufe „voll“, solange geladen oder entladen wird
   const laeuftSelbst = () => !a.standbild && a.stufe() === 'voll' && Z.laeuft;
 
-  // Modell: Lage Int16 (mm), Normale Int8 (normiert), Stoff Uint8; je Ecke 10 Bytes
-  function teil(b, anzahl) {
+  // Modell: Lage Int16 (mm), Normale Int8 (normiert), Stoff Uint8; je Ecke 10 Bytes; dazu die Verdeckung (ein Byte je Ecke; ba = null:
+  // überall frei, so für die Schein-Teilmenge)
+  function teil(b, ba, anzahl) {
     const o = st.P.ort;
     gl.bindBuffer(gl.ARRAY_BUFFER, b);
     gl.vertexAttribPointer(o.aP, 3, gl.SHORT, false, 10, 0);
     gl.vertexAttribPointer(o.aN, 3, gl.BYTE, true, 10, 6);
     gl.vertexAttribPointer(o.aS, 1, gl.UNSIGNED_BYTE, false, 10, 9);
+    bindeAo(gl, o, ba);
     gl.drawArrays(gl.TRIANGLES, 0, anzahl);
   }
   // Dreiecke aus der Rechnung (je Ecke 9 Zahlen: aP 3, aU 2, aF 4) in einem Puffer, der nur wächst
@@ -310,15 +337,18 @@ export function erzeuge(a) {
     gl.uniform1f(o.uPx, 1 / (R.F_PX * K.s * (m.b / R.FLAECHE.b)));
     gl.uniform1f(o.uSchein, 0);
     gl.uniform1f(o.uDick, 0);
-    teil(st.b, st.v.fest.anzahl);
+    gl.uniform1f(o.uGebacken, st.gb ? 1 : 0);
+    if (st.gb) { gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, st.tex); gl.uniform1i(o.uSchatten, 0); }
+    teil(st.b, st.gb ? st.bAo : null, st.v.fest.anzahl);
     // weicher Schein um die Lampe (dünne Schalen um sie herum, addiert)
     gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
     if (Z.lampe > 0) {
       gl.uniform1f(o.uSchein, 1);
-      gl.uniform1f(o.uDick, 0.004); teil(st.bLampe, st.v.lampe.anzahl);
-      gl.uniform1f(o.uDick, 0.009); teil(st.bLampe, st.v.lampe.anzahl);
+      gl.uniform1f(o.uDick, 0.004); teil(st.bLampe, null, st.v.lampe.anzahl);
+      gl.uniform1f(o.uDick, 0.009); teil(st.bLampe, null, st.v.lampe.anzahl);
     }
     for (const x of [o.aN, o.aS]) gl.disableVertexAttribArray(x);
+    bindeAo(gl, o, null);
     // Lichtstücke auf den Kabeln (addiert, ohne Tiefe zu schreiben)
     if (Z.stuecke) {
       gl.useProgram(st.PL.p); gl.uniformMatrix4fv(st.PL.ort.uVP, false, K.vp);
@@ -382,10 +412,11 @@ export function erzeuge(a) {
     weiter();
   }
 
-  // ---------- Start, sobald das Modell da ist
-  function starte(buf) {
+  // ---------- Start, sobald das Modell da ist (g: gebackene Werte oder null)
+  function starte(buf, g) {
     if (tot) return;
     try { aufbauen(buf); } catch { ende(); zeigeRing(); return; }
+    setzeGebacken(g);
     cv.className = 'd-3d';
     const F = R.FLAECHE;
     Object.assign(cv.style, { position: 'absolute', pointerEvents: 'none', left: '0px', top: '0px', width: `${F.b}px`, height: `${F.h}px` });
@@ -401,15 +432,23 @@ export function erzeuge(a) {
   a.box.addEventListener('pointerup', los);
   a.box.addEventListener('pointercancel', los);
 
+  // Standbild: gezeichnet wird erst, wenn die gebackenen Werte da sind (oder sicher fehlen)
+  let bereit = true; let spaeter = null; let aussen = null;
   if (a.standbild || modell) {
     const buf = a.standbild ? ladeModellSofort() : modell;
-    if (buf) starte(buf); else { ende(); zeigeRing(); }
+    if (buf) {
+      starte(buf, a.standbild ? null : GB.da);
+      if (a.standbild) {
+        bereit = false;
+        GB.sofort(doc, a.box, (g) => { setzeGebacken(g); bereit = true; if (spaeter !== null && aussen) aussen.stelle(spaeter); });
+      } else if (!GB.da) GB.lade(win).then((g) => { if (g) { setzeGebacken(g); anstossen(); } });
+    } else { ende(); zeigeRing(); }
   } else {
     zeigeRing(); // bis das Modell da ist: der Ring
-    ladeModell().then(starte, () => ende());
+    Promise.all([ladeModell(), GB.lade(win)]).then(([b, g]) => starte(b, g), () => ende());
   }
 
-  return {
+  aussen = {
     get aktiv() { return aktiv && !tot; },
     get zustand() { return Z; },
     lage: () => ({ gier: lage.gier, nick: lage.nick }),
@@ -422,6 +461,7 @@ export function erzeuge(a) {
     // Standbild zur Zeit t (s): ein Bild, auf eine gewöhnliche 2D-Fläche kopiert, Kontext frei
     stelle(t) {
       if (tot || !aktiv || !a.standbild) return;
+      if (!bereit) { spaeter = t; return; } // das Schattenbild ist noch unterwegs
       try {
         const T = Math.max(0, t);
         zeichne({ stueck: R.stueckPhase(T, Z.dauer), schimmer: R.stueckPhase(T, R.SCHIMMER_S) });
@@ -436,4 +476,5 @@ export function erzeuge(a) {
     },
     ende() { ende(); },
   };
+  return aussen;
 }
