@@ -255,7 +255,24 @@ function pv(stand, d) {
     verlauf: v,
     // PV nach Modulfeldern (Seite „Felder“, seite/pvmodell.mjs); ohne pv_felder im Dienst null
     pvFelder: istObjekt(p.felder) ? p.felder : null,
+    // 3D-Szene der Seite „Verlauf“ (seite/pv3d.mjs): Stärke der Sonne 0–1, ohne Wert null; gehört nicht zur Form der Ansicht
+    szene: { staerke: pvStaerke(p) },
   };
+}
+
+// Stärke der Sonne für die 3D-Szene: Leistung jetzt je Spitzenleistung (kWp aller Felder, sonst der größte Wert der Vorhersage,
+// mindestens 1 kW), begrenzt auf 0–1; bis zur Schwelle, ab der die Übersicht „gibt“ zeigt (60 W), 0; ohne Leistung null
+export function pvStaerke(p) {
+  const w = p && istZahl(p.w) ? p.w : null;
+  if (w === null) return null;
+  if (w <= SCHWELLE_W) return 0;
+  const f = istObjekt(p.felder) ? p.felder : null;
+  let spitze = f && istZahl(f.kwp) && f.kwp > 0 ? f.kwp * 1000 : 0;
+  if (!spitze) {
+    spitze = 1000;
+    if (Array.isArray(p.verlauf)) for (const q of p.verlauf) if (Array.isArray(q) && istZahl(q[1]) && q[1] > spitze) spitze = q[1];
+  }
+  return Math.max(0, Math.min(1, w / spitze));
 }
 
 // Zeile „laufender Monat“ der Netz-Ansicht: Kosten, Bezug mit Schnittpreis, Einspeisung mit Erlös; der Monat steht im Zeitpunkt des Stands

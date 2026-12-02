@@ -62,8 +62,8 @@ test('Aufrufe an die Detailansicht stehen nur in geschützten Hüllen (try/catch
 test('Zahl im Ring: jede Leistung im Ring wird auf die Breite des Rings angepasst (Luft links und rechts), auch beim Auffrischen', () => {
   const js = ohneKommentare(lies('detail.mjs'));
   const ringZahlen = js.match(/wert\(o, (?:ebene|hk), [^\n]*schluessel: '(haupt|cop)'[^\n]*\);/g) || [];
-  // Netz zweimal: im Ring (Rückfall) und unter der 3D-Szene, beide im eigenen Kasten hk
-  assert.equal(ringZahlen.length, 7, 'Speicher, PV, Netz (Ring und Szene), Wallbox, Haus, Wetter (die Wärmepumpe hat keinen großen Ring mehr)');
+  // Netz und PV je zweimal: im Ring (Rückfall) und bei der 3D-Szene, beide im eigenen Kasten hk
+  assert.equal(ringZahlen.length, 8, 'Speicher, PV (Ring und Szene), Netz (Ring und Szene), Wallbox, Haus, Wetter (die Wärmepumpe hat keinen großen Ring mehr)');
   for (const z of ringZahlen) assert.match(z, /passe: \d/, z);
   assert.match(js, /function passeZahl\(/);
   assert.match(js, /function setzeWert\(f, w, wortRing\) \{[^}]*passeZahl\(/);
