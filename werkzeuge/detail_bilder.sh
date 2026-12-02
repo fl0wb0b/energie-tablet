@@ -494,7 +494,7 @@ sp3dfilm() {
 }
 
 # Übersicht als 3D-Bühne (Variante B), st3_*.png: Tag (1280 × 800 und 768 × 480), Netz-Bezug mit entladendem Speicher und ladender
-# Wallbox (stand_laden), Einspeisung (stand_nz_einspeisung), Nacht ohne PV (stand_nacht), ohne Werte (stand_fehlt), Aufbau beim Laden,
+# Wallbox (stand_laden), Einspeisung (stand_nz_einspeisung), Nacht ohne PV (stand_nacht), ohne Werte (stand_fehlt), Aufbau beim Laden, Tag doppelt groß,
 # Öffnen und Schließen der Ansichten „Speicher“ (2D) und „Wallbox“ (3D) mit &ablauf=1, Rückfall mit abgeschaltetem WebGL
 st3d() {
   bild "$AUS/st3_tag.png" "/?vorlage=stand_tag#t=2.6" 0 & b0=$!
@@ -507,6 +507,7 @@ st3d() {
   bild "$AUS/st3_aufbau.png" "/?vorlage=stand_tag#t=0.55" 2 & b2=$!
   bild "$AUS/st3_tag_t2.png" "/?vorlage=stand_tag#t=5.37" 3 & b3=$!
   wait $b0 $b1 $b2 $b3
+  FENSTER=2560,1600 bild "$AUS/st3_tag_2x.png" "/?vorlage=stand_tag#t=2.6" 0
   local i=0 t
   for t in 0.5 0.53 0.58 0.7 3.3 3.55 3.64 3.7; do
     bild "$AUS/st3_speicher_$t.png" "/?vorlage=stand_detail&zeige=speicher&ablauf=1#t=$t" $((i % 4)) & eval "b$((i % 4))=\$!"

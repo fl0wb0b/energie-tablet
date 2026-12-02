@@ -683,7 +683,7 @@ function zeige3d(an) {
   beobachte(an);
 }
 // Öffnet eine Detailansicht, verbirgt sie den Ring der Übersicht (style.visibility am Kreis, detail.mjs); die Bühne zeichnet ihn
-// dann sofort nicht mehr und nach dem Schließen sofort wieder – auch ohne laufende Bilderschleife (Stufe „aus“, Standbild)
+// dann sofort nicht mehr und nach dem Schließen wieder (weich, siehe bewege) – auch ohne laufende Bilderschleife (Stufe „aus“, Standbild)
 function beobachte(an) {
   if (S.beobachter) { S.beobachter.disconnect(); S.beobachter = null; }
   if (!an || typeof MutationObserver !== 'function') return;

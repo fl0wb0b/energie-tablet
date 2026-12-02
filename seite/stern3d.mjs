@@ -149,7 +149,7 @@ export function erzeuge(a) {
 
   const SZ = R.szene();
   const K = R.kamera();
-  const st = { P: null, PB: null, PK: null, PP: null, g: {}, bPerlen: null, bVoll: null, tex: null, texB: 0, texH: 0 };
+  const st = { P: null, PB: null, PK: null, PP: null, g: {}, bPerlen: null, bVoll: null, tex: null };
   let tot = false; let kopie = null;
   let mass = { b: 0, h: 0, f: 1 }; let messe = true;
   let letzterS = null; const letzterD = new Float64Array(8 + PERLEN_MAX * 4); let dGueltig = false;
@@ -260,7 +260,7 @@ export function erzeuge(a) {
     u3(p, 'uL1', spiegel ? spiegelOrt(L.haupt) : L.haupt); u3(p, 'uL2', spiegel ? spiegelOrt(L.kante) : L.kante); u3(p, 'uL3', spiegel ? spiegelOrt(L.auf) : L.auf);
     u1(p, 'uSpiegel', spiegel ? 1 : 0); u1(p, 'uSpiegelWeite', 16 * R.S0);
   }
-  // farbiges Licht in der Ringmitte (nur leuchtende Ringe)
+  // farbiges Licht in der Ringmitte (nur leuchtende Ringe; sonst schwarz) und Ring r für den Schatten auf der Scheibe
   const ringLicht = (k, f, e) => ({ ort: R.ringMatrizen(k.ring, e).licht, farbe: f.lin.map((c) => (f.leuchtet ? c * 0.9 * e : 0)), weite: (0.35 * k.ring.rr) ** 2, rr: k.ring.rr * R.aufbauMass(e) });
 
   // ---------- Seltene Teile: Spiegelbilder, Boden, Metallringe, Scheiben, Speichen, Nabenscheibe
