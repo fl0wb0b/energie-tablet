@@ -16,11 +16,11 @@ const nah = (a, b, tol, was) => assert.ok(Math.abs(a - b) <= tol, `${was}: ${a} 
 // Abstand eines Punkts von der Geraden a → b (Bildpunkte)
 const abstandGerade = (p, a, b) => Math.abs((b[0] - a[0]) * (a[1] - p[1]) - (a[0] - p[0]) * (b[1] - a[1])) / Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-test('Kamera wie die Probe: 44° von senkrecht, 120 mm auf 36 mm bei 1280 px, Abstand 24; Strahl und Bild sind zueinander genau', async () => {
+test('Kamera wie die Probe der Draufsicht: 8° von senkrecht, 120 mm auf 36 mm bei 1280 px, Abstand 24; Strahl und Bild sind zueinander genau', async () => {
   const M = await R();
-  assert.deepEqual({ ...M.KAMERA }, { neigung: 44, brennweite: 120, sensor: 36, abstand: 24 });
+  assert.deepEqual({ ...M.KAMERA }, { neigung: 8, brennweite: 120, sensor: 36, abstand: 24 });
   nah(M.F_PX, 120 / 36 * 1280, 1e-9, 'Brennweite in Bildpunkten');
-  nah(M.AUGE[1], -24 * Math.sin(44 * Math.PI / 180), 1e-12, 'Kamera y'); nah(M.AUGE[2], 24 * Math.cos(44 * Math.PI / 180), 1e-12, 'Kamera z');
+  nah(M.AUGE[1], -24 * Math.sin(8 * Math.PI / 180), 1e-12, 'Kamera y'); nah(M.AUGE[2], 24 * Math.cos(8 * Math.PI / 180), 1e-12, 'Kamera z');
   // Bildmitte liegt auf dem Ziel (Ursprung)
   const o = M.bild([0, 0, 0]); nah(o[0], 640, 1e-9, 'Hauptpunkt x'); nah(o[1], 400, 1e-9, 'Hauptpunkt y');
   // Strahl auf Ebene und zurück, an vielen Stellen und Höhen
@@ -70,8 +70,8 @@ test('Lage: Ringe, Speichenenden und Nabe liegen im Bild auf den 2D-Lagen (± 0,
   const n = M.bild(S.nabe.mitte); nah(n[0], 384, 0.5, 'Nabe x'); nah(n[1], 440, 0.5, 'Nabe y');
   nah(S.nabe.r / M.S0, 10, 1e-9, 'Nabe 10 px'); nah(S.boden.r / (M.STERN.R * M.S0), 2.2, 1e-9, 'Boden 2,2 R');
   assert.deepEqual(S.boden.aus.map((x) => +(x / (M.STERN.R * M.S0)).toFixed(6)), [1.25, 1.75]);
-  // Mitte des Ausblendens wie im Probebild (links der Nabe); im Bild etwa bei (123 | 481)
-  const l = M.bild(M.BODEN_LICHT); nah(l[0], 123.3, 1, 'Boden hell x'); nah(l[1], 480.7, 1, 'Boden hell y');
+  // Mitte des Ausblendens in der Draufsicht unter der Nabe
+  const l = M.bild(M.BODEN_LICHT); nah(l[0], 384, 0.5, 'Boden hell x'); nah(l[1], 440, 0.5, 'Boden hell y');
 });
 
 test('Lage stimmt mit der gezeichneten 2D-Übersicht überein (Ringmitten aus stern.mjs)', async () => {

@@ -1,12 +1,12 @@
-// Übersicht als 3D-Bühne (Variante B der Probe stern.py, STIL=ring NEIG=44): reine Rechnung ohne DOM. Kamera, Strahl durch
+// Übersicht als 3D-Bühne (Variante B der Probe stern.py, STIL=ring, als Draufsicht NEIG=8 MITTIG=1): reine Rechnung ohne DOM. Kamera, Strahl durch
 // einen Bildpunkt auf eine waagrechte Ebene, Lage aller Teile, Geometrie als Zahlenfelder, Farben je Zustand, Perlen aus der
 // Punktrechnung. Gezeichnet wird in stern3d.mjs. Welt wie in der Probe (Kamera 24 Einheiten vor dem Ziel), z nach oben.
 // Jedes Teil wird per Strahl durch seinen 2D-Bildpunkt gesetzt: so liegt es im Bild genau dort, wo heute das 2D-Teil liegt.
 import { mal, blick, kegel } from './wp3dmodell.mjs';
 import { FARBE } from './modell.mjs';
 
-// ---------- Kamera: 44° von senkrecht, Brennweite 120 mm auf 36 mm Sensorbreite bei 1280 px Bildbreite, Hauptpunkt in der Bildmitte
-export const KAMERA = Object.freeze({ neigung: 44, brennweite: 120, sensor: 36, abstand: 24 });
+// ---------- Kamera: 8° von senkrecht (Draufsicht, vom Nutzer am 02.12.2026 der Schrägsicht mit 44° vorgezogen), Brennweite 120 mm auf 36 mm Sensorbreite bei 1280 px Bildbreite, Hauptpunkt in der Bildmitte
+export const KAMERA = Object.freeze({ neigung: 8, brennweite: 120, sensor: 36, abstand: 24 });
 export const BILD = Object.freeze({ b: 1280, h: 800 });
 export const F_PX = KAMERA.brennweite / KAMERA.sensor * BILD.b;
 export const HAUPT = Object.freeze({ x: BILD.b / 2, y: BILD.h / 2 });
@@ -94,7 +94,7 @@ export const LICHT = Object.freeze({
   haupt: Object.freeze([nb[0] - 5, nb[1] - 7, 11]),
   kante: Object.freeze([nb[0] + 2, nb[1] + 9, 5]),
   auf: Object.freeze([nb[0] + 9, nb[1] - 3, 3]),
-  hauptGroesse: 14, kanteGroesse: 5, // Quadrate wie in der Probe
+  hauptGroesse: 3, kanteGroesse: 5, // Quadrate wie in der Probe (Draufsicht: kleineres Hauptlicht, HAUPT_GROESSE=3)
 });
 // Richtungen von der Nabe zu den Lichtern (für Perlen und Nabe, die in Bildschirmlage gezeichnet werden) und die Achsen der Kamera
 export const RICHTUNG = Object.freeze({ haupt: Object.freeze(norm(sub(LICHT.haupt, nb))), kante: Object.freeze(norm(sub(LICHT.kante, nb))), auf: Object.freeze(norm(sub(LICHT.auf, nb))) });
@@ -155,10 +155,9 @@ export function szene() {
   }
   return { knoten, nabe: nabeLage(), boden: { mitte: NABE_BODEN, r: MASS.boden * STERN.R * S0, aus: MASS.bodenAus.map((f) => f * STERN.R * S0), licht: BODEN_LICHT } };
 }
-// Mitte des weichen Ausblendens auf dem Boden, wie sie im freigegebenen Probebild wirkt: stern.py misst den Abstand in den
-// Objekt-Koordinaten der Bodenscheibe (Ursprung schon an der Nabe) zur Nabe, die Mitte liegt dadurch beim Doppelten der Nabe,
-// im Bild bei etwa (123 | 481). So bleibt der Boden rechts der Nabe schwarz und links liegt der helle Bereich wie in der Probe.
-export const BODEN_LICHT = Object.freeze([2 * NABE_BODEN[0], 2 * NABE_BODEN[1], 0]);
+// Mitte des weichen Ausblendens auf dem Boden: in der Draufsicht unter der Nabe (Probe stern.py mit MITTIG=1; in der früheren
+// Schrägsicht lag sie wie im damaligen Probebild beim Doppelten der Nabe)
+export const BODEN_LICHT = Object.freeze([NABE_BODEN[0], NABE_BODEN[1], 0]);
 
 // ---------- Perlen genau aus der Punktrechnung der 2D-Übersicht (bewegung.mjs: punkteAus / punkteStill): Ort auf der Speiche
 // k.a + d · (s + 4), Halbmesser und Deckkraft wie der 2D-Punkt; 3D-Ort per Strahl in der Höhe der Speichenachse
