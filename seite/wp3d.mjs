@@ -136,7 +136,8 @@ void main(){ vec3 n = normalize(mat3(uM) * aN); vec4 p = uM * vec4(aP * 0.001, 1
 // Stoffe (Reihenfolge wie MODELL.stoffe): 0 anthrazit, 1 schwarz, 2 innen, 3 Flügel, 4 silber, 5 weiß, 6 Vorlauf, 7 Rücklauf.
 // Vier Lichter, Randlicht, leuchtende Rohre (uAn); Dunkel hinter den Lamellen vorn und hinter dem Gitter des Wärmetauschers
 // (hinten und links) ersetzt den Schatten, den Echtzeit-Licht nicht wirft. Mit gebackenem Licht (uGebacken) dämpft die
-// Verdeckung je Ecke (vA) Umgebungs- und gerichtetes Licht auf mix(AO_K, 1, vA), nicht das Leuchten der Rohre.
+// Verdeckung je Ecke (vA) Umgebungs- und gerichtetes Licht auf mix(AO_K, 1, vA), nicht auf den Rohren (sie leuchten; ihre langen
+// Dreiecke enden in Gerät und Heizkörper, gebacken wären sie auch ausgeschaltet ganz dunkel).
 // Ausgabe mit vorab multipliziertem Alpha.
 export const AO_K = 0.4;
 const FS = `precision highp float; varying vec3 vP; varying vec3 vN; varying float vS; varying float vA; uniform vec3 uAuge; uniform float uAn; uniform float uSchein; uniform float uGebacken;
@@ -161,7 +162,7 @@ void main(){
   c += vec3(0.5, 0.56, 0.65) * pow(1.0 - nv, 4.0) * (0.10 + sp * 0.35);
   if (vP.x > -0.46 && vP.x < 0.16 && vP.z > 0.09 && vP.z < 0.99 && vP.y < -0.12) c *= mix(1.0, 0.22, clamp((vP.y + 0.205) / 0.07, 0.0, 1.0));
   if (s == 4 && vP.x < 0.47 && vP.z > 0.1 && vP.z < 0.99 && (vP.y > 0.17 || (vP.x < -0.44 && vP.y > -0.2))) c *= 0.45 * (1.0 - 0.4 * smoothstep(0.78, 0.98, vP.z));
-  if (uGebacken > 0.5) c *= mix(${AO_K.toFixed(3)}, 1.0, vA);
+  if (uGebacken > 0.5 && s < 6) c *= mix(${AO_K.toFixed(3)}, 1.0, vA);
   if (s >= 6) c = mix(c, em * (0.62 + 0.22 * nv), uAn);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }`;

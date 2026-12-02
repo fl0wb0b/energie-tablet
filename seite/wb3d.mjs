@@ -85,7 +85,7 @@ void main(){ vec3 n = normalize(aN); vec3 p = aP * 0.001 + n * uDick; vP = p; vN
 // dem abgerundeten Rechteck: mix(SCHATTEN_K, 1, smoothstep(SCHATTEN_AB, 1, s)) – das Bild ist neben der Wallbox nur leicht dunkel
 // (meist 0,85 … 0,95), erst ab SCHATTEN_AB abwärts gilt es als voller Schatten. Unten wird das Bild in uRand Pixeln dunkel (das
 // Kabel läuft aus dem Bild).
-export const AO_K = 0.45;
+export const AO_K = 0.4;
 export const SCHATTEN_K = 0.3;
 export const SCHATTEN_AB = 0.9;
 const SW = R.SCHATTEN;

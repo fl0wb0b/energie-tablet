@@ -70,7 +70,7 @@ void main(){ vec3 n = normalize(aN); vec3 p = aP * 0.001 + n * uDick; vP = p; vN
 // Dunkel unter dem Block aus dem Schattenbild (mix(SCHATTEN_K, 1, smoothstep(SCHATTEN_AB, 1, s))) statt aus dem Kasten. Der Lichtschatten
 // des Blocks im Glanz der Scheibe bleibt (er hängt an der Richtung des Kantenlichts, das Schattenbild nicht). uSchein = 1 zeichnet den
 // Schein der Lampe.
-export const AO_K = 0.45;
+export const AO_K = 0.4;
 export const SCHATTEN_K = 0.4;
 export const SCHATTEN_AB = 0.9;
 const SB = R.SCHATTEN;

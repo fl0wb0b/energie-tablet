@@ -469,10 +469,10 @@ test('Gebackenes Licht: das Gerät trägt seine eigenen Werte (alle drei Orte), 
     erwartet: (ao) => [ao.subarray(0, M.ecken.fest), ao.subarray(M.ecken.fest, M.ecken.fest + M.ecken.geraet)] });
 });
 
-test('Quelltext: gebackenes Licht des Hauses – Verdeckung vor dem Leuchten, nicht auf Stahl; Gerät mit eigenem Puffer; Scheibe aus dem Schattenbild, sonst die Kästen', () => {
+test('Quelltext: gebackenes Licht des Hauses – Verdeckung vor dem Leuchten, nicht auf Putz und Stahl; Gerät mit eigenem Puffer; Scheibe aus dem Schattenbild, sonst die Kästen', () => {
   const w = ohneKommentare(lies('haus3d.mjs'));
-  assert.equal(J.stoffe.indexOf('stahl'), 5);
-  assert.match(w, /if \(uGebacken > 0\.5 && s != 5\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  c = mix\(c, em \* \(0\.85 \+ 0\.15 \* nv\), emA\);/);
+  assert.deepEqual([J.stoffe.indexOf('putz'), J.stoffe.indexOf('stahl')], [3, 5]);
+  assert.match(w, /if \(uGebacken > 0\.5 && s != 3 && s != 5\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  c = mix\(c, em \* \(0\.85 \+ 0\.15 \* nv\), emA\);/);
   assert.match(w, /if \(uGebacken > 0\.5\) c \*= mix\(\$\{SCHATTEN_K\.toFixed\(3\)\}, 1\.0, smoothstep\(\$\{SCHATTEN_AB\.toFixed\(3\)\}, 1\.0, texture2D\(uSchatten, vec2\(\(vP\.x - /);
   assert.match(w, /else \{\s*float w = kasten\(vP\.xy, vec2\(0\.8, -0\.265\)/);
   assert.match(w, /st\.bAo = aoPuffer\(gl, g\.ao\.subarray\(0, f\)\); st\.bAoGeraet = aoPuffer\(gl, g\.ao\.subarray\(f, f \+ st\.v\.geraet\.anzahl\)\);/);

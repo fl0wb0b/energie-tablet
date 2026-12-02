@@ -66,7 +66,7 @@ void main(){ vec3 n = normalize(mat3(uM) * aN); vec4 p = uM * vec4(aP * 0.001, 1
 // das Leuchten und nicht Stahl (Mast) und Gas (Leitung): deren Ecken liegen meist in den Nachbarstäben bzw. -stücken, gebacken sind sie
 // dort fast überall 0, auch oben. Die Scheibe nimmt ihr Dunkel aus dem Schattenbild (mix(SCHATTEN_K, 1, smoothstep(SCHATTEN_AB, 1, s))) statt aus
 // den Kästen unter den Bauten. uSchein = 1 zeichnet den weichen Schein der leuchtenden Teile (aufgeblasen entlang der Normalen, addiert).
-export const AO_K = 0.45;
+export const AO_K = 0.4;
 export const SCHATTEN_K = 0.4;
 export const SCHATTEN_AB = 0.9;
 const SB = R.SCHATTEN;

@@ -71,10 +71,12 @@ void main(){ vec3 n = normalize(aN); vec3 p = aP * 0.001 + uVersatz + n * uDick;
 // hinten), Randlicht; Module und Dach mit einem weichen Spiegelbild des großen Hauptlichts (Glanzlichter über exp() des Abstands,
 // nicht pow() nahe 1); auf der Scheibe weiches Licht zur Mitte und weiches Dunkel unter Haus und Wandscheibe (statt Schatten).
 // Mit gebackenem Licht (uGebacken) dämpft die Verdeckung je Ecke (vA) Umgebungs- und gerichtetes Licht auf mix(AO_K, 1, vA), nicht
-// das Leuchten (Fenster, Lampen) und nicht Stahl (dünne Stützen: gebacken fast überall 0, auch oben); die Scheibe nimmt ihr Dunkel aus dem Schattenbild (mix(SCHATTEN_K, 1, smoothstep(SCHATTEN_AB, 1, s)))
+// das Leuchten (Fenster, Lampen) und nicht Putz und Stahl: die Hauswände sind wenige große Dreiecke, deren Ecken auf der Scheibe
+// bzw. unter dem Dach sitzen (die ganze Wand würde gleichmäßig dunkler), die dünnen Stützen sind gebacken fast überall 0, auch oben.
+// Die Scheibe nimmt ihr Dunkel aus dem Schattenbild (mix(SCHATTEN_K, 1, smoothstep(SCHATTEN_AB, 1, s)))
 // statt aus den Kästen unter Haus und Wandscheibe.
 // uSchein = 1 zeichnet den Schein der Lampen (grün), uSchein = 2 den der Fenster (warm).
-export const AO_K = 0.45;
+export const AO_K = 0.4;
 export const SCHATTEN_K = 0.4;
 export const SCHATTEN_AB = 0.9;
 const SB = R.SCHATTEN;
@@ -137,7 +139,7 @@ void main(){
       c *= mix(0.55, 1.0, smoothstep(-0.02, 0.26, w)) * mix(0.7, 1.0, smoothstep(-0.15, 0.3, h));
     }
   }
-  if (uGebacken > 0.5 && s != 5) c *= mix(${AO_K.toFixed(3)}, 1.0, vA);
+  if (uGebacken > 0.5 && s != 3 && s != 5) c *= mix(${AO_K.toFixed(3)}, 1.0, vA);
   c = mix(c, em * (0.85 + 0.15 * nv), emA);
   gl_FragColor = vec4(pow(c, vec3(1.0 / 2.2)), 1.0);
 }`;

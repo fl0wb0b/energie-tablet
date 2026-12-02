@@ -74,7 +74,7 @@ void main(){ vec3 n = normalize(aN); vec3 p = aP * 0.001 + n * uDick; vP = p; vN
 // als eine glatte Fläche gerechnet, die Werte an den Ecken der einzelnen Zellen gäben dort ein Gitter), die Scheibe nimmt ihr
 // Dunkel aus dem Schattenbild (mix(SCHATTEN_K, 1, smoothstep(SCHATTEN_AB, 1, s))) statt aus den Kästen. uSchein = 1 zeichnet den
 // Schein der Lampe.
-export const AO_K = 0.45;
+export const AO_K = 0.4;
 export const SCHATTEN_K = 0.4;
 export const SCHATTEN_AB = 0.9;
 const SB = R.SCHATTEN;

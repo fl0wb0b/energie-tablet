@@ -425,9 +425,9 @@ test('Lader des gebackenen Lichts (gebacken() in wp3d.mjs): einmal je Seite, Rü
   } finally { globalThis.fetch = vorher.fetch; globalThis.XMLHttpRequest = vorher.XHR; }
 });
 
-test('Quelltext: gebackenes Licht der Wärmepumpe – Verdeckung nur mit uGebacken und vor dem Leuchten der Rohre; Standbild wartet; Lader und Hilfen geteilt', () => {
+test('Quelltext: gebackenes Licht der Wärmepumpe – Verdeckung nur mit uGebacken, nicht auf den leuchtenden Rohren; Standbild wartet; Lader und Hilfen geteilt', () => {
   const w = ohneKommentare(lies('wp3d.mjs'));
-  assert.match(w, /if \(uGebacken > 0\.5\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  if \(s >= 6\) c = mix\(c, em \* \(0\.62 \+ 0\.22 \* nv\), uAn\);/);
+  assert.match(w, /if \(uGebacken > 0\.5 && s < 6\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  if \(s >= 6\) c = mix\(c, em \* \(0\.62 \+ 0\.22 \* nv\), uAn\);/);
   assert.match(w, /attribute float aAO;[^`]*vA = aAO;/);
   assert.match(w, /const GB = gebacken\('wp', R\.MODELL\.bytes \/ R\.MODELL\.bytesJeEcke, false\);/);
   assert.match(w, /Promise\.all\(\[ladeModell\(\), GB\.lade\(win\)\]\)\.then\(\(\[b, g\]\) => starte\(b, g\), \(\) => ende\(\)\);/);
