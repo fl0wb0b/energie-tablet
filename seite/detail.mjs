@@ -49,7 +49,7 @@ const ZU_MS = 620;
 
 const buehne = document.getElementById('buehne');
 const ebene = document.getElementById('detail');
-const uebersicht = document.getElementById('bild');
+const uebersicht = document.getElementById('uebersicht') || document.getElementById('bild'); // Hülle: SVG und 3D-Bühne der Übersicht
 
 // ---------- Bühne: Entwurfsfläche 1280 × 800 auf das Fenster skalieren
 let mass = { k: 1, x: 0, y: 0, b: 0, h: 0 };

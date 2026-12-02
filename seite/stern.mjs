@@ -4,6 +4,7 @@ import { FARBE, wetterWortPasst, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
 import * as B from './bewegung.mjs';
 import { KNOPF, PREIS_X } from './schaltmodell.mjs';
 import * as AbfallKopf from './abfallkopf.mjs';
+import * as D3 from './stern3d.mjs'; // 3D-Bühne unter dem SVG (Ringe, Speichen, Perlen, Nabe); ohne WebGL bleibt alles 2D
 
 const NS = 'http://www.w3.org/2000/svg';
 const GRUEN = FARBE.gibt;
@@ -89,6 +90,7 @@ export function zusatzTeile() {
 }
 
 export function aufbau(svg) {
+  if (S && S.d3) { S.d3.ende(); S.d3 = null; }
   leere(svg);
   S = { svg, knoten: {}, autos: [], planJson: null, m: null, T: 99, stufe: 'aus', wG: {}, bw: [0, 0], jetzt: null };
   // ---------- Fahrzeugbilder (unter allem anderen): freigestellt, ganz und unverzerrt im Feld
@@ -158,6 +160,11 @@ export function aufbau(svg) {
   });
   S.nabe = el('circle', { cx: M.x, cy: M.y, r: 9, fill: GRAU }, svg);
   symbole(S.knoten);
+  // 3D-Bühne: wird beim ersten Bild aufgebaut (Hülle #uebersicht aus index.html); bis dahin und ohne WebGL alles 2D
+  S.speichenG = speichen; S.punkteG = punkte;
+  S.d3 = null; S.mit3d = false; S.ohne3d = false; S.d3sperre = false; S.d3verluste = 0; S.beobachter = null;
+  S.huelle = typeof document !== 'undefined' && typeof document.getElementById === 'function' ? document.getElementById('uebersicht') : null;
+  if (!S.huelle || S.huelle === svg) S.ohne3d = true;
 
   // ---------- rechte Spalte: Autos (Text)
   S.autoText = AUTO_Y.map((y) => autoZeile(y));
@@ -474,6 +481,7 @@ export function zeichne(m) {
   setze(S.klingelAus, 'display', m.klingelAus ? 'inline' : 'none');
   S.abfall.mitKlingel = m.klingelAus === true; // der Abfallhinweis hält Abstand zum Symbol
   AbfallKopf.zeichne(S.abfall, m.abfall);
+  if (S.d3) S.d3.messen(); // die Bühne misst bei jedem neuen Stand nach (Fenster des WebViews)
   const fuss = typeof m.fusszeile === 'string' ? m.fusszeile : m.meldung;
   zeichneWarnung(m);
   text(S.meldung, m.warnung === true ? '' : fuss.length > MELDUNG_MAX ? `${fuss.slice(0, MELDUNG_MAX - 1)}…` : fuss);
@@ -571,6 +579,8 @@ export function bewege(T, stufe) {
   if (!m) return;
   const voll = stufe === 'voll';
   const laufen = stufe !== 'aus';
+  if (!S.d3 && !S.ohne3d && !S.d3sperre) starte3d();
+  const d3 = S.d3 ? { ringe: {}, nabe: null } : null; // Zustand für die 3D-Bühne (aus demselben Modell wie das 2D-Bild)
   for (const id in S.knoten) {
     const k = S.knoten[id];
     const ring = m.ringe[id];
@@ -584,7 +594,8 @@ export function bewege(T, stufe) {
     setze(k.linie, 'visibility', e > 0 ? 'visible' : 'hidden'); // keine Rundkappe als Punkt, solange nichts da ist
     setze(k.linie, 'x2', rund(k.a.x + (M.x - k.a.x) * e));
     setze(k.linie, 'y2', rund(k.a.y + (M.y - k.a.y) * e));
-    setze(k.kreis, 'stroke-width', an ? rund(voll ? B.atmen(T, k.nr) : 5.8) : 5);
+    const strich = an ? rund(voll ? B.atmen(T, k.nr) : 5.8) : 5;
+    if (!S.mit3d) setze(k.kreis, 'stroke-width', strich);
     // Laufende Punkte: der Zustand wird je Bild fortgeschrieben (stetig, auch wenn w gleitet); Stufe „aus“: ruhende Punkte,
     // der Zustand beginnt danach neu
     let pt;
@@ -595,16 +606,23 @@ export function bewege(T, stufe) {
       k.pz = null;
       pt = an && ein >= 1 ? B.punkteStill(w, k.len, ring.richtung) : [];
     }
-    k.p.forEach((c, i) => {
-      const q = pt[i];
-      if (!q || !(q.deckkraft > 0)) { setze(c, 'opacity', 0); return; }
-      setze(c, 'transform', `translate(${rund(k.a.x + k.dx * (q.s + 4))} ${rund(k.a.y + k.dy * (q.s + 4))}) scale(${(q.radius / 5).toFixed(3)})`);
-      setze(c, 'fill', farbe);
-      setze(c, 'opacity', rund(q.deckkraft));
-    });
+    // 3D-Bühne: Ring, Speiche und Perlen zeichnet sie; die 2D-Punkte bleiben dann unberührt (sie sind verborgen)
+    if (d3) d3.ringe[id] = { zustand: ring.zustand, an, e, strich, punkte: pt, verborgen: !!(k.kreis.style && k.kreis.style.visibility === 'hidden') };
+    if (!S.mit3d) {
+      k.p.forEach((c, i) => {
+        const q = pt[i];
+        if (!q || !(q.deckkraft > 0)) { setze(c, 'opacity', 0); return; }
+        setze(c, 'transform', `translate(${rund(k.a.x + k.dx * (q.s + 4))} ${rund(k.a.y + k.dy * (q.s + 4))}) scale(${(q.radius / 5).toFixed(3)})`);
+        setze(c, 'fill', farbe);
+        setze(c, 'opacity', rund(q.deckkraft));
+      });
+    }
   }
-  setze(S.nabe, 'r', voll ? rund(9 + 0.9 * Math.sin(T * 2.6)) : 9);
-  setze(S.nabe, 'opacity', voll ? rund(grenz(T / 0.4, 0, 1)) : 1);
+  const nabeR = voll ? rund(9 + 0.9 * Math.sin(T * 2.6)) : 9;
+  const nabeDeck = voll ? rund(grenz(T / 0.4, 0, 1)) : 1;
+  setze(S.nabe, 'r', nabeR);
+  setze(S.nabe, 'opacity', nabeDeck);
+  if (d3) d3.nabe = { r: nabeR, deckkraft: nabeDeck };
 
   const pvAn = m.ringe.pv.zustand === 'gibt';
   S.knoten.pv.strahl.forEach((l, i) => {
@@ -640,6 +658,58 @@ export function bewege(T, stufe) {
     setze(S.jetzt, 'r', rund(j.r));
     setze(S.jetzt, 'opacity', rund(j.deckkraft));
   }
+  // 3D-Bühne zuletzt: sie zeichnet nur, wenn sich etwas geändert hat; kann sie nicht mehr, gilt wieder das 2D-Bild
+  if (d3 && S.d3 && !S.d3.zeichne(d3)) verlust3d();
+}
+
+// ---------- 3D-Bühne (stern3d.mjs): Aufbau beim ersten Bild, Rückfall auf 2D, Ruhen
+// Im SVG werden dann nur Ring-Kreis (Füllung und Strich), Speichen, Punkte und Nabe verborgen; Symbole und Texte bleiben.
+function zeige3d(an) {
+  S.mit3d = an;
+  for (const id in S.knoten) {
+    const k = S.knoten[id];
+    if (an) k.kreis.setAttribute('visibility', 'hidden'); else k.kreis.removeAttribute('visibility');
+  }
+  for (const e of [S.speichenG, S.punkteG, S.nabe]) { if (an) e.setAttribute('display', 'none'); else e.removeAttribute('display'); }
+  if (S.huelle.classList) S.huelle.classList.toggle('mit3d', an);
+  beobachte(an);
+}
+// Öffnet eine Detailansicht, verbirgt sie den Ring der Übersicht (style.visibility am Kreis, detail.mjs); die Bühne zeichnet ihn
+// dann sofort nicht mehr und nach dem Schließen sofort wieder – auch ohne laufende Bilderschleife (Stufe „aus“, Standbild)
+function beobachte(an) {
+  if (S.beobachter) { S.beobachter.disconnect(); S.beobachter = null; }
+  if (!an || typeof MutationObserver !== 'function') return;
+  S.beobachter = new MutationObserver(() => { if (S && S.d3) bewege(S.T, S.stufe); });
+  for (const id in S.knoten) S.beobachter.observe(S.knoten[id].kreis, { attributes: true, attributeFilter: ['style'] });
+}
+function starte3d() {
+  let d = null;
+  try {
+    const standbild = typeof location !== 'undefined' && /[#&]t=([0-9.]+)/.test(location.hash || ''); // wie daten.mjs (#t=)
+    d = D3.erzeuge({ doc: document, win: typeof window !== 'undefined' ? window : null, huelle: S.huelle, buehne: document.getElementById('buehne'),
+      standbild, rueckfall: () => { if (S && S.d3) { S.d3 = null; verlust3d(); } } });
+  } catch { d = null; }
+  if (!d) { S.ohne3d = true; if (S.mit3d) zeige3d(false); return; }
+  S.d3 = d;
+  if (!S.mit3d) zeige3d(true);
+}
+// Bühne verloren (Kontext weg, Fehler beim Zeichnen): sofort die 2D-Übersicht; neuer Versuch erst beim nächsten Aufwachen,
+// nach dem dritten Verlust nicht mehr
+function verlust3d() {
+  if (S.d3) { S.d3.ende(); S.d3 = null; }
+  S.d3verluste++;
+  S.d3sperre = true;
+  if (S.d3verluste >= 3) S.ohne3d = true;
+  if (S.mit3d) { zeige3d(false); bewege(S.T, S.stufe); }
+}
+// Seite ruht (Bildschirm aus, Schoner, verborgen): Bühne ganz freigeben (Puffer, Kontext); beim Aufwachen baut das nächste Bild
+// sie neu auf. Das SVG bleibt solange im 3D-Zustand (es ist nichts zu sehen).
+export function ruhe3d(ruht) {
+  if (!S) return;
+  if (ruht) {
+    S.d3sperre = true;
+    if (S.d3) { S.d3.ende(); S.d3 = null; }
+  } else S.d3sperre = false;
 }
 
 function zeichneAutos(m) {

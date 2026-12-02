@@ -19,6 +19,10 @@ svg text { font-family: inherit; font-variant-numeric: tabular-nums; }
 #buehne { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; transform-origin: 0 0; overflow: hidden;
   background: #000; touch-action: none; }
 #bild { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; background: #000; }
+/* Übersicht samt 3D-Bühne (stern3d.mjs): die WebGL-Fläche liegt unter dem SVG, das dann keinen eigenen Grund hat; Öffnen und
+   Schließen der Detailansichten bewegen beide zusammen (detail.mjs bewegt diese Hülle) */
+#uebersicht { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; }
+#uebersicht.mit3d #bild { background: transparent; }
 #kopf { position: absolute; left: 0; top: 0; width: 1280px; height: 86px; pointer-events: none; }
 #detail { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; }
 #detail[hidden] { display: none; }

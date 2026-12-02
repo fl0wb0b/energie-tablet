@@ -1,7 +1,7 @@
 // Holt den Stand, baut das Modell, zeichnet und taktet die Bewegung. Kein Abruf in den anderen Modulen.
 // Einziger Schreibweg der Seite: schalte(rumpf) → POST /api/schalte (Bereich „Schalten“ und Wallbox-Ansicht in detail.mjs).
 import { baue, ausfall, ohneVerbindung, wartend } from './modell.mjs';
-import { aufbau, zeichne, zeigeZahlen, bewege, bewegeKopf, setzePunkte } from './stern.mjs';
+import { aufbau, zeichne, zeigeZahlen, bewege, bewegeKopf, setzePunkte, ruhe3d } from './stern.mjs';
 import { stufe as stufeAus, zaehltMit, gleite, abrufTakt, STUFEN, GLEIT_S } from './bewegung.mjs';
 import * as Detail from './detail.mjs';
 import { istFolge, folgeZurZeit, folgePunkte } from './folge.mjs';
@@ -370,6 +370,7 @@ function stoppeTimer() {
 function ruhen() {
   ruht = true;
   detailZu(); // Bildschirm aus: zurück zur Übersicht, ohne Bewegung
+  try { ruhe3d(true); } catch (e) { melde(e); } // 3D-Bühne der Übersicht: Puffer und Kontext frei
   tonZustand = tonSchritt(tonZustand, 'ruhen').zustand;
   try { Klingel.zu(); } catch (e) { melde(e); } // Klingel-Video beenden
   if (raf) { cancelAnimationFrame(raf); raf = 0; }
@@ -386,6 +387,7 @@ function aufwachen(mitTon) {
   if (jetzt - letzteWache < 500) return false; // mehrere Zeichen zugleich
   letzteWache = jetzt;
   ruht = false;
+  try { ruhe3d(false); } catch (e) { melde(e); } // die 3D-Bühne baut sich mit dem nächsten Bild neu auf
   if (mitTon === true) tonZustand = tonSchritt(tonZustand, 'aufwachen').zustand; // nur Zeichen von Fully/Sichtbarwerden, nicht das Laden
   if (raf) { cancelAnimationFrame(raf); raf = 0; } // die Bilderschleife startet erst mit dem ersten frischen Stand
   letztesBild = 0; taktStart = null;
