@@ -203,7 +203,6 @@ export function aufbau(svg) {
   const hausOben = el('g', {}, svg);
   S.ansicht = startAnsicht();
   S.hausAn = false;
-  S.haus = null;
   S.haus = Haus.erzeuge({ grund: hausGrund, oben: hausOben, standbild: istStandbild(), geaendert: hausGeaendert });
   pruefeAnsicht();
 }
