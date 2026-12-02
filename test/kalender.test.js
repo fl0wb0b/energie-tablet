@@ -224,6 +224,11 @@ test('Zeichnung Dezember: Titel, Wischhinweis, Wochentage, 31 Tage, heute umrand
   // Liste: Überschrift und drei Gruppen erscheinen gestaffelt
   assert.equal(o.reihe.length, 4);
   for (const t of ['Nächste Abholungen', 'Fr 04.12.', 'übermorgen', 'Gelbe Tonne', 'Sa 05.12.', 'in 3 Tagen', 'Do 17.12.', 'in 15 Tagen', 'Restabfall']) assert.ok(texte.includes(t), t);
+  // nur das Blatt (Titel bis letzte Zeile) zählt als Inhalt, der größere Kasten des Blatts nimmt keine Berührung an
+  assert.equal(blatt.style.pointerEvents, 'none');
+  assert.doesNotMatch(blatt.className, /inhalt/);
+  const flaechen = ebene.kinder.filter((e) => e.className === 'inhalt' && !e.dataset.tat && e.kinder.length === 0);
+  assert.deepEqual(flaechen.map((e) => [e.style.left, e.style.top, e.style.width, e.style.height]), [['24px', '96px', '652px', '468px']], 'bis 564 = 490 + 66 + 8 (fünf Zeilen)');
   // Tipp auf den Wischhinweis blättert ebenso
   const tipp = alle(ebene).filter((e) => e.dataset.tat === 'monat');
   assert.deepEqual(tipp.map((e) => e.dataset.nr), ['1']);

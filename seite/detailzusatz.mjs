@@ -170,8 +170,10 @@ function kalender(o, m, H) {
   if (!Number.isInteger(o.kalSeite)) o.kalSeite = o.arg === 'weiter' ? 1 : 0;
   o.kalSeite = Math.max(0, Math.min(KM.SEITEN - 1, o.kalSeite));
   const b = m.monate[o.kalSeite];
-  // Blatt: Titel, Hinweis zum Wischen, Wochentage, Tage; unter dem Blatt „Termine bekannt bis …“
-  const box = H.lage(H.h('div', 'd-held inhalt', H.ebene), KB.x, KB.y, KB.b, KB.h);
+  // Blatt: Titel, Hinweis zum Wischen, Wochentage, Tage; unter dem Blatt „Termine bekannt bis …“. Der Kasten selbst nimmt keine
+  // Berührung an (er ist größer als das Blatt): nur das Blatt zählt als Inhalt (Tipp dort schließt nicht), daneben schließt ein Tipp.
+  const box = H.lage(H.h('div', 'd-held', H.ebene), KB.x, KB.y, KB.b, KB.h);
+  box.style.pointerEvents = 'none';
   const sv = H.s('svg', { viewBox: `${KB.x} ${KB.y} ${KB.b} ${KB.h}`, width: KB.b, height: KB.h }, box);
   H.lage(sv, 0, 0);
   text(H, sv, B.x, B.titelY, b.titel, { 'font-size': 30, 'font-weight': 700, fill: WEISS });
@@ -193,6 +195,8 @@ function kalender(o, m, H) {
   H.umkehrbar(o, box, [{ transform: `translate(${(ursprung.x - KB.x - KB.b / 2).toFixed(1)}px, ${(ursprung.y - KB.y - KB.h / 2).toFixed(1)}px) scale(${s0})`, opacity: 0 },
     { opacity: 1, offset: 0.35 }, { transform: 'translate(0px, 0px) scale(1)', opacity: 1 }], { duration: 720, easing: H.RAUS });
   o.kalBlatt = box;
+  const oben = B.titelY - 34;
+  H.lage(H.h('div', 'inhalt', H.ebene), B.x - 16, oben, B.wischX - B.x + 32, B.zeile0 + (b.zeilen - 1) * B.zeile + B.zelleH + 8 - oben);
   // Tippfläche über dem Hinweis zum Wischen: blättert ebenso
   const wt = H.lage(H.h('div', 'inhalt', H.ebene), B.wischX - 220, B.titelY - 34, 240, 48);
   wt.dataset.tat = 'monat';
