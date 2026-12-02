@@ -100,7 +100,7 @@ export const FALL = Object.freeze({
   gewitter: { form: 'strich', je: [30, 20], tempo: 1.8, laenge: 0.085, breite: 0.0085, deck: 0.8, farbe: REGEN_FARBE },
   eis: { form: 'strich', je: [15, 10], tempo: 1.5, laenge: 0.07, breite: 0.008, deck: 0.75, farbe: REGEN_FARBE,
     koerner: { je: [8, 5], tempo: 1.25, groesse: 0.0075, deck: 0.95, farbe: [0.9, 0.95, 1.0] } },
-  schnee: { form: 'flocke', je: [18, 13], tempo: 0.2, groesse: [0.011, 0.02], deck: 0.92, farbe: [0.95, 0.97, 1.0] },
+  schnee: { form: 'flocke', je: [18, 13], tempo: 0.2, groesse: [0.013, 0.024], deck: 0.92, farbe: [0.95, 0.97, 1.0] },
 });
 
 // ---------- Aufbau der Szene
@@ -117,7 +117,7 @@ export const anzahl = (c, ebene) => Math.max(0, Math.min(WOLKEN_PLAETZE[ebene], 
 // schiebt (Wolken davor), desto weiter links oben und kleiner steht sie hier
 export function himmelVon(l, tag) {
   if (!Array.isArray(l)) return null;
-  const u = -0.2 + l[0] * 0.04; const v = 0.06 - l[1] * 0.022; const q = l[2];
+  const u = -0.2 + l[0] * 0.04; const v = 0.03 - l[1] * 0.022; const q = l[2];
   return tag ? { art: 'sonne', u, v, r: 0.16 * q } : { art: 'mond', u, v, r: 0.135 * q, groesse: 0.36 * q };
 }
 
@@ -146,9 +146,10 @@ function wolkenfeld(art, c, himmel, mitFall, schraeg) {
     if (!n) continue;
     const breite = WOLKEN_BREITE[e];
     const schleppe = mitFall && e < 2 ? schraeg * (0.5 - UNTEN) * ZUG[e] * 1.05 : 0;
-    const periode = 2 * HALB + breite + 2 * RAND + schleppe;
+    const huelle = breite * 1.08 * 1.04; // größte Tafel der Ebene (Streuung, Quellen): so weit muss sie draußen sein
+    const periode = 2 * HALB + huelle + 2 * RAND + schleppe;
     const abstand = periode / n;
-    const hoehe = mitFall || nebel ? [0.15, 0.23, 0.28][e] : [-0.02, 0.1, 0.19][e];
+    const hoehe = mitFall || nebel ? [0.15, 0.23, 0.28][e] : [-0.08, 0.04, 0.14][e];
     let anfang = -Math.min(0.7 * HALB, ((n - 1) / 2) * abstand) + [0, 0.5, 0.3][e] * abstand;
     if (himmel && e === 0) anfang = himmel.u + 0.36;
     for (let k = 0; k < n; k++) {
@@ -158,7 +159,7 @@ function wolkenfeld(art, c, himmel, mitFall, schraeg) {
       if (himmel && e === 0 && k === 0) { u = himmel.u + 0.36; v = himmel.v - 0.15; }
       aus.push({
         nr: aus.length, ebene: e, bild: (k * 2 + e * 3 + a + Math.floor(z(3) * 2)) % 6,
-        u0: u, v, breite: breite * zw(0.92, 1.08, z(4)), periode, schleppe,
+        u0: u, v, breite: breite * zw(0.92, 1.08, z(4)), huelle, periode, schleppe,
         deck: WOLKEN_DECK[e] * (nebel ? 0.7 : 1), hell: WOLKEN_HELL[e], phase: z(5),
       });
     }
@@ -204,18 +205,18 @@ export function zustand(szene, lagen) {
 
 // ---------- Lage zur Zeit: weg = Zug der vorderen Ebene seit dem Öffnen (Bildhöhen; die Ebenen dahinter ziehen um ihren Maßstab
 // langsamer), T = Zeit seit dem Öffnen (s) für das Quellen. Umlauf: rechts hinaus, links (außerhalb des Bildes) wieder herein.
-export function umlauf(u, breite, periode, schleppe = 0) {
-  const lo = -HALB - breite / 2 - RAND - schleppe;
+export function umlauf(u, huelle, periode, schleppe = 0) {
+  const lo = -HALB - huelle / 2 - RAND - schleppe;
   return lo + fract((u - lo) / periode) * periode;
 }
 export function wolkenLage(Z, weg, T) {
   if (!Z || Z.leer) return [];
   return Z.wolken.map((w) => {
-    const q = 1 + 0.035 * Math.sin(2 * Math.PI * (T / 11 + w.phase)); // quellen
+    const q = 1 + 0.035 * Math.sin(2 * Math.PI * (T / 11 + w.phase)); // quellen (höchstens 4 %, siehe huelle)
     const breite = w.breite * q;
     return {
       nr: w.nr, ebene: w.ebene, bild: w.bild,
-      u: umlauf(w.u0 + weg * ZUG[w.ebene], w.breite, w.periode, w.schleppe),
+      u: umlauf(w.u0 + weg * ZUG[w.ebene], w.huelle, w.periode, w.schleppe),
       v: w.v + 0.012 * Math.sin(2 * Math.PI * (T / 7.3 + w.phase * 1.7)),
       breite, hoehe: breite * WOLKEN_SEITEN, deck: w.deck, hell: w.hell,
     };
@@ -308,7 +309,7 @@ export function blitz(Z, wl, T) {
   let u = w.u + (z(1) - 0.5) * 0.25 * w.breite;
   for (let i = 0; i <= 6; i++) {
     strahl.push([u, oben + ((unten - oben) * i) / 6]);
-    u += (z(10 + i) - 0.5) * 0.11 + (i % 2 ? 0.035 : -0.035);
+    u += (z(10 + i) - 0.5) * 0.08 + (i % 2 ? 0.06 : -0.06);
   }
   const a = strahl[2]; const ast = [a, [a[0] + 0.05 + 0.04 * z(3), a[1] - 0.07], [a[0] + 0.08 + 0.05 * z(4), a[1] - 0.15]];
   return { staerke, strahl, ast, nr };

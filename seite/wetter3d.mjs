@@ -82,7 +82,7 @@ void main(){
   c += uSonneFarbe * (exp(-d * d) * (0.3 + 1.6 * (1.0 - t.a)) + 2.2 * exp(-d * d * 9.0)) * t.a;
   c += uBlitz * t.a * (0.5 + 0.5 * vT.y);
   // Mond: die Sichel hell, der Rest der Scheibe kühler (wie die Probe)
-  if (uSichel.z > 0.0) c *= mix(vec3(0.78, 0.82, 0.96), vec3(1.0), smoothstep(uSichel.z + 0.025, uSichel.z - 0.025, length(vT - uSichel.xy)));
+  if (uSichel.z > 0.0) c *= mix(vec3(0.8, 0.83, 0.92), vec3(1.0), smoothstep(uSichel.z + 0.025, uSichel.z - 0.025, length(vT - uSichel.xy)));
   c = min(grau(c), vec3(t.a));
   gl_FragColor = vec4(c * m, t.a * m);
 }`;
@@ -328,8 +328,8 @@ export function erzeuge(a) {
     nimm('blitz', (k) => {
       if (!bl || !bl.strahl) return k;
       const d = bl.staerke;
-      k = band(daten, k, bl.strahl, 0.2, 0.03, BLITZ_FARBE, d);
-      return band(daten, k, bl.ast, 0.2, 0.02, BLITZ_FARBE, d * 0.7);
+      k = band(daten, k, bl.strahl, 0.2, 0.045, BLITZ_FARBE, d);
+      return band(daten, k, bl.ast, 0.2, 0.03, BLITZ_FARBE, d * 0.7);
     });
     const addieren = () => gl.blendFunc(gl.ONE, gl.ONE);
     const ueber = () => gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);

@@ -2248,7 +2248,7 @@ const TAGE = { X: 40, B: 1200, Y: 534, MIN: 5 };
 // groß in der Mitte (WEM.FLAECHE.ohne), Temperatur und Wort mittig darunter, die Werte wie bisher. Nichts davon liegt über der
 // bewegten Szene. Die Szene wächst aus dem Wettersymbol im Kopf (wie bisher der Ring). Rückfall ohne WebGL, ohne bekannte Lage, bis
 // die Bilder da sind, bei einem Ladefehler oder bei verlorenem Kontext: der Ring mit Symbol und Temperatur genau wie bisher.
-const WE_ZAHL = { mit: { cx: 192, y: 280, gr: 58, breite: 336, passe: 200, wort: 24 }, ohne: { cx: 640, y: 426, gr: 84, breite: 600, passe: 300, wort: 30 } };
+const WE_ZAHL = { mit: { cx: 190, y: 280, gr: 58, breite: 332, wort: 24 }, ohne: { cx: 640, y: 426, gr: 84, breite: 600, wort: 30 } };
 const WE_START = 58; // Breite der Szene beim Start (etwa das Symbol im Kopf)
 // Grundlinie der Schrift (Outfit) über der Unterkante der Zeile, je Schriftgröße: Zahl (Zeilenhöhe 1) und Wort (Zeilenhöhe 1,1)
 const WE_GRUND = { zahl: 0.138, wort: 0.18 };
@@ -2275,7 +2275,7 @@ function wetterSzene(o, m, kw, L, RL, hoch, mit) {
       return;
     }
     const Z = WE_ZAHL[art];
-    const b = wert(o, hk, Z.cx, Z.y, m.werte.haupt, { gr: Z.gr, ausr: 'mitte', breite: Z.breite, fett: 800, schluessel: 'haupt', passe: Z.passe });
+    const b = wert(o, hk, Z.cx, Z.y, m.werte.haupt, { gr: Z.gr, ausr: 'mitte', breite: Z.breite, fett: 800, schluessel: 'haupt', passe: 200 * Z.gr / 58 });
     b.classList.add('d-zeile', mit ? 'links' : 'mittig');
     const name = o.felder.haupt.name;
     if (name) { name.style.fontSize = `${Z.wort}px`; name.style.marginBottom = `${(WE_GRUND.zahl * Z.gr - WE_GRUND.wort * Z.wort).toFixed(1)}px`; }
