@@ -12,6 +12,7 @@ const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3
 const STAND = { t: 1234567, ringe: [] };
 const WEBP = ['anlage', 'anlage_aus', 'luefter'];
 const GEBACKEN = ['wp', 'wallbox', 'netz', 'pv', 'haus', 'speicher'];
+const WETTER = ['wolke0', 'wolke1', 'wolke2', 'wolke3', 'wolke4', 'wolke5', 'mond'];
 
 let s;
 let tickWert;
@@ -116,6 +117,17 @@ test.before(async () => {
     fs.writeFileSync(path.join(SEITE, 'bild', n, 'schatten.webp'), Buffer.from([1]));
   });
   fs.writeFileSync(path.join(SEITE, 'bild', 'ao.bin'), Buffer.from([9]));
+  // Wetter in 3D: sechs Wolkenbilder und die Mondsichel, dazu Fremdes im selben Ordner und daneben, und die beiden Module
+  fs.mkdirSync(path.join(SEITE, 'bild', 'wetter'), { recursive: true });
+  WETTER.forEach((n, i) => fs.writeFileSync(path.join(SEITE, 'bild', 'wetter', `${n}.webp`), Buffer.from([0x52, 0x49, 0x46, 0x46, 40 + i])));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'wetter', 'wolke6.webp'), Buffer.from([1]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'wetter', 'wolke0.png'), Buffer.from([1]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'wetter', 'sonne.webp'), Buffer.from([1]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'wolke0.webp'), Buffer.from([2]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'mond.webp'), Buffer.from([2]));
+  fs.writeFileSync(path.join(SEITE, 'wetter3d.mjs'), 'export const we = 1;');
+  fs.writeFileSync(path.join(SEITE, 'wetter3dmodell.mjs'), 'export const wm = 1;');
+  fs.writeFileSync(path.join(SEITE, 'wetter3dprobe.mjs'), 'export const p = 1;');
   fs.mkdirSync(path.join(SEITE, 'ton'), { recursive: true });
   fs.writeFileSync(path.join(SEITE, 'ton', 'muell.mp3'), Buffer.from([0xff, 0xfb, 1, 2]));
   fs.writeFileSync(path.join(SEITE, 'ton', 'fremd.mp3'), Buffer.from([0xff, 0xfb, 3]));
@@ -413,6 +425,31 @@ test('Bild: Eisblock der Raumzeile – genau ein fester Weg /bild/eis.webp, imag
   assert.equal(k.status, 200); assert.equal(k.roh.length, 0);
   for (const p of ['/bild/eis.png', '/bild/EIS.webp', '/bild/eis.webp/x', '/bild/eis', '/bild/eis.webp%00', '/bild//eis.webp', '/bild/wp/eis.webp', '/bild/../eis.webp', '/bild/%2e%2e/bild/eis.webp']) {
     assert.equal((await get(p)).status, 404, p);
+  }
+});
+
+test('Wetter in 3D: genau die sechs Wolkenbilder und die Mondsichel unter /bild/wetter/ (image/webp) und die beiden Module, sonst nichts', async () => {
+  for (const [i, n] of WETTER.entries()) {
+    const r = await get(`/bild/wetter/${n}.webp`);
+    assert.equal(r.status, 200, n);
+    assert.equal(r.kopf['content-type'], 'image/webp');
+    assert.equal(r.kopf['cache-control'], 'no-cache');
+    assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+    assert.deepEqual([...r.roh], [0x52, 0x49, 0x46, 0x46, 40 + i]);
+    const k = await anfrage('HEAD', `/bild/wetter/${n}.webp`);
+    assert.equal(k.status, 200); assert.equal(k.roh.length, 0);
+  }
+  for (const p of ['/bild/wetter/wolke6.webp', '/bild/wetter/wolke0.png', '/bild/wetter/sonne.webp', '/bild/wolke0.webp', '/bild/mond.webp', '/bild/wetter/WOLKE0.webp',
+    '/bild/wetter/wolke0.webp/x', '/bild/wetter//wolke0.webp', '/bild/wetter/wolke0.webp%00', '/bild/wetter/../wetter/mond.webp', '/bild/wetter/%2e%2e/wetter/mond.webp',
+    '/bild/wetter/wolke0', '/bild/wetter/', '/bild/wetter', '/bild/wp/wolke0.webp', '/bild/wetter/../wp/anlage.webp', '/wetter/mond.webp', '/wetter3dprobe.mjs',
+    '/bild/wetter/wetter3d.mjs', '/WETTER3D.mjs']) {
+    assert.equal((await get(p)).status, 404, p);
+  }
+  for (const [p, t] of [['/wetter3d.mjs', 'export const we = 1;'], ['/wetter3dmodell.mjs', 'export const wm = 1;']]) {
+    const m = await get(p);
+    assert.equal(m.status, 200, p);
+    assert.equal(m.kopf['content-type'], 'text/javascript; charset=utf-8');
+    assert.equal(m.text, t);
   }
 });
 

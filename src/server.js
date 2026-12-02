@@ -32,7 +32,7 @@ const TYPEN = {
 const FESTE = new Set(['stil.css', 'modell.mjs', 'bewegung.mjs', 'stern.mjs', 'daten.mjs', 'detail.mjs', 'detailmodell.mjs', 'schaltmodell.mjs',
   'detailzusatz.mjs', 'raeumemodell.mjs', 'abfallmodell.mjs', 'abfallkopf.mjs', 'ringtext.mjs', 'wallboxmodell.mjs', 'pvmodell.mjs', 'folge.mjs',
   'klingel.mjs', 'klingelmodell.mjs', 'wp3d.mjs', 'wp3dmodell.mjs', 'wb3d.mjs', 'wb3dmodell.mjs', 'netz3d.mjs', 'netz3dmodell.mjs', 'pv3d.mjs', 'pv3dmodell.mjs',
-  'haus3d.mjs', 'haus3dmodell.mjs', 'speicher3d.mjs', 'speicher3dmodell.mjs', 'stern3d.mjs', 'stern3dmodell.mjs']);
+  'haus3d.mjs', 'haus3dmodell.mjs', 'speicher3d.mjs', 'speicher3dmodell.mjs', 'stern3d.mjs', 'stern3dmodell.mjs', 'wetter3d.mjs', 'wetter3dmodell.mjs']);
 const SCHRIFT = /^\/schrift\/([A-Za-z0-9_-]{1,60})\.woff2$/;
 const BILD = /^\/bild\/([a-z0-9-]{1,40})\.png$/;
 const BILDER = new Set(['model3', 'modely']); // mitgelieferte Bilder in seite/bild
@@ -50,6 +50,8 @@ const GEBACKEN = new Map([
   ...['wp', 'wallbox', 'netz', 'pv', 'haus', 'speicher'].map((n) => [`/bild/${n}/ao.bin`, { ordner: n, datei: 'ao.bin', typ: 'application/octet-stream' }]),
   ...['wallbox', 'netz', 'pv', 'haus', 'speicher'].map((n) => [`/bild/${n}/schatten.png`, { ordner: n, datei: 'schatten.png', typ: 'image/png' }]),
 ]);
+// Wetter in 3D: genau die gebackenen Wolkenbilder und die Mondsichel in seite/bild/wetter, fester Weg je Datei
+const WETTER_BILDER = new Map(['wolke0', 'wolke1', 'wolke2', 'wolke3', 'wolke4', 'wolke5', 'mond'].map((n) => [`/bild/wetter/${n}.webp`, `${n}.webp`]));
 const TON = /^\/ton\/([a-z0-9-]{1,40})\.mp3$/;
 const TOENE = new Set(['muell']); // mitgelieferte Töne in seite/ton
 const VORLAGE = /^\/vorlage\/([a-z0-9_]{1,40})\.json$/;
@@ -241,6 +243,9 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, klinge
     if (GEBACKEN.has(weg)) {
       const g = GEBACKEN.get(weg);
       return datei(req, res, path.join(seitenOrdner, 'bild', g.ordner, g.datei), g.typ, { 'Cache-Control': 'no-cache' });
+    }
+    if (WETTER_BILDER.has(weg)) {
+      return datei(req, res, path.join(seitenOrdner, 'bild', 'wetter', WETTER_BILDER.get(weg)), 'image/webp', { 'Cache-Control': 'no-cache' });
     }
     if (weg === '/bild/eis.webp') { // Eisblock hinter einem eingefrorenen Raum der Übersicht
       return datei(req, res, path.join(seitenOrdner, 'bild', 'eis.webp'), 'image/webp', { 'Cache-Control': 'no-cache' });
