@@ -10,6 +10,7 @@ const path = require('node:path');
 const J = JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', 'netz_modell.json'), 'utf8')); // unverändert aus paket3d/modell.json
 const BIN = fs.readFileSync(path.join(__dirname, '..', 'seite', 'bild', 'netz', 'modell.bin'));
 const R = () => import('../seite/netz3dmodell.mjs');
+const { pruefeGebacken, pruefeDaten } = require('./hilfen_3d.js');
 const lies = (n) => fs.readFileSync(path.join(__dirname, '..', 'seite', n), 'utf8');
 const vorlage = (n) => JSON.parse(fs.readFileSync(path.join(__dirname, 'vorlagen', `${n}.json`), 'utf8'));
 const ohneKommentare = (t) => t.replace(/\/\/[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
@@ -493,4 +494,30 @@ test('Lage: Szene und Zahlen der linken Spalte überdecken sich nicht und bleibe
   assert.ok(Z.ohne.haupt[0] + 150 <= links, 'Leistung links der Szene');
   assert.deepEqual(Z.ohne.phasen, [640, 660], 'Phasenströme wie bisher');
   assert.equal(K.mit.x, FLAECHE.x); assert.equal(K.mit.q, 1);
+});
+
+// ---------- Gebackenes Licht (ao.bin je Ecke, Schattenbild der Scheibe)
+test('Gebackenes Licht: ao.bin hat je Ecke der modell.bin ein Byte (Scheibe frei), Schattenbild der Scheibe 512 × 512 Graustufen, Lage wie ao.json; Stärken in Grenzen', async () => {
+  const { MODELL: M, SCHATTEN: S } = await R();
+  pruefeDaten({ name: 'netz', M, S });
+  const N = await import('../seite/netz3d.mjs');
+  assert.ok(N.AO_K > 0.2 && N.AO_K < 0.8 && N.SCHATTEN_K > 0.1 && N.SCHATTEN_K < 0.8 && N.SCHATTEN_AB >= 0.8 && N.SCHATTEN_AB < 1);
+});
+
+test('Gebackenes Licht: mit ao.bin und Schattenbild gezeichnet (Rotor und Schein richtig), ohne eines davon wie bisher (3D bleibt, nie der Ring)', async () => {
+  await pruefeGebacken({ datei: 'netz3d.mjs', name: 'netz', extra: { szene: { fluss: 'bezug', preisstufe: 1 } }, mitSchatten: true, erwartet: (ao) => [ao] });
+});
+
+test('Quelltext: gebackenes Licht des Netzes – Verdeckung vor dem Leuchten, nicht auf Stahl und Gas; Scheibe aus dem Schattenbild, sonst die Kästen; Standbild wartet', () => {
+  const w = ohneKommentare(lies('netz3d.mjs'));
+  assert.deepEqual([J.stoffe.indexOf('stahl'), J.stoffe.indexOf('gas')], [5, 6]);
+  assert.match(w, /if \(uGebacken > 0\.5 && s != 5 && s != 6\) c \*= mix\(\$\{AO_K\.toFixed\(3\)\}, 1\.0, vA\);\n  c = mix\(c, em \* \(0\.8 \+ 0\.2 \* nv\), emA\);/);
+  assert.match(w, /if \(uGebacken > 0\.5\) c \*= mix\(\$\{SCHATTEN_K\.toFixed\(3\)\}, 1\.0, smoothstep\(\$\{SCHATTEN_AB\.toFixed\(3\)\}, 1\.0, texture2D\(uSchatten, vec2\(\(vP\.x - /);
+  assert.match(w, /else \{\s*float d = min\(min\(kasten\(vP\.xy, vec2\(0\.45, 0\.14\)/);
+  assert.match(w, /const GB = gebacken\('netz', R\.MODELL\.bytes \/ R\.MODELL\.bytesJeEcke, true\);/);
+  assert.match(w, /Promise\.all\(\[ladeModell\(\), GB\.lade\(win\)\]\)\.then\(\(\[b, g\]\) => starte\(b, g\), \(\) => ende\(\)\);/);
+  assert.match(w, /GB\.sofort\(doc, a\.box, /);
+  const stelle = w.slice(w.indexOf('stelle(t) {'), w.indexOf('ende() { ende(); }'));
+  assert.match(stelle, /if \(tot \|\| !aktiv \|\| !a\.standbild\) return;\s*if \(!bereit\) \{ spaeter = t; return; \}/);
+  assert.doesNotMatch(w, /generateMipmap/);
 });
