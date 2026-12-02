@@ -18,10 +18,10 @@ export const RAHMEN = Object.freeze({ x: -10, y: 34, b: 784, h: 859 });
 export const LISTE = Object.freeze({ X0: 884, X1: 1240, Y0: 232, ZH: 56, BALKEN: 132, UNTEN: 790 });
 // Umschalter im Kopf rechts neben dem Titel: Tippfläche je 96 × 56
 export const UMSCHALTER = Object.freeze([
-  Object.freeze({ seite: 'felder', text: 'Felder', x: 152, y: 14, b: 96, h: 56 }),
-  Object.freeze({ seite: 'verlauf', text: 'Verlauf', x: 262, y: 14, b: 104, h: 56 }),
+  Object.freeze({ seite: 'verlauf', text: 'Verlauf', x: 152, y: 14, b: 104, h: 56 }),
+  Object.freeze({ seite: 'felder', text: 'Felder', x: 270, y: 14, b: 96, h: 56 }),
 ]);
-export const SEITEN = ['felder', 'verlauf'];
+export const SEITEN = ['verlauf', 'felder'];
 // „an“ erst ab 5 W: ein Wechsel zwischen 0 und wenigen Watt (Rauschen der Wechselrichter bei Dämmerung) baut die Seite nicht neu
 export const AN_AB_W = 5;
 
@@ -32,8 +32,9 @@ const f3 = (x) => x.toFixed(3);
 // Stärke 0 … 1 aus dem Anteil an der Nennleistung: ab 60 % voll, Winterwerte sollen sich sichtbar unterscheiden
 export const staerke = (anteil) => (istZahl(anteil) ? Math.pow(Math.min(1, Math.max(0, anteil / 0.6)), 0.75) : 0);
 
-// Seiten der Ansicht: „Felder“ (zuerst) nur, wenn die Zeichnung mindestens ein Teil hat, sonst nur „Verlauf“
-export const seiten = (felder) => (istObjekt(felder) && istObjekt(felder.zeichnung) && anzahl(felder.zeichnung.teile) > 0 ? ['felder', 'verlauf'] : ['verlauf']);
+// Seiten der Ansicht: „Verlauf“ zuerst (Nutzer 02.12.2026: „Verlauf als hautpseite und Felder als zweiten tab“), „Felder“ dahinter nur,
+// wenn die Zeichnung mindestens ein Teil hat
+export const seiten = (felder) => (istObjekt(felder) && istObjekt(felder.zeichnung) && anzahl(felder.zeichnung.teile) > 0 ? ['verlauf', 'felder'] : ['verlauf']);
 // Gewünschte Seite (beim Öffnen aus ?zeige=pv:verlauf) → gültige Seite
 export function startSeite(felder, wunsch) {
   const l = seiten(felder);

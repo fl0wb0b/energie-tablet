@@ -626,7 +626,7 @@ export function bewege(T, stufe) {
       });
     }
   }
-  const nabeR = voll ? rund(9 + 0.9 * Math.sin(T * 2.6)) : 9;
+  const nabeR = 9; // die Nabe pulsiert nicht (Nutzer 02.12.2026: „knoten bitte nicht animieren“); nur das Einblenden beim Laden bleibt
   const nabeDeck = voll ? rund(grenz(T / 0.4, 0, 1)) : 1;
   setze(S.nabe, 'r', nabeR);
   setze(S.nabe, 'opacity', nabeDeck);

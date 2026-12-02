@@ -174,18 +174,18 @@ test('Form: gleiche Form bei neuen Zahlen (nur Texte und Deckkräfte), neue Form
   assert.equal(form(null), 'ohne');
 });
 
-test('Seiten: mit Feldern „Felder“ zuerst, dann „Verlauf“; ohne nur „Verlauf“; Wischen', async () => {
+test('Seiten: „Verlauf“ zuerst, mit Feldern dahinter „Felder“; ohne nur „Verlauf“; Wischen', async () => {
   const { seiten, startSeite, nachbar, UMSCHALTER } = await M();
   const f = felder('tag');
-  assert.deepEqual(seiten(f), ['felder', 'verlauf']);
+  assert.deepEqual(seiten(f), ['verlauf', 'felder']);
   assert.deepEqual(seiten(null), ['verlauf']);
-  assert.equal(startSeite(f, undefined), 'felder');
-  assert.equal(startSeite(f, 'verlauf'), 'verlauf');
+  assert.equal(startSeite(f, undefined), 'verlauf');
+  assert.equal(startSeite(f, 'felder'), 'felder');
   assert.equal(startSeite(null, 'felder'), 'verlauf');
-  assert.equal(nachbar(f, 'felder', -100), 'verlauf');
-  assert.equal(nachbar(f, 'verlauf', 100), 'felder');
-  assert.equal(nachbar(f, 'verlauf', -100), null);
-  assert.equal(nachbar(f, 'felder', 100), null);
+  assert.equal(nachbar(f, 'verlauf', -100), 'felder');
+  assert.equal(nachbar(f, 'felder', 100), 'verlauf');
+  assert.equal(nachbar(f, 'felder', -100), null);
+  assert.equal(nachbar(f, 'verlauf', 100), null);
   assert.equal(nachbar(null, 'verlauf', 100), null);
   // Tippflächen mindestens 80 × 56 in der Entwurfsfläche, rechts neben dem Titel, vor dem Datum (x 490)
   for (const u of UMSCHALTER) assert.ok(u.b >= 80 && u.h >= 56 && u.x >= 140 && u.x + u.b < 490);
@@ -239,11 +239,11 @@ test('an erst ab 5 W: ein Wechsel zwischen 0 und wenigen Watt baut die Seite nic
 test('Seiten: „Felder“ nur mit einer Zeichnung, die mindestens ein Teil hat', async () => {
   const { seiten, startSeite, nachbar } = await M();
   const f = felder('tag');
-  assert.deepEqual(seiten(f), ['felder', 'verlauf']);
+  assert.deepEqual(seiten(f), ['verlauf', 'felder']);
   for (const ohne of [{ werte: [] }, { werte: [], zeichnung: null }, { werte: [], zeichnung: {} }, { werte: [], zeichnung: { teile: [] } }, { werte: [], zeichnung: { teile: 'x' } }]) {
     assert.deepEqual(seiten(ohne), ['verlauf'], JSON.stringify(ohne));
     assert.equal(startSeite(ohne, 'felder'), 'verlauf');
     assert.equal(nachbar(ohne, 'verlauf', 100), null);
   }
-  assert.deepEqual(seiten({ werte: [], zeichnung: { teile: [{ feld: 1 }] } }), ['felder', 'verlauf']);
+  assert.deepEqual(seiten({ werte: [], zeichnung: { teile: [{ feld: 1 }] } }), ['verlauf', 'felder']);
 });
