@@ -207,6 +207,9 @@ function starte({ E, stand, tick, seitenOrdner, schalte, wallbox, geraet, klinge
     if (WP_BILDER.has(weg)) {
       return datei(req, res, path.join(seitenOrdner, 'bild', 'wp', WP_BILDER.get(weg)), 'image/webp', { 'Cache-Control': 'no-cache' });
     }
+    if (weg === '/bild/eis.webp') { // Eisblock hinter einem eingefrorenen Raum der Übersicht
+      return datei(req, res, path.join(seitenOrdner, 'bild', 'eis.webp'), 'image/webp', { 'Cache-Control': 'no-cache' });
+    }
     const tm = TON.exec(weg);
     if (tm && TOENE.has(tm[1])) {
       return datei(req, res, path.join(seitenOrdner, 'ton', `${tm[1]}.mp3`), 'audio/mpeg', { 'Cache-Control': 'no-cache' });

@@ -188,7 +188,7 @@ export function baue(stand) {
     autos: (Array.isArray(s.autos) ? s.autos : []).map((a) => baueAuto(a, s.t)),
     temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).map((t) => {
       const c = t && istZahl(t.c) ? t.c : null;
-      return { name: String((t && t.name) || ''), text: c === null ? STRICH : zahl(c, 1), alt: c === null || !!(t && t.alt) };
+      return { name: String((t && t.name) || ''), text: c === null ? STRICH : zahl(c, 1), alt: c === null || !!(t && t.alt), eis: !!(t && t.eis === true) };
     }),
     wetter: wetter(s.wetter),
     abfall: abfallHinweis(s.abfall), // nächster Abholtermin im Kopf links oder null
@@ -250,7 +250,7 @@ function ohneWerte(stand, meldung) {
     ringe,
     autos: (Array.isArray(s.autos) ? s.autos : []).filter(istObjekt).map((a) => ({ name: a.name, bild: a.bild, soc: null, km: null, laedt: false })),
     plan: null,
-    temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).filter(istObjekt).map((t) => ({ name: t.name, c: null, alt: true })),
+    temperaturen: (Array.isArray(s.temperaturen) ? s.temperaturen : []).filter(istObjekt).map((t) => ({ name: t.name, c: null, alt: true, eis: false })),
     wetter: null,
     preis_ct: null,
     bewegung: s.bewegung || null,

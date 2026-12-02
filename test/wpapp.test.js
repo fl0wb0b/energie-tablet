@@ -29,9 +29,9 @@ test('lese: Antwort unter daten, Unsinn ergibt null', () => {
 test('lese: Raum fehlt in der Antwort oder ema keine Zahl', () => {
   const o = { ...wp, raeume: wp.raeume.filter((r) => r.id !== 'schlaf') };
   const s = T(o, E, JETZT).find((x) => x.name === 'Schlafen');
-  assert.deepEqual(s, { name: 'Schlafen', c: null, alt: true });
+  assert.deepEqual(s, { name: 'Schlafen', c: null, alt: true, eis: false });
   const o2 = { ...wp, raeume: wp.raeume.map((r) => (r.id === 'wohn' ? { ...r, ema: '24' } : r)) };
-  assert.deepEqual(T(o2, E, JETZT).find((x) => x.name === 'Wohnen'), { name: 'Wohnen', c: null, alt: true });
+  assert.deepEqual(T(o2, E, JETZT).find((x) => x.name === 'Wohnen'), { name: 'Wohnen', c: null, alt: true, eis: false });
 });
 
 test('lese: Außentemperatur fehlt oder ist keine Zahl (nur im Wetter, die Raumliste bleibt)', () => {

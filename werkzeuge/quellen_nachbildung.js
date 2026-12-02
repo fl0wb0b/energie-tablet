@@ -4,6 +4,7 @@
 // und unter /abfall.ics den erdachten Abfallkalender (abfall_beispiel.ics; für lokale Läufe
 // ABFALL_ADRESSE=http://127.0.0.1:<port>/abfall.ics, nur mit VORLAGEN=1).
 // Die WP-App antwortet unter /api/v1/zustand mit wpapp.json samt der erdachten Anlage und Maschine aus wpapp_anlage.json (Zeiten = jetzt)
+// (mit starteHttp(port, { wpapp: 'wpapp_eis.json' }) die Vorlage mit dem Feld lueften je Raum)
 // und unter /api/v1/tage mit den erdachten Tageswerten aus wpapp_tage.json (Tag = heute).
 // Mit <mqtt-port> läuft dazu ein kleiner MQTT-Broker (nur für Proben und Tests; er sendet als Server PUBLISH):
 // er spielt test/vorlagen/evcc_mqtt.json, wp_mqtt.json (Wärmepumpe, erdacht) und venus_mqtt.json (Zellspannungen der
@@ -72,8 +73,8 @@ function aufHeute(text) {
 }
 
 // WP-App: Zustand mit Anlage und Maschine (Zeiten jetzt), Tageswerte des heutigen Tages
-function wpappZustand() {
-  const z = JSON.parse(fs.readFileSync(path.join(V, 'wpapp.json'), 'utf8'));
+function wpappZustand(vorlage = 'wpapp.json') {
+  const z = JSON.parse(fs.readFileSync(path.join(V, vorlage), 'utf8'));
   const { anlage, maschine } = JSON.parse(fs.readFileSync(path.join(V, 'wpapp_anlage.json'), 'utf8'));
   const t = Date.now() - 20000;
   for (const k of Object.keys(anlage)) anlage[k].t = t;
@@ -95,7 +96,7 @@ function evccLage() {
 // Themen für den Broker aus der Lage (gespeichert, wie evcc)
 const evccThemen = (lage) => Object.entries(lage).flatMap(([n, x]) => Object.entries(x).map(([k, v]) => ({ topic: `evcc/loadpoints/${n}/${k}`, payload: String(v), retain: true })));
 
-function starteHttp(port, { evcc = false, beiBefehl } = {}) {
+function starteHttp(port, { evcc = false, beiBefehl, wpapp = 'wpapp.json' } = {}) {
   const lage = evcc ? evccLage() : null;
   const befehle = [];
   const srv = http.createServer((req, res) => {
@@ -123,7 +124,7 @@ function starteHttp(port, { evcc = false, beiBefehl } = {}) {
     }
     if (weg === '/api/v1/zustand' || weg === '/api/v1/tage') {
       res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
-      return res.end(weg === '/api/v1/zustand' ? wpappZustand() : wpappTage());
+      return res.end(weg === '/api/v1/zustand' ? wpappZustand(wpapp) : wpappTage());
     }
     if (weg === '/abfall.ics') {
       res.writeHead(200, { 'Content-Type': 'text/calendar; charset=utf-8' });

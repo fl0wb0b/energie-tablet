@@ -729,15 +729,32 @@ function zeichnePlan(m) {
   } catch { /* ohne Messung bleibt er unverändert */ }
 }
 
+// Eingefrorener Raum (Ansage „zu lange gelüftet“): hinter Zahl und Name liegt der Eisblock (eis.webp, 352 × 352, der Block
+// selbst 79 % der Bildbreite). Bis vier Räume 117,5 breit; bei mehr Räumen so klein, dass der Block höchstens 94 % der Zelle belegt.
+// Die Oberkante des Bildes bleibt bei y 698,9. Zahl und Name sind weiß bzw. eisblau und 9 bzw. 2 px tiefer, auch bei alten Werten.
+export const EIS = { y: 698.9, b: 117.5, block: 0.79, anteil: 0.94, zahl: '#ffffff', grad: '#e2f3ff', name: '#e2f3ff', dyZahl: 9, dyName: 2 };
+export function eisMass(n, zelle = PW / n) {
+  const b = Math.min(EIS.b, (EIS.anteil * zelle) / EIS.block);
+  return { b, y: EIS.y };
+}
+
 function zeichneTemperaturen(m) {
   const g = S.temp;
   leere(g);
   const n = m.temperaturen.length;
+  const mitte = (i) => X0 + i * (PW / n) + PW / n / 2;
+  // erst alle Eisblöcke, dann alle Texte: nichts Fremdes liegt über einem Text
   m.temperaturen.forEach((z, i) => {
-    const x = X0 + i * (PW / n) + PW / n / 2;
-    const t = el('text', { x, y: 743, 'text-anchor': 'middle', 'font-size': 27, 'font-weight': 700, fill: z.alt ? GRAU : WEISS }, g);
+    if (!z.eis) return;
+    const e = eisMass(n);
+    el('image', { href: '/bild/eis.webp', x: mitte(i) - e.b / 2, y: e.y, width: e.b, height: e.b, preserveAspectRatio: 'xMidYMid meet' }, g);
+  });
+  m.temperaturen.forEach((z, i) => {
+    const x = mitte(i);
+    const eis = z.eis === true;
+    const t = el('text', { x, y: eis ? 743 + EIS.dyZahl : 743, 'text-anchor': 'middle', 'font-size': 27, 'font-weight': 700, fill: eis ? EIS.zahl : z.alt ? GRAU : WEISS }, g);
     el('tspan', {}, t).textContent = z.text;
-    if (z.text !== '–') el('tspan', { 'font-size': 20, 'font-weight': 400, fill: GRAU, dx: 1 }, t).textContent = '°';
-    txt(x, 770, z.name, { 'text-anchor': 'middle', 'font-size': 15, fill: GRAU }, g);
+    if (z.text !== '–') el('tspan', { 'font-size': 20, 'font-weight': 400, fill: eis ? EIS.grad : GRAU, dx: 1 }, t).textContent = '°';
+    txt(x, eis ? 770 + EIS.dyName : 770, z.name, { 'text-anchor': 'middle', 'font-size': 15, fill: eis ? EIS.name : GRAU }, g);
   });
 }

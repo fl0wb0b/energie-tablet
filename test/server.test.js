@@ -52,6 +52,8 @@ test.before(async () => {
   fs.writeFileSync(path.join(SEITE, 'bild', 'fremd.png'), PNG);
   // Anlagenbild der Wärmepumpe: drei feste Dateien, dazu Fremdes im selben Ordner und daneben
   fs.mkdirSync(path.join(SEITE, 'bild', 'wp'), { recursive: true });
+  fs.writeFileSync(path.join(SEITE, 'bild', 'eis.webp'), Buffer.from([0x52, 0x49, 0x46, 0x46, 9]));
+  fs.writeFileSync(path.join(SEITE, 'bild', 'eis.png'), Buffer.from([1]));
   WEBP.forEach((n, i) => fs.writeFileSync(path.join(SEITE, 'bild', 'wp', `${n}.webp`), Buffer.from([0x52, 0x49, 0x46, 0x46, i])));
   fs.writeFileSync(path.join(SEITE, 'bild', 'wp', 'fremd.webp'), Buffer.from([1]));
   fs.writeFileSync(path.join(SEITE, 'bild', 'wp', 'anlage.json'), '{}');
@@ -179,6 +181,20 @@ test('Bild: Anlagenbild der Wärmepumpe – genau drei WebP-Dateien unter festen
   }
   for (const p of ['/bild/wp/fremd.webp', '/bild/wp/anlage.json', '/bild/anlage.webp', '/bild/wp/anlage.png', '/bild/wp/ANLAGE.webp', '/bild/wp/anlage.webp/x',
     '/bild/wp/../model3.png', '/bild/wp/%2e%2e/model3.png', '/bild/wp/', '/bild/wp', '/bild/wp/anlage', '/bild/wp//anlage.webp', '/bild/wp/anlage.webp%00']) {
+    assert.equal((await get(p)).status, 404, p);
+  }
+});
+
+test('Bild: Eisblock der Raumzeile – genau ein fester Weg /bild/eis.webp, image/webp, sonst nichts', async () => {
+  const r = await get('/bild/eis.webp');
+  assert.equal(r.status, 200);
+  assert.equal(r.kopf['content-type'], 'image/webp');
+  assert.equal(r.kopf['cache-control'], 'no-cache');
+  assert.equal(r.kopf['x-content-type-options'], 'nosniff');
+  assert.deepEqual([...r.roh], [0x52, 0x49, 0x46, 0x46, 9]);
+  const k = await anfrage('HEAD', '/bild/eis.webp');
+  assert.equal(k.status, 200); assert.equal(k.roh.length, 0);
+  for (const p of ['/bild/eis.png', '/bild/EIS.webp', '/bild/eis.webp/x', '/bild/eis', '/bild/eis.webp%00', '/bild//eis.webp', '/bild/wp/eis.webp', '/bild/../eis.webp', '/bild/%2e%2e/bild/eis.webp']) {
     assert.equal((await get(p)).status, 404, p);
   }
 });

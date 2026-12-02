@@ -15,7 +15,15 @@ function eintrag(wetter, name, jetztMs) {
   return { wert, alt };
 }
 
-// Rückgabe {temperaturen: [{name, c, alt}], wetter: {temp, wolken, alt} | null,
+// Raum eingefroren: die Ansage „zu lange gelüftet“ lief (lueften ist ein Objekt, aktiv genau true, mindestens eine Ansage).
+// Fehlt das Feld oder ist es null (Ansage-Dienst aus, ältere WP-App), ist der Raum nicht eingefroren. Die Frische des
+// Zustands prüft der Aufrufer: lese() wird nur bei frischem Zustand der WP-App gerufen (stand.js).
+function eingefroren(r) {
+  const l = istObjekt(r) ? r.lueften : null;
+  return istObjekt(l) && l.aktiv === true && Number.isInteger(l.ansagen) && l.ansagen >= 1;
+}
+
+// Rückgabe {temperaturen: [{name, c, alt, eis}], wetter: {temp, wolken, alt} | null,
 //   jetzt: {temp, wolken, rh, wind, taupunkt, alt} | null} oder null (jetzt: für die Wetter-Ansicht)
 function lese(antwort, E, jetztMs) {
   let a = antwort;
@@ -31,8 +39,8 @@ function lese(antwort, E, jetztMs) {
   for (const id of Object.keys(kurz)) {
     const r = roh.find((x) => x.id === id);
     const ema = r ? zahl(r.ema) : null;
-    if (ema === null) liste.push({ name: kurz[id], c: null, alt: true });
-    else liste.push({ name: kurz[id], c: Math.round(ema * 10) / 10, alt: r.frisch === false });
+    if (ema === null) liste.push({ name: kurz[id], c: null, alt: true, eis: eingefroren(r) });
+    else liste.push({ name: kurz[id], c: Math.round(ema * 10) / 10, alt: r.frisch === false, eis: eingefroren(r) });
   }
 
   // Wetter: alt, sobald einer der vorhandenen Werte alt ist (gleiche Grenze wie die Außentemperatur)
@@ -51,4 +59,4 @@ function lese(antwort, E, jetztMs) {
   return { temperaturen: liste, wetter, jetzt };
 }
 
-module.exports = { lese };
+module.exports = { lese, eingefroren };

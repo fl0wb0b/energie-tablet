@@ -121,7 +121,7 @@ function baue({ roh, zeiten, jetzt, E, zaehler }) {
   let temperaturen = wpLesen ? wpLesen.temperaturen : null;
   if (!temperaturen) {
     temperaturen = [];
-    for (const id of Object.keys((E && E.raeume) || {})) temperaturen.push({ name: E.raeume[id], c: null, alt: true });
+    for (const id of Object.keys((E && E.raeume) || {})) temperaturen.push({ name: E.raeume[id], c: null, alt: true, eis: false });
   }
 
   // Autos: Rangfolge TeslaBtle (frisch), evcc (angesteckt), TeslaBtle (alt), nichts.
