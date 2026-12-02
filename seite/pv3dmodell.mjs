@@ -255,7 +255,7 @@ export function kabelPunkt(nr, u) {
 // Lichtstücke: drei je Kabel gleichmäßig verteilt; eine Kabellänge in zustand().dauer s (je Kabel, unabhängig von seiner Länge).
 // Die Phase (0–1) wird in pv3d.mjs laufend aufsummiert (eine neue Stärke ändert nur das Tempo, ohne Sprung). Mitten bei u = phase + n/3.
 export const STUECKE = 3;
-export const STUECK_M = 0.09; // Länge eines Stücks in Metern (auf kurzen und langen Kabeln gleich)
+export const STUECK_M = 0.13; // Länge eines Stücks in Metern (auf kurzen und langen Kabeln gleich)
 export const stueckLaenge = (nr) => Math.min(0.3, STUECK_M / KABEL_LAENGE[nr]); // in Teilen der Kabellänge
 export const stueckPhase = (T, dauer) => ((T / dauer) % 1 + 1) % 1;
 export function stueckMitten(phase) {

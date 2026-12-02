@@ -80,8 +80,7 @@ void main(){
   vec3 alb = vec3(0.05); float sp = 0.2; float gz = 20.0; float emA = 0.0; float glas = 0.0; float rand = 1.0;
   if (s == 0) { alb = vec3(0.013, 0.0135, 0.015); sp = 0.008; gz = 5.0; rand = 0.3; }
   else if (s == 1) { alb = vec3(0.30, 0.31, 0.33); sp = 0.55; gz = 34.0; }
-  else if (s == 2) { alb = vec3(0.016, 0.042, 0.16) * (0.2 + 1.1 * uZellen); sp = 0.12; gz = 60.0; glas = 1.0; }
-  else if (s == 3) { alb = vec3(0.010, 0.010, 0.012); sp = 0.05; gz = 20.0; glas = step(0.9, dot(N, uNorm)); }
+  else if (s == 3) { alb = vec3(0.010, 0.010, 0.012); sp = 0.05; gz = 20.0; }
   else if (s == 4) { alb = vec3(0.022, 0.023, 0.026); sp = 0.08; gz = 24.0; }
   else if (s == 5) { alb = vec3(0.10, 0.105, 0.11); sp = 0.35; gz = 36.0; }
   else if (s == 6) { alb = vec3(0.028, 0.029, 0.032); sp = 0.02; gz = 8.0; }
@@ -91,6 +90,12 @@ void main(){
   else if (s == 10) { alb = vec3(0.32, 0.33, 0.35); sp = 0.7; gz = 44.0; }
   else if (s == 11) { alb = vec3(0.012, 0.012, 0.013); sp = 0.28; gz = 30.0; }
   else if (s == 12) { alb = vec3(0.02); sp = 0.2; gz = 30.0; emA = uLampe; }
+  // Zellenfläche unter dem Glas (von vorn): Zellen, ihre Seiten und die Rückseite in den Fugen werden als eine glatte Fläche
+  // gerechnet; Fugen und Sammelschienen kommen geglättet aus der Lage in Modulachsen (sonst flimmern die 3 mm breiten Fugen)
+  if ((s == 2 || (s == 3 && dot(N, uNorm) > 0.9)) && dot(uNorm, V) > 0.0) {
+    N = uNorm; nv = max(dot(N, V), 0.0); glas = 1.0;
+    alb = vec3(0.010, 0.030, 0.13) * (0.25 + 1.0 * uZellen); sp = 0.02; gz = 80.0;
+  }
   vec3 c = alb * mix(vec3(0.05, 0.05, 0.06), vec3(0.16, 0.17, 0.19), N.z * 0.5 + 0.5);
   c += licht(N, V, normalize(vec3(-1.16, -2.62, 3.74)), vec3(0.55, 0.51, 0.44), alb, sp, gz);
   c += licht(N, V, normalize(vec3(-2.6, -3.6, 3.05)), vec3(0.45), alb, sp, gz);
@@ -98,22 +103,27 @@ void main(){
   c += licht(N, V, normalize(vec3(-3.0, 2.6, 1.85)), vec3(0.50, 0.55, 0.63), alb, sp, gz);
   c += licht(N, V, normalize(vec3(1.2, 2.4, 3.25)), vec3(0.36), alb, sp, gz);
   c += vec3(0.5, 0.56, 0.65) * pow(1.0 - nv, 4.0) * (0.04 + sp * 0.25) * rand;
-  if (s == 2) {
-    // Sammelschienen: je Spalte drei feine helle Streifen in Richtung „hoch“, geglättet auf die Breite eines Bildpunkts
-    vec3 d = vP - uMitte; float x = dot(d, uQuer) - SPALTE_0; float y = dot(d, uHoch);
-    float qv = dot(uQuer, V); float px = uPx * length(uAuge - vP) / max(0.2, sqrt(max(0.0, 1.0 - qv * qv)));
-    float k = clamp(floor(x / TEILUNG + 0.5), 0.0, 5.0); float xc = x - k * TEILUNG;
-    float dd = min(min(abs(xc + 0.055), abs(xc)), abs(xc - 0.055));
-    float sch = linie(dd, 0.0022, px) * (1.0 - smoothstep(SCHIENE_H - 0.004, SCHIENE_H, abs(y)));
-    vec3 hell = vec3(0.30, 0.31, 0.33) * (0.16 + 0.75 * max(dot(N, normalize(vec3(-2.6, -3.6, 3.05))), 0.0) + 0.5 * max(dot(N, normalize(vec3(-1.16, -2.62, 3.74))), 0.0));
-    c = mix(c, hell, sch);
-  }
   if (glas > 0.5) {
+    // Fugen zwischen den Zellen (3 mm), der breite Streifen in der Mitte (24 mm) und je Spalte drei feine helle Sammelschienen,
+    // geglättet auf die Breite eines Bildpunkts in Richtung „quer“ bzw. „hoch“
+    vec3 d = vP - uMitte; float x = dot(d, uQuer) - SPALTE_0; float y = dot(d, uHoch); float ab = length(uAuge - vP);
+    float qv = dot(uQuer, V); float hv = dot(uHoch, V);
+    float pxq = uPx * ab / max(0.2, sqrt(max(0.0, 1.0 - qv * qv))); float pxh = uPx * ab / max(0.2, sqrt(max(0.0, 1.0 - hv * hv)));
+    float k = clamp(floor(x / TEILUNG + 0.5), 0.0, 5.0); float xc = x - k * TEILUNG;
+    float ay = abs(y) - 0.012; float yr = mod(ay, 0.0935);
+    float fuge = max(linie(abs(abs(xc) - 0.5 * TEILUNG), 0.003, pxq), linie(min(abs(yr - 0.092), abs(yr + 0.0015)), 0.003, pxh) * step(0.0, ay));
+    float mitte = linie(abs(y), 0.024, pxh);
+    c = mix(c, c * 0.3 + vec3(0.010, 0.010, 0.012), max(fuge * 0.6, mitte * 0.85));
+    float dd = min(min(abs(xc + 0.055), abs(xc)), abs(xc - 0.055));
+    float sch = linie(dd, 0.0022, pxq) * (1.0 - smoothstep(SCHIENE_H - 0.004, SCHIENE_H, abs(y))) * (1.0 - mitte);
+    vec3 hell = vec3(0.30, 0.31, 0.33) * (0.14 + 0.45 * max(dot(N, normalize(vec3(-2.6, -3.6, 3.05))), 0.0) + 0.5 * max(dot(N, normalize(vec3(-1.16, -2.62, 3.74))), 0.0));
+    c = mix(c, hell, sch * 0.9);
     // Glas: schwache Spiegelung des Himmels (zum Rand hin stärker) und der Sonnenglanz (scharfer Kern, weicher Hof)
     float f = 0.04 + 0.5 * pow(1.0 - nv, 5.0);
     c += vec3(0.05, 0.06, 0.08) * f;
-    float k = max(dot(reflect(-V, N), uSonne), 0.0);
-    float g = pow(k, 3200.0) * 3.0 + pow(k, 320.0) * 0.45 + pow(k, 40.0) * 0.06;
+    // 1 − cos(Winkel zur Spiegelrichtung) als halbes Abstandsquadrat (genauer als pow() nahe 1, das manche GPUs grob rechnen)
+    vec3 rl = reflect(-V, N) - uSonne; float e = 0.5 * dot(rl, rl);
+    float g = exp(-25000.0 * e) * 1.5 + exp(-2200.0 * e) * 0.45 + exp(-220.0 * e) * 0.06;
     c += vec3(1.0, 0.96, 0.88) * g * uGlanz;
   }
   if (s == 0) {
@@ -138,7 +148,7 @@ void main(){ float d = abs(vU.y); float l = 1.0 - smoothstep(0.55, 1.0, abs(vU.x
 // Farben der Lichtstücke (linear): gelb wie im Probebild (Strom vom Modul), grün = FARBE.gibt (modell.mjs; zum Speicher)
 const lin = (hex) => [1, 3, 5].map((i) => Math.pow(parseInt(hex.slice(i, i + 2), 16) / 255, 2.2));
 export const FARBEN = Object.freeze({ sonne: Object.freeze([1.0, 0.72, 0.10]), gibt: Object.freeze(lin('#69c350')) });
-export const breite = (nr) => R.MODELL.kabel[nr].dicke * 1.5; // halbe Breite eines Lichtstücks (m): etwas breiter als das Kabel
+export const breite = (nr) => R.MODELL.kabel[nr].dicke * 1.7; // halbe Breite eines Lichtstücks (m): etwas breiter als das Kabel
 const vorKabel = (nr) => R.MODELL.kabel[nr].dicke + 0.003; // Abstand vor der Mittellinie zur Kamera hin (auf der Oberfläche)
 
 // Lichtstücke als Dreiecke (je Ecke 9 Zahlen: Lage, längs/quer, Farbe, Helligkeit), aus Zustand Z, Phase und Kamera K

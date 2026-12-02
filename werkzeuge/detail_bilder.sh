@@ -21,6 +21,9 @@
 #         nz3d: Ansicht „Netz“ in 3D (teuer + Bezug, günstig + Bezug, Einspeisung, ruht in der Ausgangslage, teuer + Bezug mit
 #         768 × 480, von rechts, links, oben und hinten, zu zwei Zeiten, mit Monatszeile, ohne Preisverlauf, Öffnen und Schließen,
 #         Rückfall mit abgeschaltetem WebGL), nz3_*.png; nz3dfilm: nz3_flug.mp4, Kameraflug 8 s mit 30 Bildern je Sekunde
+#         pv3d: Ansicht „PV“, Seite „Verlauf“, in 3D (volle Sonne ohne Felder, wenig Sonne mit Feldern, Nacht in der Ausgangslage,
+#         volle Sonne mit 768 × 480, von rechts, links, oben und hinten, zu zwei Zeiten, ohne Verlauf, Öffnen und Schließen, Seite
+#         „Felder“, Rückfall mit abgeschaltetem WebGL), pv3_*.png; pv3dfilm: pv3_flug.mp4, Kameraflug 8 s mit 30 Bildern je Sekunde
 #         (Ausgabe mit AUSGABE=<Ordner>)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
@@ -319,6 +322,57 @@ nz3dfilm() {
     -c:v libx264 -crf 18 -movflags +faststart "$AUS/nz3_flug.mp4" && ls -l "$AUS/nz3_flug.mp4"
 }
 
+# Ansicht „PV“, Seite „Verlauf“, in 3D, pv3_*.png (Vorlagen stand_detail: volle Sonne, ohne Felder; stand_pf_tag: wenig Sonne, mit
+# Feldern; stand_pv3d_nacht: Nacht; stand_pv3d_ohne_verlauf: ohne Verlauf)
+pv3d() {
+  local W="&zeige=pv:verlauf"
+  bild "$AUS/pv3_voll.png" "/?vorlage=stand_detail$W#t=4" 0 & b0=$!
+  bild "$AUS/pv3_wenig.png" "/?vorlage=stand_pf_tag$W#t=4" 1 & b1=$!
+  bild "$AUS/pv3_nacht.png" "/?vorlage=stand_pv3d_nacht$W#t=4" 2 & b2=$!
+  FENSTER=768,480 bild "$AUS/pv3_voll_768.png" "/?vorlage=stand_detail$W#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/pv3_rechts.png" "/?vorlage=stand_detail$W&dreh=55,10#t=4" 0 & b0=$!
+  bild "$AUS/pv3_links.png" "/?vorlage=stand_detail$W&dreh=-60,10#t=4" 1 & b1=$!
+  bild "$AUS/pv3_oben.png" "/?vorlage=stand_detail$W&dreh=0,60#t=4" 2 & b2=$!
+  bild "$AUS/pv3_hinten.png" "/?vorlage=stand_detail$W&dreh=180,10#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/pv3_voll_t2.png" "/?vorlage=stand_detail$W#t=5.3" 0 & b0=$!
+  bild "$AUS/pv3_ohne_verlauf.png" "/?vorlage=stand_pv3d_ohne_verlauf$W#t=4" 1 & b1=$!
+  bild "$AUS/pv3_oeffnen.png" "/?vorlage=stand_detail$W&ablauf=1#t=0.8" 2 & b2=$!
+  bild "$AUS/pv3_schliessen.png" "/?vorlage=stand_detail$W&ablauf=1#t=3.25" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/pv3_felder.png" "/?vorlage=stand_pf_tag&zeige=pv#t=4" 0 & b0=$!
+  bild "$AUS/pv3_wenig_t2.png" "/?vorlage=stand_pf_tag$W#t=5.3" 1 & b1=$!
+  wait $b0 $b1
+  # Rückfall: eigenes Profil mit abgeschaltetem WebGL (der große Ring wie bisher)
+  for n in 8 9; do mkdir -p "$TMP/ffprofil$n"; echo 'user_pref("webgl.disabled", true);' > "$TMP/ffprofil$n/user.js"; done
+  bild "$AUS/pv3_rueckfall.png" "/?vorlage=stand_detail$W#t=4" 9 & b0=$!
+  bild "$AUS/pv3_rueckfall_ohne_verlauf.png" "/?vorlage=stand_pv3d_ohne_verlauf$W#t=4" 8 & b1=$!
+  wait $b0 $b1
+  ls -l "$AUS"/pv3_*.png
+}
+
+# Kameraflug bei voller Sonne: kurz nach links, einmal ganz herum, dabei hinauf und wieder herab (8 s ab 4 s nach dem Öffnen)
+pv3dfilm() {
+  local FPS=30 N=240 D="$TMP/pv3dfilm"
+  mkdir -p "$D"
+  arbeiter() {
+    local n="$1" i t g k
+    for ((i=n; i<N; i+=4)); do
+      read -r t g k < <(awk -v i="$i" -v f="$FPS" 'function gl(x){return x*x*(3-2*x)} function zw(a,b){x=(t8-a)/(b-a); if(x<0)x=0; if(x>1)x=1; return gl(x)}
+        BEGIN{pi=atan2(0,-1); T=i/f; t8=T/8; if(t8>1)t8=1;
+        g=(0.5*sin(pi*zw(0.03,0.24))-2*pi*zw(0.28,0.9))*180/pi; k=0.6*sin(pi*zw(0.14,0.94))*180/pi;
+        printf "%.4f %.3f %.3f", 4+T, g, k}')
+      bild "$D/f_$(printf %03d "$i").png" "/?vorlage=stand_detail&zeige=pv:verlauf&dreh=$g,$k#t=$t" "$n"
+    done
+  }
+  arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
+  wait $a0 $a1 $a2 $a3
+  echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/pv3_flug.mp4" && ls -l "$AUS/pv3_flug.mp4"
+}
+
 V="vorlage=stand_detail"
 bilder() {
   bild "$AUS/detail_uebersicht.png" "/?$V#t=2.6" 0 & b0=$!
@@ -525,6 +579,8 @@ case "${1:-alles}" in
   wb3dfilm) sleep 4; wb3dfilm ;;
   nz3d) sleep 4; nz3d ;;
   nz3dfilm) sleep 4; nz3dfilm ;;
+  pv3d) sleep 4; pv3d ;;
+  pv3dfilm) sleep 4; pv3dfilm ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;
@@ -533,6 +589,6 @@ case "${1:-alles}" in
   schfilm) schfilm ;;
   bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|pv3d|pv3dfilm|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2
