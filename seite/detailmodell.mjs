@@ -272,6 +272,19 @@ function netzMonat(m, t) {
   };
 }
 
+// Preisstufe für die 3D-Szene der Netz-Ansicht: Lage des Preises jetzt zwischen dem kleinsten und größten Preis der nächsten
+// 24 Stunden (Einträge [von, bis, ct]; der Preis jetzt zählt mit), 0 günstig … 1 teuer. Ohne Preis, ohne Preise oder bei weniger
+// als 1 ct Spanne: 0,5.
+export function netzPreisstufe(n) {
+  const jetzt = n && istZahl(n.preis_ct) ? n.preis_ct : null;
+  const liste = n && Array.isArray(n.preise) ? n.preise.filter((p) => Array.isArray(p) && istZahl(p[2])).map((p) => p[2]) : [];
+  if (jetzt === null || !liste.length) return 0.5;
+  let lo = jetzt; let hi = jetzt;
+  for (const ct of liste) { if (ct < lo) lo = ct; if (ct > hi) hi = ct; }
+  if (hi - lo < 1) return 0.5;
+  return (jetzt - lo) / (hi - lo);
+}
+
 function netz(stand, d) {
   const r = ring(stand, 'netz');
   const n = (d && d.netz) || {};
@@ -309,6 +322,8 @@ function netz(stand, d) {
       l3: wert(istZahl(str[2]) ? zahl(str[2], 1) : null, 'A', 'L3'),
     },
     verlauf: v,
+    // 3D-Szene (netz3d.mjs): Fluss wie das Wort unter der Zahl, Preisstufe aus dem Strompreis
+    szene: { fluss: bezug ? 'bezug' : einsp ? 'einspeisung' : w === null ? null : 'ruht', preisstufe: netzPreisstufe(n) },
   };
 }
 

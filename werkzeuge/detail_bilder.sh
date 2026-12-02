@@ -18,6 +18,9 @@
 #         wb3d: Ansicht „Wallbox“ in 3D (aus, angesteckt, lädt in der Ausgangslage, lädt mit 768 × 480, lädt von rechts, links, oben
 #         und hinten über &dreh=<gier>,<nick>, lädt zu zwei Zeiten, Öffnen und Schließen, Rückfall mit abgeschaltetem WebGL), wb3_*.png;
 #         wb3dfilm: wb3_flug.mp4, Kameraflug 8 s mit 30 Bildern je Sekunde, lädt
+#         nz3d: Ansicht „Netz“ in 3D (teuer + Bezug, günstig + Bezug, Einspeisung, ruht in der Ausgangslage, teuer + Bezug mit
+#         768 × 480, von rechts, links, oben und hinten, zu zwei Zeiten, mit Monatszeile, ohne Preisverlauf, Öffnen und Schließen,
+#         Rückfall mit abgeschaltetem WebGL), nz3_*.png; nz3dfilm: nz3_flug.mp4, Kameraflug 8 s mit 30 Bildern je Sekunde
 #         (Ausgabe mit AUSGABE=<Ordner>)
 #         bash werkzeuge/detail_bilder.sh bild <datei> '<weg ohne Rechner>'   ein einzelnes Bild zum Nachbessern
 #         bash werkzeuge/detail_bilder.sh dienst   Dienst laufen lassen (Strg-C beendet), Adresse wird ausgegeben
@@ -32,8 +35,9 @@ PIDS=()
 aufraeumen() {
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && { pkill -TERM -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; }; done
   wait 2>/dev/null
-  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/detail_bilder -mindepth 1 -delete 2>/dev/null
-  rmdir /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/detail_bilder 2>/dev/null
+  # nur der eigene Ordner (auch in einem zweiten Arbeitsbaum), danach test/tmp, wenn leer
+  find "$TMP" -mindepth 1 -delete 2>/dev/null
+  rmdir "$TMP" "$HIER/test/tmp" 2>/dev/null
 }
 trap aufraeumen EXIT
 trap 'exit 130' INT TERM
@@ -261,6 +265,60 @@ wb3dfilm() {
     -c:v libx264 -crf 18 -movflags +faststart "$AUS/wb3_flug.mp4" && ls -l "$AUS/wb3_flug.mp4"
 }
 
+# Ansicht „Netz“ in 3D, nz3_*.png (Vorlagen stand_laden: teuer + Bezug; stand_nz_guenstig: günstig + Bezug; stand_nz_einspeisung:
+# Einspeisung bei mittlerem Preis; stand_detail: ruht; stand_nm: mit Monatszeile; stand_nz_ohne_preise: ohne Preisverlauf)
+nz3d() {
+  local W="&zeige=netz"
+  bild "$AUS/nz3_teuer_bezug.png" "/?vorlage=stand_laden$W#t=4" 0 & b0=$!
+  bild "$AUS/nz3_guenstig_bezug.png" "/?vorlage=stand_nz_guenstig$W#t=4" 1 & b1=$!
+  bild "$AUS/nz3_einspeisung.png" "/?vorlage=stand_nz_einspeisung$W#t=4" 2 & b2=$!
+  bild "$AUS/nz3_ruht.png" "/?vorlage=stand_detail$W#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  FENSTER=768,480 bild "$AUS/nz3_teuer_bezug_768.png" "/?vorlage=stand_laden$W#t=4" 0 & b0=$!
+  bild "$AUS/nz3_rechts.png" "/?vorlage=stand_laden$W&dreh=55,10#t=4" 1 & b1=$!
+  bild "$AUS/nz3_links.png" "/?vorlage=stand_laden$W&dreh=-60,10#t=4" 2 & b2=$!
+  bild "$AUS/nz3_oben.png" "/?vorlage=stand_laden$W&dreh=0,60#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/nz3_hinten.png" "/?vorlage=stand_laden$W&dreh=180,10#t=4" 0 & b0=$!
+  bild "$AUS/nz3_teuer_bezug_t2.png" "/?vorlage=stand_laden$W#t=5.3" 1 & b1=$!
+  bild "$AUS/nz3_monat.png" "/?vorlage=stand_nm$W#t=4" 2 & b2=$!
+  bild "$AUS/nz3_ohne_preise.png" "/?vorlage=stand_nz_ohne_preise$W#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  bild "$AUS/nz3_oeffnen.png" "/?vorlage=stand_laden$W&ablauf=1#t=0.8" 0 & b0=$!
+  bild "$AUS/nz3_schliessen.png" "/?vorlage=stand_laden$W&ablauf=1#t=3.25" 1 & b1=$!
+  bild "$AUS/nz3_guenstig_t2.png" "/?vorlage=stand_nz_guenstig$W#t=5.3" 2 & b2=$!
+  bild "$AUS/nz3_einspeisung_links.png" "/?vorlage=stand_nz_einspeisung$W&dreh=-40,25#t=4" 3 & b3=$!
+  wait $b0 $b1 $b2 $b3
+  # Rückfall: eigenes Profil mit abgeschaltetem WebGL (der große Ring wie bisher)
+  for n in 8 9; do mkdir -p "$TMP/ffprofil$n"; echo 'user_pref("webgl.disabled", true);' > "$TMP/ffprofil$n/user.js"; done
+  bild "$AUS/nz3_rueckfall.png" "/?vorlage=stand_laden$W#t=4" 9 & b0=$!
+  bild "$AUS/nz3_rueckfall_ohne_preise.png" "/?vorlage=stand_nz_ohne_preise$W#t=4" 8 & b1=$!
+  wait $b0 $b1
+  bild "$AUS/nz3_rueckfall_monat.png" "/?vorlage=stand_nm$W#t=4" 9
+  ls -l "$AUS"/nz3_*.png
+}
+
+# Kameraflug bei „teuer + Bezug“: kurz nach rechts, einmal ganz herum, dabei hinauf und wieder herab (8 s ab 4 s nach dem Öffnen)
+nz3dfilm() {
+  local FPS=30 N=240 D="$TMP/nz3dfilm"
+  mkdir -p "$D"
+  arbeiter() {
+    local n="$1" i t g k
+    for ((i=n; i<N; i+=4)); do
+      read -r t g k < <(awk -v i="$i" -v f="$FPS" 'function gl(x){return x*x*(3-2*x)} function zw(a,b){x=(t8-a)/(b-a); if(x<0)x=0; if(x>1)x=1; return gl(x)}
+        BEGIN{pi=atan2(0,-1); T=i/f; t8=T/8; if(t8>1)t8=1;
+        g=(-0.5*sin(pi*zw(0.03,0.24))+2*pi*zw(0.28,0.9))*180/pi; k=0.6*sin(pi*zw(0.14,0.94))*180/pi;
+        printf "%.4f %.3f %.3f", 4+T, g, k}')
+      bild "$D/f_$(printf %03d "$i").png" "/?vorlage=stand_laden&zeige=netz&dreh=$g,$k#t=$t" "$n"
+    done
+  }
+  arbeiter 0 & a0=$!; arbeiter 1 & a1=$!; arbeiter 2 & a2=$!; arbeiter 3 & a3=$!
+  wait $a0 $a1 $a2 $a3
+  echo "Film: $(find "$D" -maxdepth 1 -name 'f_*.png' | wc -l) von $N Bildern"
+  ffmpeg -y -loglevel error -framerate "$FPS" -i "$D/f_%03d.png" -vf "format=yuv420p" \
+    -c:v libx264 -crf 18 -movflags +faststart "$AUS/nz3_flug.mp4" && ls -l "$AUS/nz3_flug.mp4"
+}
+
 V="vorlage=stand_detail"
 bilder() {
   bild "$AUS/detail_uebersicht.png" "/?$V#t=2.6" 0 & b0=$!
@@ -465,6 +523,8 @@ case "${1:-alles}" in
   wp3dfilm) sleep 4; wp3dfilm ;;
   wb3d) sleep 4; wb3d ;;
   wb3dfilm) sleep 4; wb3dfilm ;;
+  nz3d) sleep 4; nz3d ;;
+  nz3dfilm) sleep 4; nz3dfilm ;;
   wd) wd ;;
   wr) sleep 4; wr ;;
   op) op ;;
@@ -473,6 +533,6 @@ case "${1:-alles}" in
   schfilm) schfilm ;;
   bild) sleep 4; bild "$2" "$3" 0 ;;
   dienst) echo "$BASIS/?$V&zeige=speicher"; wait ;;
-  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|bild <datei> <weg>]" ;;
+  *) echo "Aufruf: bash werkzeuge/detail_bilder.sh [bilder|film|alles|wz|sch|schfilm|wp|wpfilm|wp3d|wp3dfilm|wb3d|wb3dfilm|nz3d|nz3dfilm|bild <datei> <weg>]" ;;
 esac
 grep -v '^$' "$TMP/dienst.log" | sed 's/^[^ ]* //' >&2

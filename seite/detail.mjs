@@ -6,7 +6,7 @@
 // aus = Ansicht erscheint ohne Bewegung.
 // Für Standbilder (nur zusammen mit ?vorlage=, also nur mit VORLAGEN=1): ?zeige=<art>[,<art>] öffnet beim Laden;
 // mit #t=<s> steht die Zeit; mit &ablauf=1 zeigt #t je Ansicht 4 s: Öffnen bei 0,5 s, Zurück bei 3,0 s;
-// &dreh=<gier>,<nick> (Grad) stellt den Blickwinkel der Ansichten „Wärmepumpe“ und „Wallbox“.
+// &dreh=<gier>,<nick> (Grad) stellt den Blickwinkel der Ansichten „Wärmepumpe“, „Wallbox“ und „Netz“.
 import { FARBE, tempFarbe, LEUCHTRING, LEUCHT_BOGEN } from './modell.mjs';
 import { ORT, teile, kopfWetter, WETTER_SYMBOL, WETTER_LAGE, zeichneTeil, faerbe, wetterSymbol, WETTER_FARBE, schaltKnopf, WALLBOX, wallboxSymbol } from './stern.mjs';
 import * as SM from './schaltmodell.mjs';
@@ -19,6 +19,8 @@ import * as WP3D from './wp3d.mjs'; // Ansicht „Wärmepumpe“ in echtem 3D (e
 import { drehAus } from './wp3dmodell.mjs';
 import * as WB3D from './wb3d.mjs'; // Ansicht „Wallbox“ in echtem 3D (eigene Bildschleife dort)
 import * as WBM from './wb3dmodell.mjs';
+import * as NZ3D from './netz3d.mjs'; // Ansicht „Netz“ in echtem 3D (eigene Bildschleife dort)
+import * as NZM from './netz3dmodell.mjs';
 
 const GRUEN = FARBE.gibt;
 const ORANGE = FARBE.nimmt;
@@ -90,6 +92,7 @@ let schaltTakt = 0;
 let probe = null; // nur Standbilder: {unterwegs: {name, ms}, bestaetigt: {name, ms}}
 let dreh = null; // nur Standbilder: Blickwinkel der Ansicht „Wärmepumpe“ [gier, nick] in rad
 let drehWb = null; // nur Standbilder: &dreh= für die Ansicht „Wallbox“ (eigene Grenzen, gelesen in wb3dmodell.mjs)
+let drehNz = null; // nur Standbilder: &dreh= für die Ansicht „Netz“ (eigene Grenzen, gelesen in netz3dmodell.mjs)
 // Wallbox: gewünschter Modus bzw. Ladeziel je „<Ladepunkt>|modus“ / „…|ziel“ {ziel, seit}, „nicht geschaltet“ bis, Zeitgeber für das Ladeziel
 const wbWunsch = new Map();
 const wbFehl = new Map();
@@ -136,6 +139,7 @@ export function setzeStufe(st) {
   }
   if (offen.wp3d) offen.wp3d.stufe();
   if (offen.wb3d) offen.wb3d.stufe();
+  if (offen.nz3d) offen.nz3d.stufe();
 }
 
 // Ohne Bewegung zurück zur Übersicht (Bildschirm aus)
@@ -155,6 +159,7 @@ export function start(erlaubt) {
     probe = { unterwegs: pr('unterwegs'), bestaetigt: pr('bestaetigt') };
     dreh = drehAus(P.get('dreh'));
     drehWb = P.get('dreh');
+    drehNz = P.get('dreh');
     if (stand) standbild(liste, festT);
     return;
   }
@@ -188,6 +193,7 @@ function standbild(liste, t) {
   stelle(o.anims, (lokal - auf) * 1000);
   if (o.wp3d) o.wp3d.stelle(lokal - auf);
   if (o.wb3d) o.wb3d.stelle(lokal - auf);
+  if (o.nz3d) o.nz3d.stelle(lokal - auf);
   if (ablauf && lokal >= ZU_S) {
     const zuA = schliesse(true);
     const ms = (lokal - ZU_S) * 1000;
@@ -904,21 +910,99 @@ function wechslePvSeite(seite) {
   }
 }
 
+// Netz links: eine kleine Landschaft mit Windrad, Gaskraftwerk und Freileitungsmast in 3D (netz3d.mjs), mit dem Finger frei
+// drehbar; Rotor, Dampf, Leuchten und Lichtstücke aus m.szene (Fluss und Preisstufe). Die Szene wächst aus dem Ring der Übersicht.
+// Mit Preisverlauf steht sie in der linken Spalte, die Leistung mit Wort und die Phasenströme darunter; ohne Preisverlauf etwas
+// kleiner in der Mitte, die Leistung links daneben, die Phasenströme wie bisher. Rückfall ohne WebGL, ohne Modell oder bei
+// verlorenem Kontext (auch, bis das Modell geladen ist): der große Ring wie bisher, die Zahlen dann an ihren bisherigen Plätzen.
+const NZ_KASTEN = { mit: { x: 0, q: 1 }, ohne: { x: 397, q: 0.9 } }; // Lage und Maßstab des Kastens der Szene (Fläche 540 × 456 ab y 96)
+const NZ_ZAHLEN = { mit: { haupt: [270, 562], phasen: [270, 664] }, ohne: { haupt: [190, 262], phasen: [640, 660] } };
+function netzLinks(o, m, K, L, phasen) {
+  const F = NZM.FLAECHE;
+  const art = m.verlauf ? 'mit' : 'ohne';
+  const { x: bx, q } = NZ_KASTEN[art];
+  const box = lage(h('div', 'd-held d-anlage inhalt', ebene), bx, F.y, F.b, F.h);
+  // aus dem Ring der Übersicht: die Szene beginnt in dessen Mitte und in etwa dessen Größe
+  const s0 = (1.3 * ORT.r) / NZM.HEIM.hoehe;
+  const mx = NZM.HEIM.mitte[0] - F.x; const my = NZM.HEIM.mitte[1] - F.y;
+  const tx = K.x - bx - mx * s0; const ty = K.y - F.y - my * s0;
+  umkehrbar(o, box, [{ transform: `translate(${tx.toFixed(1)}px, ${ty.toFixed(1)}px) scale(${s0.toFixed(4)})`, opacity: 0.4 }, { opacity: 1, offset: 0.3 },
+    { transform: `translate(0px, 0px) scale(${q})`, opacity: 1 }], { duration: 740, easing: RAUS });
+  o.verbergen.push(...K.ring);
+  const n = o.reihe;
+  // Leistung mit Wort: in der Szene als Wertblock (Wort darunter), im Ring wie bisher (Wort nach der Ringform); eigener Kasten,
+  // damit der Rückfall den Block tauschen kann
+  const hk = lage(h('div', '', ebene), 0, 0);
+  n.push(hk);
+  const haupt = (imRing) => {
+    while (hk.firstChild) hk.removeChild(hk.firstChild);
+    if (imRing) {
+      const hoch = m.wortRing ? m.wortRing.hoch : 0;
+      wert(o, hk, L.cx, L.cy + RINGLAGE.netz.top - hoch, m.werte.haupt, { gr: RINGLAGE.netz.gr, ausr: 'mitte', breite: 290, fett: 800, schluessel: 'haupt', passe: 204, wortRing: m.wortRing });
+    } else {
+      const [x, y] = NZ_ZAHLEN[art].haupt;
+      wert(o, hk, x, y, m.werte.haupt, { gr: 58, ausr: 'mitte', breite: 300, fett: 800, schluessel: 'haupt', passe: 250 });
+      o.felder.haupt.ohneRing = true;
+    }
+  };
+  const ph = phasen(NZ_ZAHLEN[art].phasen);
+  haupt(false);
+  // Rückfall: der Ring wie bisher (vor den Zahlen eingefügt); kommt er nach dem Öffnen, steht er ohne Flug
+  let ring = null; let ringSchleifen = [];
+  const rueckfall = () => {
+    if (ring) return;
+    const vorher = o.schleifen.length; const still = o.still;
+    if (o.bereit) o.still = true;
+    try { ring = heldRing(o, 'netz', K, L.cx, L.cy, L.R, m.ring, { dy: -84, f: 0.58 }, false, m.wortRing ? m.wortRing.hoch : 0); } finally { o.still = still; }
+    ebene.insertBefore(ring, box);
+    ringSchleifen = o.schleifen.slice(vorher);
+    box.style.visibility = 'hidden';
+    haupt(true); ph('ring');
+  };
+  const rueckfallWeg = () => {
+    for (const x of ringSchleifen) if (x.a) { x.a.cancel(); x.a = null; }
+    ringSchleifen = [];
+    if (ring) { ring.remove(); ring = null; }
+    box.style.visibility = '';
+    haupt(false); ph('szene');
+  };
+  let w = null;
+  try {
+    w = NZ3D.erzeuge({
+      doc: document, win: window, box, ebene, szene: m.szene,
+      stufe: () => stufe, darf: () => offen === o && o.bereit && !o.zu, massstab: () => mass.k,
+      punkt: (e) => ({ x: ((e.clientX - mass.x) / mass.k - bx) / q + F.x, y: ((e.clientY - mass.y) / mass.k - F.y) / q + F.y }),
+      lage: o.nz3dLage || null, standbild: o.gefroren ? NZM.blickAus(drehNz) : null,
+      rueckfall, rueckfallWeg,
+    });
+  } catch (e) { console.error('Netz 3D:', e); w = null; }
+  o.nz3d = w;
+  if (!w) rueckfall();
+}
+
 BAU.netz = (o, m, T) => {
   const K = T.knoten.netz;
   const L = m.verlauf ? MIT : OHNE;
-  const hoch = m.wortRing ? m.wortRing.hoch : 0;
-  heldRing(o, 'netz', K, L.cx, L.cy, L.R, m.ring, { dy: -84, f: 0.58 }, false, hoch);
   const n = o.reihe;
-  n.push(wert(o, ebene, L.cx, L.cy + RINGLAGE.netz.top - hoch, m.werte.haupt, { gr: RINGLAGE.netz.gr, ausr: 'mitte', breite: 290, fett: 800, schluessel: 'haupt', passe: 204, wortRing: m.wortRing }));
-  const phasen = (y, mitte) => ['l1', 'l2', 'l3'].forEach((k, i) => {
-    n.push(wert(o, ebene, mitte + (i - 1) * 104, y, m.werte[k], { gr: 34, ausr: 'mitte', breite: 100, schluessel: k }));
-  });
+  const monat = !!m.verlauf && m.werte.monatKosten !== undefined;
+  // Phasenströme: im Ring wie bisher (mit Preisverlauf unter dem Ring, mit Monatszeile höher; ohne mittig unten), in der Szene
+  // an NZ_ZAHLEN; phasen(lage) baut sie und gibt zurück, wie sie zwischen beiden Lagen wechseln
+  const RING_PHASEN = m.verlauf ? [L.cx, monat ? 566 : 636] : [640, 660];
+  const phasen = ([x, y]) => {
+    const el = ['l1', 'l2', 'l3'].map((k, i) => {
+      const b = wert(o, ebene, x + (i - 1) * 104, y, m.werte[k], { gr: 34, ausr: 'mitte', breite: 100, schluessel: k });
+      n.push(b);
+      return b;
+    });
+    return (wo) => {
+      const [px, py] = wo === 'ring' ? RING_PHASEN : [x, y];
+      el.forEach((b, i) => { b.style.left = `${px + (i - 1) * 104 - 50}px`; b.style.top = `${py}px`; });
+    };
+  };
+  netzLinks(o, m, K, L, phasen);
   if (m.verlauf) {
-    // mit der Zeile für den laufenden Monat (Wert monatKosten) rücken Phasenströme und Heute-Zeile nach oben, die Monatszeile darunter
-    const monat = m.werte.monatKosten !== undefined;
+    // mit der Zeile für den laufenden Monat (Wert monatKosten) rücken die Heute-Zeile nach oben, die Monatszeile darunter
     const y1 = monat ? 566 : 636;
-    phasen(y1, L.cx);
     verlauf(o, m.verlauf, { X: 572, Y: 160, W: 650, H: 338 });
     n.push(wert(o, ebene, 572, y1, m.werte.preis, { schluessel: 'preis' }));
     n.push(wert(o, ebene, 790, y1, m.werte.bezug, { schluessel: 'bezug' }));
@@ -933,7 +1017,6 @@ BAU.netz = (o, m, T) => {
     ['preis', 'bezug', 'eingespeist'].forEach((k, i) => {
       n.push(wert(o, ebene, 640 + (i - 1) * 270, 540, m.werte[k], { ausr: 'mitte', breite: 260, schluessel: k }));
     });
-    phasen(660, 640);
   }
   return { ursprung: K };
 };
@@ -2166,6 +2249,7 @@ function kopfzeile(o, titel) {
 function baueAnsicht(o, m, T) {
   if (o.wp3d) { o.wp3dLage = o.wp3d.lage(); o.wp3d.ende(); o.wp3d = null; } // Neubau: Blickwinkel bleibt
   if (o.wb3d) { o.wb3dLage = o.wb3d.lage(); o.wb3d.ende(); o.wb3d = null; }
+  if (o.nz3d) { o.nz3dLage = o.nz3d.lage(); o.nz3d.ende(); o.nz3d = null; }
   ebene.textContent = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   Object.assign(o, { anims: [], umkehr: [], aus: [], verbergen: [], ausKopf: [], zuletzt: [], reihe: [], spaeter: [], felder: {}, schleifen: [] });
@@ -2240,6 +2324,7 @@ function auffrischen() {
     return;
   }
   if (o.art === 'wallbox') { o.m = m; wbPruefe(); }
+  if (o.art === 'netz' && o.nz3d) o.nz3d.setze(m.szene); // neue Werte: Rotor, Dampf, Leuchten und Lichtstücke
   if (o.art === 'schalten') {
     o.m = m;
     pruefeAusstehend();
@@ -2257,7 +2342,7 @@ function auffrischen() {
   });
   for (const k in o.felder) {
     const f = o.felder[k];
-    if (f.zl && werte[k]) setzeWert(f, werte[k], (k === 'haupt' || k === 'cop') ? m.wortRing : null);
+    if (f.zl && werte[k]) setzeWert(f, werte[k], (k === 'haupt' || k === 'cop') && !f.ohneRing ? m.wortRing : null);
   }
   if (o.felder.meldung && o.felder.meldung.text.textContent !== m.meldung) o.felder.meldung.text.textContent = m.meldung;
   if (o.felder.zeile && o.felder.zeile.text.textContent !== m.zeile) o.felder.zeile.text.textContent = m.zeile;
@@ -2293,6 +2378,7 @@ function aufraeumen() {
   for (const x of o.zuAnims || []) x.cancel();
   if (o.wp3d) { o.wp3d.ende(); o.wp3d = null; } // 3D: Bildschleife aus, Puffer und Kontext frei
   if (o.wb3d) { o.wb3d.ende(); o.wb3d = null; }
+  if (o.nz3d) { o.nz3d.ende(); o.nz3d = null; }
   for (const e of o.verbergen) e.style.visibility = '';
   for (const e of o.ausKopf || []) e.style.opacity = '';
   uebersicht.style.visibility = '';
