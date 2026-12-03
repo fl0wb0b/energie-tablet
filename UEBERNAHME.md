@@ -159,7 +159,7 @@ Passwörter mit `$` vertragen sich nicht mit einer `env_file` von docker compose
 - **Netz-Zustände** (Windrad dreht schnell bei günstigem Strom, Kraftwerk dampft bei teurem) folgen der Preisstufe aus dem
   Preisverlauf von evcc (`seite/netz3dmodell.mjs`); ohne Preise gilt die Mitte (Stufe 0,5). Bild, kein echter Wind- oder Gasanteil.
 - **Eisblock** hinter einem Raum: nur mit dem Feld `lueften` der WP-App (README, Quelle WP-App); ohne das Feld erscheint er nie.
-- **Fahrzeugbilder:** Herkunft und Rechte vor einer Weitergabe klären (Abschnitt 12).
+- **Fahrzeugbilder und Müll-Ton:** in dieser öffentlichen Fassung selbst erzeugte Platzhalter; eigene ablegen (Abschnitt 12).
 
 ## 6. Schreibwege und Sicherheitsgrundsätze
 
@@ -306,15 +306,12 @@ Ergebnisse sind dann gleichwertig, aber nicht bytegleich.
 
 Bilder und Ton ohne Szene:
 
-- **Fahrzeugbilder** `model3.png`, `modely.png`: Herkunft **nicht sicher** (im Ursprung zuerst über einen Dienst im Hausnetz
-  nachgeladen, Quelle der Bilder nicht festgehalten) – Rechte vor jeder Weitergabe klären oder eigene Bilder nehmen. Bearbeitet mit
-  ImageMagick: freigestellt auf durchsichtigen Grund; `model3.png` per Tonwertkurve aufgehellt (0→0, 41→29, 102→130, 165→193,
-  193→229, 222→240, 255→255 auf den Farbkanälen), weil es silbern statt weiß gezeichnet war; bei beiden die Deckung 2 px nach innen
-  gezogen und 0,7 px weich (`-morphology Erode Disk:2 -blur 0x0.7` auf den Alphakanal) gegen einen hellen Saum. Die genauen Befehle
-  sind nicht überliefert.
-- **Müll-Ton** `muell.mp3` (1,36 s): die Probe stammt aus dem Arbeitsordner des Ursprungs, wie sie entstand, ist **nicht überliefert**;
-  ausgeliefert ist sie um 22 dB lauter (Spitze −2,1 dB, Mittel −14,6 dB, mit `ffmpeg -af volumedetect` gemessen). Eigenen Ton
-  nehmen und den Pegel so einstellen.
+- **Fahrzeugbilder** `model3.png`, `modely.png`: In dieser öffentlichen Fassung sind es **schlichte, selbst gezeichnete
+  Platzhalter** (ImageMagick, Seitenansicht, durchsichtiger Grund; 842 × 510 bzw. 868 × 543). Die Bilder des Ursprungs-Haushalts sind
+  wegen ungeklärter Rechte weder hier noch in der Geschichte enthalten. Eigene Bilder unter denselben Namen ablegen (freigestellt,
+  durchsichtiger Grund, ähnliches Seitenverhältnis); ein anderer `bild`-Name zeigt einen gezeichneten Umriss (README, „Fahrzeugbilder“).
+- **Müll-Ton** `muell.mp3` (1,36 s): in dieser öffentlichen Fassung ein selbst erzeugter Zweiklang (Sinus 1318,5 Hz und 1046,5 Hz,
+  `ffmpeg` aus `sine`, mono 44,1 kHz, 96 kbit/s). Eigenen Ton nehmen und den Pegel vorher messen (`ffmpeg -af volumedetect`).
 - **Schrift** `outfit.woff2`: Herkunft und Lizenz in `seite/schrift/LIESMICH.md`.
 
 ## 13. Was nicht mitgeliefert wird
