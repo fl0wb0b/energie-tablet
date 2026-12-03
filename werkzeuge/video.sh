@@ -9,8 +9,8 @@
 set -u
 HIER="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 AUS="${AUSGABE:-$HIER/../tablet_arbeit}"
-BILDER="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp"
-VIDEO="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bewegung.mp4"
+BILDER="$AUS/bilder_tmp"
+VIDEO="$AUS/bewegung.mp4"
 N=100; FPS=15
 MODUS="${1:-bewegung}"
 TMP="$HIER/test/tmp/video"
@@ -20,7 +20,7 @@ PIDS=()
 aufraeumen() {
   for p in "${PIDS[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
   wait 2>/dev/null
-  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/video -mindepth 1 -delete 2>/dev/null; rmdir /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet/test/tmp/video 2>/dev/null
+  find "$TMP" -mindepth 1 -delete 2>/dev/null; rmdir "$TMP" 2>/dev/null
 }
 trap aufraeumen EXIT
 
@@ -109,7 +109,7 @@ arbeiter_last() {
   done
 }
 if [ "$MODUS" = last ]; then
-  VIDEO="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/${2:-last}.mp4"
+  VIDEO="$AUS/${2:-last}.mp4"
   arbeiter_last 0 & PIDS+=($!)
   arbeiter_last 1 & PIDS+=($!)
   arbeiter_last 2 & PIDS+=($!)
@@ -118,11 +118,11 @@ if [ "$MODUS" = last ]; then
   echo "Bilder: $(find "$BILDER" -maxdepth 1 -name 's_*.png' | wc -l) von $LAST_N"
   ffmpeg -y -loglevel error -framerate "$FPS" -i "$BILDER/s_%03d.png" -vf "format=yuv420p" \
     -c:v libx264 -preset slow -crf 24 -movflags +faststart "$VIDEO" && ls -l "$VIDEO"
-  if [ -z "${BEHALTEN:-}" ]; then find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp -maxdepth 1 -name 's_*.png' -delete; fi
+  if [ -z "${BEHALTEN:-}" ]; then find "$BILDER" -maxdepth 1 -name 's_*.png' -delete; fi
   exit 0
 fi
 if [ "$MODUS" = laden ]; then
-  VIDEO="/home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/auto_laedt.mp4"
+  VIDEO="$AUS/auto_laedt.mp4"
   arbeiter_laden 0 & PIDS+=($!)
   arbeiter_laden 1 & PIDS+=($!)
   arbeiter_laden 2 & PIDS+=($!)
@@ -136,7 +136,7 @@ if [ "$MODUS" = laden ]; then
   for i in 15 75 105 140 165 185; do
     cp "$BILDER/l_$(printf %03d "$i").png" "$AUS/auto_laedt_bild$k.png"; k=$((k + 1))
   done
-  find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp -maxdepth 1 -name 'l_*.png' -delete
+  find "$BILDER" -maxdepth 1 -name 'l_*.png' -delete
   exit 0
 fi
 arbeiter 0 & PIDS+=($!)
@@ -147,4 +147,4 @@ wait "${PIDS[@]: -4}"
 echo "Bilder: $(find "$BILDER" -maxdepth 1 -name 'f_*.png' | wc -l) von $((2 * N))"
 ffmpeg -y -loglevel error -framerate "$FPS" -pattern_type glob -i "$BILDER/f_*.png" -vf "fps=30,format=yuv420p" \
   -c:v libx264 -crf 20 -movflags +faststart "$VIDEO" && ls -l "$VIDEO"
-if [ -z "${BEHALTEN:-}" ]; then find /home/fl0wb0b/Dokumente/heishamonr-optimizer/arbeit/tablet_arbeit/bilder_tmp -maxdepth 1 -name 'f_*.png' -delete; fi
+if [ -z "${BEHALTEN:-}" ]; then find "$BILDER" -maxdepth 1 -name 'f_*.png' -delete; fi
