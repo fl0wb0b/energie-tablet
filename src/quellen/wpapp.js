@@ -38,9 +38,12 @@ function lese(antwort, E, jetztMs) {
   const kurz = (E && E.raeume) || {};
   for (const id of Object.keys(kurz)) {
     const r = roh.find((x) => x.id === id);
-    const ema = r ? zahl(r.ema) : null;
-    if (ema === null) liste.push({ name: kurz[id], c: null, alt: true, eis: eingefroren(r) });
-    else liste.push({ name: kurz[id], c: Math.round(ema * 10) / 10, alt: r.frisch === false, eis: eingefroren(r) });
+    // Gemessener Wert (ist.wert) wie in der Ansicht „Räume“ (src/raeume.js), nur ohne Messung der geglättete (ema): die
+    // Zeile zeigte bis 03.12.2026 immer ema und lag dadurch bis 0,7 K neben der Raumtemperatur (Nutzer: „stimmt nicht überein“)
+    const ist = r && istObjekt(r.ist) ? zahl(r.ist.wert) : null;
+    const temp = ist !== null ? ist : r ? zahl(r.ema) : null;
+    if (temp === null) liste.push({ name: kurz[id], c: null, alt: true, eis: eingefroren(r) });
+    else liste.push({ name: kurz[id], c: Math.round(temp * 10) / 10, alt: r.frisch === false, eis: eingefroren(r) });
   }
 
   // Wetter: alt, sobald einer der vorhandenen Werte alt ist (gleiche Grenze wie die Außentemperatur)

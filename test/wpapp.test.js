@@ -96,3 +96,12 @@ test('Wetter: Temperatur und Bewölkung mit Alter wie die Außentemperatur', () 
   assert.equal(mit({}), null);
   assert.equal(lese({ raeume: wp.raeume }, E, JETZT).wetter, null);
 });
+
+test('lese: gemessener Wert (ist.wert) vor ema, ohne Messung ema (03.12.2026: Zeile lag bis 0,7 K neben der Raumtemperatur)', () => {
+  const T = (raeume) => lese({ raeume }, { raeume: { wohn: 'Wohnen' } }, JETZT).temperaturen[0].c;
+  assert.equal(T([{ id: 'wohn', ist: { wert: 22.88, t: JETZT }, ema: 22.2266, frisch: true }]), 22.9);
+  assert.equal(T([{ id: 'wohn', ist: { wert: null, t: null }, ema: 22.2266, frisch: true }]), 22.2);
+  assert.equal(T([{ id: 'wohn', ema: 21.04, frisch: true }]), 21);
+  assert.equal(T([{ id: 'wohn', ist: { wert: 'warm' }, ema: 20.5, frisch: true }]), 20.5);
+  assert.equal(T([{ id: 'wohn', ist: { wert: 23.1 }, frisch: true }]), 23.1);
+});
